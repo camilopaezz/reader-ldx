@@ -200,7 +200,8 @@ fun FloatingHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(GlassTokens.CapsuleGap),
     ) {
-        GlassSurface(Modifier.weight(1f, fill = false)) {
+        // The title takes the free width (wrapping its capsule to its text), so actions always sit at the end edge.
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { GlassSurface {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
                 Text(
@@ -208,9 +209,7 @@ fun FloatingHeader(
                     maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
-        }
-        // Actions always sit at the end edge, whatever the title's length.
-        if (actions != null) Spacer(Modifier.weight(.0001f))
+        } }
         if (actions != null) GlassSurface {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
         }

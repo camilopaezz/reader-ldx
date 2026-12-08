@@ -93,6 +93,10 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
             controller.sheet != ReaderSheet.None -> controller.sheet = ReaderSheet.None
             controller.selection != null -> controller.clearSelection()
             controller.pane != ReaderPane.Page -> controller.pane = ReaderPane.Page
+            // After a jump, Back undoes it before it leaves the book: to the results after a search jump,
+            // otherwise to the page the reader came from.
+            controller.searchIndex != null -> controller.pane = ReaderPane.Search
+            controller.jumpOrigin != null -> controller.returnToOrigin()
             else -> onClose()
         }
     }
@@ -194,8 +198,8 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 val marks = remember(highlights, controller.selection, controller.activeHighlight, flash, flashAlpha.value, theme, searchIndex, results) {
                     highlights.map { Mark(it.span, theme.highlight(it.color), underline = if (it.note != null) theme.text.copy(alpha = .6f) else null) } +
                         (if (searchIndex != null && results != null) results.mapIndexed { i, r ->
-                            // The current match is the selection tint with a rule under it, so it can't be mistaken for a selection or a blue highlight.
-                            if (i == searchIndex) Mark(r.span, theme.selection, underline = theme.text) else Mark(r.span, theme.selection.copy(alpha = theme.selection.alpha * .45f))
+                            // Search hits are a neutral ink tint (the current one with a rule), unlike any highlight color or the selection.
+                            if (i == searchIndex) Mark(r.span, theme.text.copy(alpha = .22f), underline = theme.text) else Mark(r.span, theme.text.copy(alpha = .1f))
                         } else emptyList()) +
                         listOfNotNull(
                             flash?.takeIf { flashAlpha.value > 0f }?.let { Mark(it, theme.selection.copy(alpha = theme.selection.alpha * flashAlpha.value)) },

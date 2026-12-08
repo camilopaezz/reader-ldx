@@ -141,8 +141,8 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
                 // Wider at large font scales so names wrap between words, never inside one.
                 Modifier.width(104.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)).fillMaxHeight().selectable(selected, role = Role.RadioButton) { update(style.copy(font = font)) },
                 shape = MaterialTheme.shapes.large,
-                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             ) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -175,7 +175,6 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
         Triple(stringResource(R.string.progress_line), settings.progressMode != ProgressMode.Off) { v: Boolean ->
             settings.updateProgressMode(if (v) ProgressMode.ChapterTime else ProgressMode.Off)
         },
-        Triple(stringResource(R.string.keep_screen_on), settings.keepScreenOn, settings::updateKeepScreenOn),
         Triple(stringResource(R.string.this_book_only), controller.styleForBookOnly, controller::setBookOnly),
     )
     toggles.forEachIndexed { index, (title, value, onChange) ->
@@ -213,7 +212,13 @@ private fun <T> Choice(title: String, options: List<T>, selected: T, label: @Com
         }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             options.forEachIndexed { i, option ->
-                SegmentedButton(option == selected, { onSelect(option) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label(option), maxLines = 1) }
+                SegmentedButton(
+                    option == selected, { onSelect(option) }, SegmentedButtonDefaults.itemShape(i, options.size),
+                    // The accent container reads as "chosen" on dark chrome too; the default secondary fill looked disabled.
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer, activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                ) { Text(label(option), maxLines = 1) }
             }
         }
     }

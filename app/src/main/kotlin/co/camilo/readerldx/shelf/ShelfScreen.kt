@@ -151,7 +151,7 @@ private fun BookRow(book: StoredBook, index: Int, count: Int, onOpen: () -> Unit
                 else Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f)) {
-                Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = if (LocalDensity.current.fontScale >= 1.5f) 3 else 2, overflow = TextOverflow.Ellipsis)
                 book.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 val progress = book.progression
                 val label = progress?.let { stringResource(R.string.shelf_progress, (it * 100).roundToInt()) } ?: stringResource(R.string.shelf_not_started)

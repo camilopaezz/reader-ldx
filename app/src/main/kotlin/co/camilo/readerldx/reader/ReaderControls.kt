@@ -203,7 +203,8 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         enter = fadeIn(effects), exit = fadeOut(effects),
     ) {
         // The panel's measured height already includes the bottom inset, so sit 12 dp above it; otherwise float above the inset.
-        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.floatingBottomPadding()
+        // Without the chrome it floats above the progress line, which stays readable under it.
+        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.floatingBottomPadding().padding(bottom = 28.dp)
         Box(place, contentAlignment = Alignment.Center) {
             GlassSurface {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -356,16 +357,15 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
 fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List<Page>, currentPage: Int, modifier: Modifier = Modifier) {
     val mode = controller.settings.progressMode
     // The panel shows position while the chrome is open; the quiet line would only peek out under it.
-    if (mode == ProgressMode.Off || controller.chromeVisible || controller.jumpOrigin != null || controller.searchIndex != null) return
+    if (mode == ProgressMode.Off || controller.chromeVisible) return
     // Covers and plates stay clean; a short text page (a chapter's last lines) keeps its line.
     val page = pages.getOrNull(currentPage) ?: return
     if (page.items.none { it is TextItem } || page.items.any { it is ImageItem } && page.chars < MinFooterChars) return
     val (chapterChars, bookChars) = remember(pages, currentPage) { controller.charsLeft(pages, currentPage) }
     val speed = controller.settings.charsPerSecond
     val flat = pages.takeIf { it === controller.layout?.flat }
-    // Until the reading speed is learned a time would be a guess; say so, as the time modes still exist.
-    val learning = !controller.settings.speedLearned && (mode == ProgressMode.ChapterTime || mode == ProgressMode.BookTime)
-    val text = if (learning) stringResource(if (mode == ProgressMode.ChapterTime) R.string.learning_speed_chapter else R.string.learning_speed_book) else when (mode) {
+    // Times start from a typical speed (250 wpm) and refine as this reader's pace is learned.
+    val text = when (mode) {
         ProgressMode.ChapterTime -> chapterChars?.let { minutesLeft(it, speed, R.string.reader_left_in_chapter, R.string.reader_chapter_ends) }
         ProgressMode.BookTime -> bookChars?.let { minutesLeft(it, speed, R.string.reader_left_in_book, R.string.reader_book_ends) }
         ProgressMode.Page -> flat?.let { stringResource(R.string.reader_page_of, currentPage + 1, it.size) }
@@ -445,7 +445,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
             val point = if (moveEnd) RoundedCornerShape(topStart = 0.dp, topEnd = 50.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
             else RoundedCornerShape(topStart = 50.dp, topEnd = 0.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
             Box(
-                Modifier.align(Alignment.TopCenter).offset(x = if (moveEnd) 10.dp else (-10).dp).size(20.dp)
+                Modifier.align(Alignment.TopCenter).offset(x = if (moveEnd) 8.dp else (-8).dp, y = 2.dp).size(16.dp)
                     .background(MaterialTheme.colorScheme.primary, point),
             )
         }

@@ -124,6 +124,8 @@ class ReaderController(
         if (lastPage >= 0 && index == lastPage + 1) list.getOrNull(lastPage)?.let { settings.recordPage(it.chars, now - lastSettle) }
         // "Back to page N" (and search stepping) survive reading on a little from where a jump landed; they
         // go when the reader returns to the origin, wanders more than a few pages away, or dismisses them.
+        // A page reached by a jump isn't the reading position until the reader reads on from it.
+        val justJumped = pendingJump != null && jumpOrigin != null
         if (pendingJump != null) jumpLanding = index
         else if (jumpOrigin != null || searchIndex != null) {
             if (index == jumpOrigin || abs(index - jumpLanding) > JumpKeepPages) clearJump()
@@ -138,7 +140,7 @@ class ReaderController(
         if (anchor < page.anchor || anchor >= page.end) anchor = page.anchor
         val flat = list.takeIf { it === layout?.flat }
         val progression = if (flat != null) index.toDouble() / (flat.size - 1).coerceAtLeast(1) else book.position?.progression ?: 0.0
-        store.savePosition(book.book.id, ReadingPosition(anchor, progression))
+        if (!justJumped) store.savePosition(book.book.id, ReadingPosition(anchor, progression))
     }
 
     /** Moves to [target], remembering where we were so "back to page N" can return. */

@@ -22,10 +22,10 @@ object Justify {
      * How far past the page a justified paragraph may be broken (see [Typesetter.measure]): lines past the
      * edge get their spaces tightened, the rest are stretched. Fuller lines mean fewer loose ones.
      */
-    val OverfillSteps = floatArrayOf(0f, .01f, .02f, .03f, .04f, .05f)
+    val OverfillSteps = FloatArray(6) { it * .01f }
 
     /** Spaces never tighten by more than this fraction of their width. */
-    private const val MaxShrink = .25f
+    private const val MaxShrink = .33f
 
     /** The measure a justified layout is set to: its minimum width; it may have been broken wider. */
     fun target(l: TextLayoutResult) = l.layoutInput.constraints.minWidth.toFloat()

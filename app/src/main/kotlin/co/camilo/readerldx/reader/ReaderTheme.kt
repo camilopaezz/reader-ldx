@@ -23,7 +23,7 @@ enum class ReaderTheme(val label: String, val background: Color, val text: Color
         HighlightColor.Pink -> Color(0x66B0446F)
         HighlightColor.Orange -> Color(0x66B8641E)
     } else when (color) {
-        HighlightColor.Yellow -> Color(0x80FFE066)
+        HighlightColor.Yellow -> Color(0x99FFD54F)
         HighlightColor.Blue -> Color(0x6699C4FF)
         HighlightColor.Pink -> Color(0x66FF9EC4)
         HighlightColor.Orange -> Color(0x80FFC285)

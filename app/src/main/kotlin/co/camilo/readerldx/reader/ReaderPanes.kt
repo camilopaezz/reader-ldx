@@ -1,5 +1,6 @@
 package co.camilo.readerldx.reader
 
+import co.camilo.readerldx.render.ReaderFonts
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -262,8 +263,14 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                         offerUndo(highlightDeleted) { controller.book.annotations.restoreHighlight(item) }
                     },
                 ) {
-                    Text(item.text, style = MaterialTheme.typography.bodyLarge, maxLines = 8, overflow = TextOverflow.Ellipsis)
-                    item.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
+                    // The quote in the book's face; the reader's own note stands out under it, marked as theirs.
+                    Text(item.text, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = ReaderFonts.family(controller.style.font)), maxLines = 8, overflow = TextOverflow.Ellipsis)
+                    item.note?.let { note ->
+                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.EditNote, stringResource(R.string.note), Modifier.size(18.dp).padding(top = 2.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
                 }
                 is Bookmark -> NotebookCard(
                     chapter = controller.chapterLabel(item.chapterTitle), page = pageLabel(controller, item.anchor),
