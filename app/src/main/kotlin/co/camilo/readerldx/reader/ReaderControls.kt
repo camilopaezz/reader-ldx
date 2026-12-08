@@ -100,7 +100,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.OutlinedIconToggleButton
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.rememberUpdatedState
@@ -140,6 +140,7 @@ import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.floatingBottomPadding
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -239,7 +240,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         }
     }
 
-    SelectionLayer(controller, theme, pagePadding, snackbar)
+    SelectionLayer(controller, theme, pagePadding, snackbar, rememberCoroutineScope())
 
     GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .57f) {
         TypographySettings(controller)
@@ -331,15 +332,18 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
         if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             buttons(Modifier.fillMaxWidth())
             val colors = if (bookmarked) ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) else ButtonDefaults.filledTonalButtonColors()
-            FilledTonalButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = colors) {
+            val content: @Composable RowScope.() -> Unit = {
                 Icon(bookmarkIcon, null, Modifier.size(18.dp))
                 Text(stringResource(if (bookmarked) R.string.bookmark_remove_short else R.string.bookmark_short), Modifier.padding(start = 8.dp))
             }
+            if (bookmarked) FilledTonalButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = colors, content = content)
+            else OutlinedButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp), content = content)
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             buttons(Modifier.weight(1f))
-            FilledTonalIconToggleButton(
+            // Outlined when off, filled primary when set: the fill itself says "this page is bookmarked".
+            OutlinedIconToggleButton(
                 bookmarked, { onToggleBookmark() }, Modifier.size(48.dp),
-                colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                colors = IconButtonDefaults.outlinedIconToggleButtonColors(
                     checkedContainerColor = MaterialTheme.colorScheme.primary, checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) { Icon(bookmarkIcon, bookmarkLabel) }
@@ -361,7 +365,7 @@ fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List
     val flat = pages.takeIf { it === controller.layout?.flat }
     // Until the reading speed is learned a time would be a guess; say so, as the time modes still exist.
     val learning = !controller.settings.speedLearned && (mode == ProgressMode.ChapterTime || mode == ProgressMode.BookTime)
-    val text = if (learning) stringResource(R.string.learning_speed) else when (mode) {
+    val text = if (learning) stringResource(if (mode == ProgressMode.ChapterTime) R.string.learning_speed_chapter else R.string.learning_speed_book) else when (mode) {
         ProgressMode.ChapterTime -> chapterChars?.let { minutesLeft(it, speed, R.string.reader_left_in_chapter, R.string.reader_chapter_ends) }
         ProgressMode.BookTime -> bookChars?.let { minutesLeft(it, speed, R.string.reader_left_in_book, R.string.reader_book_ends) }
         ProgressMode.Page -> flat?.let { stringResource(R.string.reader_page_of, currentPage + 1, it.size) }
@@ -401,7 +405,7 @@ fun BookmarkRibbon(modifier: Modifier = Modifier) {
 
 /** Selection handles and the glass selection menu, positioned over the page. */
 @Composable
-private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderTheme, pagePadding: PaddingValues, snackbar: SnackbarHostState) {
+private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderTheme, pagePadding: PaddingValues, snackbar: SnackbarHostState, scope: CoroutineScope) {
     val span = controller.selection ?: return
     if (controller.sheet != ReaderSheet.None) return
     val index = controller.pager?.currentPage ?: return
@@ -452,7 +456,8 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
 
     // Above the selection when it fits, else below the lower handle; never off screen.
     var menuHeight by remember { mutableIntStateOf(0) }
-    val gap = with(density) { 12.dp.toPx() }
+    // A line's height of clearance, so the line above the selection stays readable.
+    val gap = ends.first.height + with(density) { 4.dp.toPx() }
     val screen = LocalWindowInfo.current.containerSize.height.toFloat()
     val floor = screen - WindowInsets.systemBars.getBottom(density) - with(density) { 8.dp.toPx() } - menuHeight
     val ceiling = WindowInsets.systemBars.getTop(density) + with(density) { 8.dp.toPx() }
@@ -464,14 +469,14 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         else -> floor
     }.coerceAtLeast(ceiling)
     Box(Modifier.fillMaxWidth().offset { IntOffset(0, y.roundToInt()) }.onSizeChanged { menuHeight = it.height }, contentAlignment = Alignment.TopCenter) {
-        SelectionMenu(controller, theme, snackbar)
+        SelectionMenu(controller, theme, snackbar, scope)
     }
 }
 
 @Composable
-private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snackbar: SnackbarHostState) {
+// [scope] outlives the menu: an undo snackbar must survive the selection closing.
+private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snackbar: SnackbarHostState, scope: CoroutineScope) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val active = controller.activeHighlight
     val deletedLabel = stringResource(R.string.highlight_deleted)
     val undoLabel = stringResource(R.string.undo)

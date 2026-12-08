@@ -1,5 +1,6 @@
 package co.camilo.readerldx.ui.common
 
+import androidx.compose.foundation.layout.Spacer
 import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -208,6 +209,8 @@ fun FloatingHeader(
                 )
             }
         }
+        // Actions always sit at the end edge, whatever the title's length.
+        if (actions != null) Spacer(Modifier.weight(.0001f))
         if (actions != null) GlassSurface {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
         }

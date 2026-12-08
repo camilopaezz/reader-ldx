@@ -147,9 +147,9 @@ object Justify {
 
     /** Highlight shape for [start, end) as drawn. */
     fun path(l: TextLayoutResult, start: Int, end: Int, justified: Boolean): Path {
-        if (!justified) return l.getPathForRange(start, end)
+        // Always per-line rectangles: the platform's path leaves a gap before a line-end hyphen.
         val path = Path()
-        rects(l, start, end, true).forEach(path::addRect)
+        rects(l, start, end, justified).forEach(path::addRect)
         return path
     }
 
@@ -163,7 +163,12 @@ object Justify {
             val e = minOf(end, l.getLineEnd(line, visibleEnd = true))
             if (s >= e) continue
             val left = box(l, s, justified).left
-            val right = box(l, e - 1, justified).right
+            var right = box(l, e - 1, justified).right
+            // Running on past the line (a hyphenated or wrapped word): reach the drawn line end, hyphen included.
+            if (end > e && e == l.getLineEnd(line, visibleEnd = true)) {
+                val lineEnd = if (justified && !spread(l, line, true).isNone) target(l) else l.getLineRight(line)
+                right = maxOf(right, lineEnd)
+            }
             out += Rect(left, l.getLineTop(line), right, l.getLineBottom(line))
         }
         return out

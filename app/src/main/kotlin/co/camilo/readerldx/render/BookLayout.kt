@@ -153,6 +153,9 @@ class BookLayout(
 
     private val drawDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val drawTypesetter by lazy { Typesetter(context, geometry, style, content.locale) }
+
+    /** Justification is on but this size and margin leave too few words a line for it; text is ragged. */
+    val justifyFallsBack get() = style.justify && drawTypesetter.bodyTooNarrowToJustify
     private val measured = LruCache<Int, MeasuredChapter>(4)
     private val measureLock = Mutex()
 

@@ -1,5 +1,6 @@
 package co.camilo.readerldx.ui.common
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.DropdownMenu
@@ -27,7 +28,12 @@ fun OverflowMenu(description: String, actions: List<MenuAction>) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, description, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        DropdownMenu(open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
+        // Flat, no drop shadow: the control layer never casts shadows on content.
+        DropdownMenu(
+            open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 0.dp, shadowElevation = 0.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f)),
+        ) {
             actions.forEach { a ->
                 val error = MaterialTheme.colorScheme.error
                 DropdownMenuItem(

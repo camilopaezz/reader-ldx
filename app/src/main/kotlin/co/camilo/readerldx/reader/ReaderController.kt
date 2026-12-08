@@ -204,7 +204,8 @@ class ReaderController(
     private var selectionAnchor: co.camilo.readerldx.render.Anchor? = null
 
     fun cycleProgress() {
-        val modes = ProgressMode.entries
+        // Off is a switch in the Aa sheet; tapping an invisible line to bring it back would be a riddle.
+        val modes = ProgressMode.entries - ProgressMode.Off
         settings.updateProgressMode(modes[(modes.indexOf(settings.progressMode) + 1) % modes.size])
     }
 

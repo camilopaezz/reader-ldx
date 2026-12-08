@@ -1,5 +1,11 @@
 package co.camilo.readerldx.reader
 
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import co.camilo.readerldx.book.ProgressMode
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -142,7 +148,9 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Aa", style = TextStyle(fontFamily = family, fontSize = 28.sp), modifier = Modifier.clearAndSetSemantics {})
                     Text(
-                        font.label, style = TextStyle(fontFamily = family, fontSize = 13.sp), maxLines = 2, minLines = 2,
+                        // One word a line, never wrapped inside a word: a long word shrinks the label instead.
+                        font.label.replace(' ', '\n'), style = TextStyle(fontFamily = family, fontSize = 13.sp), maxLines = 2, minLines = 2, softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 13.sp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
                     )
                 }
@@ -154,11 +162,19 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
     Choice(stringResource(R.string.line_spacing), LineSpacing.entries, style.lineSpacing, { stringResource(spacingLabel(it)) }) { update(style.copy(lineSpacing = it)) }
     Choice(stringResource(R.string.margins), PageMargins.entries, style.margins, { stringResource(marginLabel(it)) }) { update(style.copy(margins = it)) }
     Choice(stringResource(R.string.alignment), listOf(false, true), style.justify, { stringResource(if (it) R.string.justified else R.string.left_aligned) }) { update(style.copy(justify = it)) }
+    // Said, not silent: at large sizes justified text would open wide gaps, so it is set ragged.
+    if (controller.layout?.justifyFallsBack == true) Text(
+        stringResource(R.string.justify_falls_back), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+    )
     Choice(stringResource(R.string.orientation), Orientation.entries, settings.orientation, { stringResource(orientationLabel(it)) }) { settings.updateOrientation(it) }
 
     SegmentedSectionLabel(stringResource(R.string.more))
     val toggles = listOf(
         Triple(stringResource(R.string.hyphenation), style.hyphenate) { v: Boolean -> update(style.copy(hyphenate = v)) },
+        Triple(stringResource(R.string.progress_line), settings.progressMode != ProgressMode.Off) { v: Boolean ->
+            settings.updateProgressMode(if (v) ProgressMode.ChapterTime else ProgressMode.Off)
+        },
         Triple(stringResource(R.string.keep_screen_on), settings.keepScreenOn, settings::updateKeepScreenOn),
         Triple(stringResource(R.string.this_book_only), controller.styleForBookOnly, controller::setBookOnly),
     )
@@ -169,7 +185,12 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
             trailing = { Switch(value, onCheckedChange = null) },
         )
     }
-    if (style != ReaderStyle()) TextButton(onClick = { update(ReaderStyle()) }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp)) {
+    // Reset offers its own undo until the sheet closes.
+    var beforeReset by remember { mutableStateOf<ReaderStyle?>(null) }
+    val undo = beforeReset
+    if (undo != null) TextButton(onClick = { update(undo); beforeReset = null }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.undo_reset))
+    } else if (style != ReaderStyle()) TextButton(onClick = { beforeReset = style; update(ReaderStyle()) }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp)) {
         Text(stringResource(R.string.reset_text_settings))
     }
 }

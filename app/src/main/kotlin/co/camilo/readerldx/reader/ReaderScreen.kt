@@ -194,7 +194,8 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 val marks = remember(highlights, controller.selection, controller.activeHighlight, flash, flashAlpha.value, theme, searchIndex, results) {
                     highlights.map { Mark(it.span, theme.highlight(it.color), underline = if (it.note != null) theme.text.copy(alpha = .6f) else null) } +
                         (if (searchIndex != null && results != null) results.mapIndexed { i, r ->
-                            Mark(r.span, if (i == searchIndex) theme.selection else theme.selection.copy(alpha = theme.selection.alpha * .45f))
+                            // The current match is the selection tint with a rule under it, so it can't be mistaken for a selection or a blue highlight.
+                            if (i == searchIndex) Mark(r.span, theme.selection, underline = theme.text) else Mark(r.span, theme.selection.copy(alpha = theme.selection.alpha * .45f))
                         } else emptyList()) +
                         listOfNotNull(
                             flash?.takeIf { flashAlpha.value > 0f }?.let { Mark(it, theme.selection.copy(alpha = theme.selection.alpha * flashAlpha.value)) },
@@ -236,10 +237,11 @@ private fun Modifier.pageGestures(controller: ReaderController, index: Int, padd
                     controller.selection != null -> controller.clearSelection()
                     controller.chromeVisible -> controller.chromeVisible = false
                     offset.y > size.height - bottom && fraction in TapEdgeFraction..(1 - TapEdgeFraction) -> controller.cycleProgress()
+                    // A tap on a highlight opens it, even near an edge; elsewhere the edges turn and the middle shows the chrome.
+                    controller.openHighlightAt(index, Offset(offset.x - left, offset.y - top)) -> Unit
                     fraction < TapEdgeFraction -> controller.turn(-1)
                     fraction > 1 - TapEdgeFraction -> controller.turn(1)
-                    // A tap on a highlight opens it; anywhere else in the middle shows the chrome.
-                    !controller.openHighlightAt(index, Offset(offset.x - left, offset.y - top)) -> controller.chromeVisible = true
+                    else -> controller.chromeVisible = true
                 }
             },
         )

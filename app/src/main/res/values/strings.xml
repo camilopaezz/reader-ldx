@@ -52,6 +52,11 @@
     <string name="export_notebook">Export notebook</string>
     <string name="learning_speed">Learning reading speed</string>
     <string name="back_short">p. %1$d</string>
+    <string name="learning_speed_chapter">Chapter time: learning your pace</string>
+    <string name="learning_speed_book">Book time: learning your pace</string>
+    <string name="progress_line">Progress line</string>
+    <string name="undo_reset">Undo reset</string>
+    <string name="justify_falls_back">At this size lines are too short to justify evenly, so they stay ragged.</string>
     <string name="change_color">Make %1$s</string>
     <string name="edit_note">Edit note</string>
     <string name="note">Note</string>

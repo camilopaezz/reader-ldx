@@ -362,7 +362,6 @@ fun SearchPane(controller: ReaderController) {
                     )
                 }
                 itemsIndexed(results) { index, r ->
-                    val highlight = MaterialTheme.colorScheme.primary
                     Surface(
                         Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 2.dp),
                         shape = co.camilo.readerldx.ui.common.segmentedRowShape(index, results.size),
@@ -379,7 +378,7 @@ fun SearchPane(controller: ReaderController) {
                             Text(
                                 buildAnnotatedString {
                                     append(r.before)
-                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = highlight)) { append(r.match) }
+                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(r.match) }
                                     append(r.after)
                                 },
                                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),

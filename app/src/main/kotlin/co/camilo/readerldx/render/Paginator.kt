@@ -24,7 +24,7 @@ import kotlin.math.min
 private const val GoodEnoughBadness = 1f
 
 /** Below this measure (in ems of the block's type) lines are set ragged. */
-private const val MinJustifiedMeasureEm = 14f
+const val MinJustifiedMeasureEm = 14f
 
 /** Page area in pixels after margins, plus the density used to convert ems and sps. */
 data class PageGeometry(val size: IntSize, val density: Density) {
@@ -107,6 +107,9 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
      * Whether [block] is justified. Narrow measures (big type, deep indents) stay ragged: with few words a
      * line, justification opens rivers wider than any ragged edge.
      */
+    /** Whether body text is set ragged even with justification on, because the measure is too narrow. */
+    val bodyTooNarrowToJustify get() = width / em < MinJustifiedMeasureEm
+
     fun justified(block: TextBlock): Boolean {
         if ((width - indentPx(block)) / (em * scale(block)) < MinJustifiedMeasureEm) return false
         return when (block.align) {
