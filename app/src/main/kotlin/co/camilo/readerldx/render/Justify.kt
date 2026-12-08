@@ -18,6 +18,46 @@ import androidx.compose.ui.text.font.FontStyle
  * always land on the glyphs.
  */
 object Justify {
+    /**
+     * How far past the page a justified paragraph may be broken (see [Typesetter.measure]): lines past the
+     * edge get their spaces tightened, the rest are stretched. Fuller lines mean fewer loose ones.
+     */
+    val OverfillSteps = floatArrayOf(0f, .01f, .02f, .03f, .04f, .05f)
+
+    /** Spaces never tighten by more than this fraction of their width. */
+    private const val MaxShrink = .25f
+
+    /** The measure a justified layout is set to: its minimum width; it may have been broken wider. */
+    fun target(l: TextLayoutResult) = l.layoutInput.constraints.minWidth.toFloat()
+
+    /**
+     * TeX-style badness of a justified layout: per line, the cube of its stretch (in space widths), with
+     * shrinking weighted against its smaller allowance. Infinite if any line must shrink past [MaxShrink].
+     */
+    fun badness(l: TextLayoutResult): Float {
+        val text = l.layoutInput.text
+        val target = target(l)
+        val em = with(l.layoutInput.density) { l.layoutInput.style.fontSize.toPx() }
+        var total = 0f
+        for (line in 0 until l.lineCount) {
+            val start = l.getLineStart(line)
+            val endAll = l.getLineEnd(line)
+            val end = l.getLineEnd(line, visibleEnd = true)
+            val extra = target - l.getLineRight(line)
+            val last = line == l.lineCount - 1 || endAll > 0 && text[endAll - 1] == '\n'
+            if (last && extra >= 0f) continue
+            var spaces = 0
+            var spaceWidth = 0f
+            for (i in start until end) if (text[i] == ' ') { spaces++; spaceWidth += l.getBoundingBox(i).width }
+            if (spaces == 0) { if (extra < 0f) return Float.POSITIVE_INFINITY; total += 8f; continue }
+            val r = extra / spaces / (spaceWidth / spaces).coerceAtLeast(em * .15f)
+            if (r < -MaxShrink) return Float.POSITIVE_INFINITY
+            val x = if (r < 0f) -r / MaxShrink * .5f else r
+            total += x * x * x
+        }
+        return total
+    }
+
     /** Word spaces stretch up to this much (in ems) before letters start to take the rest. */
     const val MaxWordStretchEm = .4f
 
@@ -46,16 +86,17 @@ object Justify {
     }
 
     fun spread(l: TextLayoutResult, line: Int, justified: Boolean): Spread {
-        if (!justified || line >= l.lineCount - 1) return Spread.None
+        if (!justified) return Spread.None
         val text = l.layoutInput.text
         val start = l.getLineStart(line)
         val endAll = l.getLineEnd(line)
-        if (endAll > 0 && text[endAll - 1] == '\n') return Spread.None
         val end = l.getLineEnd(line, visibleEnd = true)
         var spaces = 0
         for (i in start until end) if (text[i] == ' ') spaces++
-        val extra = l.size.width - l.getLineRight(line)
-        if (extra <= 0f) return Spread.None
+        val extra = target(l) - l.getLineRight(line)
+        // Past the edge (any line, even a paragraph's last): tighten the spaces.
+        if (extra < 0f) return if (spaces > 0) Spread(extra / spaces, 0f) else Spread.None
+        if (line >= l.lineCount - 1 || endAll > 0 && text[endAll - 1] == '\n' || extra == 0f) return Spread.None
         val em = with(l.layoutInput.density) { l.layoutInput.style.fontSize.toPx() }
         // Word spacing first; a line it can't fill comfortably borrows a little from letter spacing.
         if (spaces > 0 && extra / spaces <= MaxWordStretchEm * em) return Spread(extra / spaces, 0f)

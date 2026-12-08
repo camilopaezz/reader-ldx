@@ -24,7 +24,7 @@ data class ReaderStyle(
 
     companion object {
         /** Bump when pagination output changes so cached layouts are discarded. */
-        const val RendererVersion = 7
+        const val RendererVersion = 11
 
         val FontSizes = listOf(13f, 14f, 15f, 16f, 17f, 18f, 19f, 20f, 22f, 24f, 26f, 28f, 32f, 36f)
 

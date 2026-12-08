@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlin.math.min
 
+/** A justified paragraph this even (about one line at double spacing) is kept without trying wider breaks. */
+private const val GoodEnoughBadness = 1f
+
 /** Below this measure (in ems of the block's type) lines are set ragged. */
 private const val MinJustifiedMeasureEm = 14f
 
@@ -64,16 +67,32 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
 
     fun indentPx(block: TextBlock) = (startEm(block) - hangingEm(block)) * em
 
+    /**
+     * Measures [block] at the page width. A justified paragraph is also tried broken slightly past the
+     * measure (its spaces then tighten a little) and the version with the evenest spacing is kept.
+     */
     fun measure(block: TextBlock): TextLayoutResult {
-        return measurer.measure(
-            text = block.text,
-            style = textStyle(block),
-            // Fixed width: centred and right-aligned lines align within the page, not within their own text.
-            constraints = (width - indentPx(block)).toInt().coerceAtLeast(1).let { Constraints(minWidth = it, maxWidth = it) },
-            density = geometry.density,
-            skipCache = true,
-        )
+        val w = (width - indentPx(block)).toInt().coerceAtLeast(1)
+        if (!justified(block)) return measureAt(block, w, w)
+        var best: TextLayoutResult? = null
+        var bestScore = Float.POSITIVE_INFINITY
+        for (overfill in Justify.OverfillSteps) {
+            val l = measureAt(block, w, (w * (1 + overfill)).toInt())
+            val score = Justify.badness(l)
+            if (best == null || score < bestScore) { best = l; bestScore = score }
+            if (score < GoodEnoughBadness) break
+        }
+        return best!!
     }
+
+    // Fixed width for ragged text: centred and right-aligned lines align within the page, not their own text.
+    private fun measureAt(block: TextBlock, min: Int, max: Int) = measurer.measure(
+        text = block.text,
+        style = textStyle(block),
+        constraints = Constraints(minWidth = min, maxWidth = max),
+        density = geometry.density,
+        skipCache = true,
+    )
 
     fun scale(block: TextBlock): Float = block.fontScale ?: when (block.kind) {
         BlockKind.Heading1 -> 1.6f
