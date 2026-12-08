@@ -12,31 +12,41 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
+import java.util.IdentityHashMap
 
 /**
- * A chapter reduced to the blocks the native renderer understands. This is the supported subset:
- * structure comes from tags, presentation from a small set of inline `style` properties. Publisher
- * stylesheets are not applied yet (see docs/mvp.md → Native renderer).
+ * A chapter reduced to the blocks the native renderer understands. Structure comes from tags;
+ * presentation from the publisher-CSS subset in [Css] (see docs/mvp.md → Native renderer).
  */
-class Chapter(val index: Int, val href: String, val blocks: List<Block>)
+class Chapter(val index: Int, val href: String, val blocks: List<Block>, val ids: Map<String, Int> = emptyMap()) {
+    /** Plain text of every text block, for search and time-left estimates. */
+    val charCount: Int by lazy { blocks.sumOf { (it as? TextBlock)?.text?.length ?: 0 } }
+}
 
 sealed interface Block
 
-enum class BlockKind { Body, Heading1, Heading2, Heading3, Heading4, Quote, ListItem, Preformatted, Caption }
+enum class BlockKind { Body, Heading1, Heading2, Heading3, Heading4, Quote, ListItem, Preformatted, Caption;
+    val isHeading get() = this == Heading1 || this == Heading2 || this == Heading3 || this == Heading4
+}
 
 enum class BlockAlign { Start, Center, End, Justify }
 
 data class TextBlock(
     val text: AnnotatedString,
     val kind: BlockKind,
-    val align: BlockAlign?,
-    /** Typographic convention: a body paragraph that follows another body paragraph gets a first-line indent. */
-    val indentFirstLine: Boolean,
-    val startIndentEm: Float,
+    val align: BlockAlign? = null,
+    /** From publisher CSS; null falls back to the convention (indent a body paragraph that follows another). */
+    val textIndentEm: Float? = null,
+    val conventionalIndent: Boolean = false,
+    val startIndentEm: Float = 0f,
+    val marginTopEm: Float? = null,
+    val marginBottomEm: Float? = null,
+    val fontScale: Float? = null,
+    val pageBreakBefore: Boolean = false,
 ) : Block
 
-/** [src] is resolved against the chapter href by the caller. */
-data class ImageBlock(val src: String, val alt: String?) : Block
+/** [src] is publication-absolute after [BookContent] resolves it. */
+data class ImageBlock(val src: String, val alt: String?, val pageBreakBefore: Boolean = false) : Block
 
 data object RuleBlock : Block
 
@@ -49,12 +59,16 @@ object ChapterParser {
     ) + headings.keys
     private val skipTags = setOf("head", "script", "style", "noscript", "title", "math", "rt", "rp")
 
-    fun parse(index: Int, href: String, xhtml: String): Chapter {
+    /** [stylesheet] loads a linked stylesheet by its href attribute (relative to the chapter). */
+    fun parse(index: Int, href: String, xhtml: String, stylesheet: (String) -> String? = { null }): Chapter {
         val doc = Jsoup.parse(xhtml)
-        val out = Walker()
-        out.walk(doc.body(), Context())
-        out.flush()
-        return Chapter(index, href, out.blocks)
+        val rules = mutableListOf<Css.Rule>()
+        doc.select("link[rel~=(?i)stylesheet][href]").forEach { link -> stylesheet(link.attr("href"))?.let { rules += Css.parse(it, rules.size) } }
+        doc.select("style").forEach { rules += Css.parse(it.data(), rules.size) }
+        val walker = Walker(Css.compute(doc, rules))
+        walker.walk(doc.body(), Context())
+        walker.flush()
+        return Chapter(index, href, walker.blocks, walker.ids)
     }
 
     private data class Context(
@@ -62,24 +76,36 @@ object ChapterParser {
         val align: BlockAlign? = null,
         val indentEm: Float = 0f,
         val listOrdered: Boolean = false,
+        val textIndentEm: Float? = null,
+        val fontScale: Float? = null,
+        val marginTopEm: Float? = null,
+        val marginBottomEm: Float? = null,
+        val pageBreakBefore: Boolean = false,
     )
 
-    private class Walker {
+    private class Walker(private val css: IdentityHashMap<Element, MutableMap<String, String>>) {
         val blocks = mutableListOf<Block>()
+        val ids = mutableMapOf<String, Int>()
         private var builder = AnnotatedString.Builder()
         private var context = Context()
         private var pendingSpace = false
         private var lastChar: Char? = null
+        private var pendingBreak = false
 
         fun flush() {
             val text = builder.toAnnotatedString()
-            val trimmedEnd = text.text.trimEnd().length
             if (text.text.isNotBlank()) {
-                val final = text.subSequence(0, trimmedEnd)
+                val final = text.subSequence(0, text.text.trimEnd().length)
                 val previous = blocks.lastOrNull()
-                val indent = context.kind == BlockKind.Body && context.align == null &&
+                val conventional = context.kind == BlockKind.Body && context.align == null &&
                     previous is TextBlock && previous.kind == BlockKind.Body && previous.align == null
-                blocks += TextBlock(final, context.kind, context.align, indent, context.indentEm)
+                blocks += TextBlock(
+                    final, context.kind, context.align, context.textIndentEm, conventional, context.indentEm,
+                    context.marginTopEm, context.marginBottomEm, context.fontScale, context.pageBreakBefore || pendingBreak,
+                )
+                pendingBreak = false
+                // Margins and breaks belong to the first block an element produces.
+                context = context.copy(marginTopEm = null, pageBreakBefore = false)
             }
             builder = AnnotatedString.Builder()
             pendingSpace = false
@@ -96,7 +122,10 @@ object ChapterParser {
         private fun element(el: Element, ctx: Context) {
             val tag = el.normalName()
             if (tag in skipTags) return
+            val props = css[el].orEmpty()
+            if (props["display"] == "none" || el.hasAttr("hidden")) return
             if (el.attr("epub:type").contains("pagebreak") || el.attr("role") == "doc-pagebreak") return
+            el.id().takeIf { it.isNotEmpty() }?.let { ids.putIfAbsent(it, blocks.size) }
             when (tag) {
                 "br" -> { builder.append('\n'); lastChar = '\n'; pendingSpace = false; return }
                 "hr" -> { flush(); blocks += RuleBlock; return }
@@ -107,29 +136,49 @@ object ChapterParser {
                 }
                 "img", "image" -> {
                     val src = el.attr("src").ifEmpty { el.attr("xlink:href").ifEmpty { el.attr("href") } }
-                    if (src.isNotEmpty()) { flush(); blocks += ImageBlock(src, el.attr("alt").ifBlank { null }) }
+                    if (src.isNotEmpty()) {
+                        flush()
+                        blocks += ImageBlock(src, el.attr("alt").ifBlank { null }, pendingBreak || breakBefore(props))
+                        pendingBreak = false
+                    }
                     return
                 }
             }
-            if (tag in blockTags) block(el, tag, ctx) else inline(el, tag, ctx)
+            if (tag in blockTags || props["display"] == "block") block(el, tag, props, ctx) else inline(el, tag, props, ctx)
         }
 
-        private fun block(el: Element, tag: String, parent: Context) {
+        private fun breakBefore(props: Map<String, String>) =
+            props["page-break-before"] in setOf("always", "page", "left", "right") || props["break-before"] in setOf("always", "page", "left", "right")
+
+        private fun block(el: Element, tag: String, props: Map<String, String>, parent: Context) {
             flush()
-            val style = el.attr("style").lowercase()
-            val align = when {
-                tag == "center" || style.contains("text-align:center") || style.contains("text-align: center") -> BlockAlign.Center
-                style.contains("text-align:right") || style.contains("text-align: right") -> BlockAlign.End
-                else -> parent.align
+            if (breakBefore(props)) pendingBreak = true
+            val align = when (props["text-align"]) {
+                "center" -> BlockAlign.Center
+                "right", "end" -> BlockAlign.End
+                "left", "start" -> BlockAlign.Start
+                "justify" -> BlockAlign.Justify
+                else -> if (tag == "center") BlockAlign.Center else parent.align
             }
+            val inherited = parent.copy(
+                align = align,
+                textIndentEm = Css.lengthEm(props["text-indent"]) ?: parent.textIndentEm,
+                fontScale = Css.fontScale(props["font-size"])?.let { (parent.fontScale ?: 1f) * it } ?: parent.fontScale,
+                marginTopEm = Css.marginSide(props, 0)?.coerceIn(0f, 4f),
+                marginBottomEm = Css.marginSide(props, 2)?.coerceIn(0f, 4f),
+                pageBreakBefore = false,
+            )
             val ctx = when (tag) {
-                in headings.keys -> parent.copy(kind = headings.getValue(tag), align = align ?: BlockAlign.Center)
-                "blockquote", "dd" -> parent.copy(kind = BlockKind.Quote, align = align, indentEm = parent.indentEm + 1.5f)
-                "ul", "ol" -> parent.copy(listOrdered = tag == "ol", align = align, indentEm = parent.indentEm + 1.5f)
-                "li" -> parent.copy(kind = BlockKind.ListItem, align = align)
-                "pre" -> parent.copy(kind = BlockKind.Preformatted, align = BlockAlign.Start)
-                "figcaption", "caption" -> parent.copy(kind = BlockKind.Caption, align = align ?: BlockAlign.Center)
-                else -> parent.copy(align = align)
+                in headings.keys -> inherited.copy(kind = headings.getValue(tag), align = align ?: BlockAlign.Center)
+                "blockquote", "dd" -> inherited.copy(kind = BlockKind.Quote, indentEm = parent.indentEm + 1.5f)
+                "ul", "ol" -> inherited.copy(listOrdered = tag == "ol", indentEm = parent.indentEm + 1.5f)
+                "li" -> inherited.copy(kind = BlockKind.ListItem)
+                "pre" -> inherited.copy(kind = BlockKind.Preformatted, align = BlockAlign.Start)
+                "figcaption", "caption" -> inherited.copy(kind = BlockKind.Caption, align = align ?: BlockAlign.Center)
+                else -> {
+                    val extra = Css.marginSide(props, 3)?.coerceIn(0f, 6f) ?: 0f
+                    inherited.copy(indentEm = parent.indentEm + extra)
+                }
             }
             context = ctx
             if (tag == "li") {
@@ -139,26 +188,33 @@ object ChapterParser {
             }
             el.childNodes().forEach { walk(it, ctx) }
             flush()
-            context = parent
+            // A bottom margin belongs to the last block an element produced.
+            if (ctx.marginBottomEm != null) (blocks.lastOrNull() as? TextBlock)?.let { blocks[blocks.lastIndex] = it.copy(marginBottomEm = ctx.marginBottomEm) }
+            context = parent.copy(marginTopEm = null, marginBottomEm = parent.marginBottomEm, pageBreakBefore = false)
         }
 
-        private fun inline(el: Element, tag: String, ctx: Context) {
-            val style = el.attr("style").lowercase()
-            val span = when {
-                tag in setOf("em", "i", "cite", "dfn", "var") || style.contains("font-style:italic") || style.contains("font-style: italic") -> SpanStyle(fontStyle = FontStyle.Italic)
-                tag in setOf("strong", "b") || style.contains("font-weight:bold") || style.contains("font-weight: bold") -> SpanStyle(fontWeight = FontWeight.SemiBold)
-                tag == "u" || tag == "ins" -> SpanStyle(textDecoration = TextDecoration.Underline)
-                tag == "s" || tag == "del" || tag == "strike" -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-                tag == "sup" -> SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.7.em)
-                tag == "sub" -> SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.7.em)
-                tag == "small" -> SpanStyle(fontSize = 0.85.em)
-                tag == "code" || tag == "kbd" || tag == "samp" || tag == "tt" -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.9.em)
-                style.contains("small-caps") -> SpanStyle(fontFeatureSettings = "smcp")
-                else -> null
+        private fun inline(el: Element, tag: String, props: Map<String, String>, ctx: Context) {
+            val spans = buildList {
+                val italic = tag in setOf("em", "i", "cite", "dfn", "var") || props["font-style"] == "italic" || props["font-style"] == "oblique"
+                val bold = tag in setOf("strong", "b") || props["font-weight"].let { it == "bold" || it == "bolder" || (it?.toIntOrNull() ?: 0) >= 600 }
+                if (props["font-style"] == "normal" && tag in setOf("em", "i")) add(SpanStyle(fontStyle = FontStyle.Normal))
+                else if (italic) add(SpanStyle(fontStyle = FontStyle.Italic))
+                if (bold) add(SpanStyle(fontWeight = FontWeight.SemiBold))
+                if (props["font-weight"] == "normal" && tag in setOf("b", "strong")) add(SpanStyle(fontWeight = FontWeight.Normal))
+                when (tag) {
+                    "u", "ins" -> add(SpanStyle(textDecoration = TextDecoration.Underline))
+                    "s", "del", "strike" -> add(SpanStyle(textDecoration = TextDecoration.LineThrough))
+                    "sup" -> add(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.7.em))
+                    "sub" -> add(SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.7.em))
+                    "small" -> add(SpanStyle(fontSize = 0.85.em))
+                    "code", "kbd", "samp", "tt" -> add(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.9.em))
+                }
+                if (props["font-variant"]?.contains("small-caps") == true || props["font-variant-caps"] == "small-caps") add(SpanStyle(fontFeatureSettings = "smcp, c2sc".takeIf { props["text-transform"] == "uppercase" } ?: "smcp"))
+                Css.fontScale(props["font-size"])?.takeIf { it != 1f && tag !in setOf("sup", "sub", "small") }?.let { add(SpanStyle(fontSize = it.em)) }
             }
-            if (span != null) builder.pushStyle(span)
+            spans.forEach { builder.pushStyle(it) }
             el.childNodes().forEach { walk(it, ctx) }
-            if (span != null) builder.pop()
+            repeat(spans.size) { builder.pop() }
         }
 
         private fun appendText(raw: String, preformatted: Boolean) {

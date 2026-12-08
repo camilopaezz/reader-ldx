@@ -1,0 +1,104 @@
+package co.camilo.readerldx.settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import co.camilo.readerldx.BuildConfig
+import co.camilo.readerldx.R
+import co.camilo.readerldx.book.AppTheme
+import co.camilo.readerldx.book.Settings
+import co.camilo.readerldx.ui.common.FloatingHeader
+import co.camilo.readerldx.ui.common.GlassScaffold
+import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.ScrollEdgeBand
+import co.camilo.readerldx.ui.common.SegmentedRow
+import co.camilo.readerldx.ui.common.SegmentedSectionLabel
+
+private data class Toggle(val title: String, val supporting: String?, val value: Boolean, val onChange: (Boolean) -> Unit)
+
+@Composable
+fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val list = rememberLazyListState()
+    val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
+    val bars = WindowInsets.systemBars.asPaddingValues()
+    val top = bars.calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.HeaderBottom
+    GlassScaffold(controls = {
+        ScrollEdgeBand(top = true, visible = canScrollBack, height = top + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
+        FloatingHeader(stringResource(R.string.settings), Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onBack, Modifier.align(Alignment.TopCenter))
+    }) {
+        LazyColumn(state = list, contentPadding = PaddingValues(start = GlassTokens.Gutter, end = GlassTokens.Gutter, top = top, bottom = bars.calculateBottomPadding() + 24.dp)) {
+            item {
+                SegmentedSectionLabel(stringResource(R.string.app_theme))
+                AppTheme.entries.forEachIndexed { i, theme ->
+                    val selected = settings.appTheme == theme
+                    SegmentedRow(
+                        i, AppTheme.entries.size,
+                        stringResource(when (theme) { AppTheme.System -> R.string.theme_system; AppTheme.Light -> R.string.theme_light; AppTheme.Dark -> R.string.theme_dark }),
+                        rowModifier = Modifier.selectable(selected, role = Role.RadioButton) { settings.updateAppTheme(theme) },
+                        trailing = { RadioButton(selected, onClick = null) },
+                    )
+                }
+            }
+            item {
+                SegmentedSectionLabel(stringResource(R.string.reading))
+                ToggleGroup(listOf(
+                    Toggle(stringResource(R.string.volume_keys), stringResource(R.string.volume_keys_body), settings.volumeKeys, settings::updateVolumeKeys),
+                    Toggle(stringResource(R.string.animate_page_turns), null, settings.animatePageTurns, settings::updateAnimatePageTurns),
+                    Toggle(stringResource(R.string.keep_screen_on), null, settings.keepScreenOn, settings::updateKeepScreenOn),
+                ))
+            }
+            item {
+                SegmentedSectionLabel(stringResource(R.string.look_up))
+                ToggleGroup(listOf(Toggle(stringResource(R.string.wikipedia), stringResource(R.string.wikipedia_body), settings.wikipedia, settings::updateWikipedia)))
+            }
+            item {
+                SegmentedSectionLabel(stringResource(R.string.about))
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
+                    Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.about_title, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.about_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.licenses_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleGroup(toggles: List<Toggle>) {
+    toggles.forEachIndexed { i, t ->
+        SegmentedRow(
+            i, toggles.size, t.title, supporting = t.supporting,
+            rowModifier = Modifier.toggleable(t.value, role = Role.Switch, onValueChange = t.onChange),
+            trailing = { Switch(t.value, onCheckedChange = null) },
+        )
+    }
+}

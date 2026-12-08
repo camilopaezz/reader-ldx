@@ -1,0 +1,300 @@
+package co.camilo.readerldx.reader
+
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import co.camilo.readerldx.R
+import co.camilo.readerldx.book.Bookmark
+import co.camilo.readerldx.book.Highlight
+import co.camilo.readerldx.book.HighlightColor
+import co.camilo.readerldx.render.Anchor
+import co.camilo.readerldx.ui.common.FloatingHeader
+import co.camilo.readerldx.ui.common.FloatingSearchHeader
+import co.camilo.readerldx.ui.common.GlassScaffold
+import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.ScrollEdgeBand
+
+/** Top padding that clears the floating header. */
+@Composable
+private fun headerClearance(): Dp = WindowInsets.systemBars.asPaddingValues().calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.HeaderBottom + 16.dp
+
+@Composable
+private fun PaneList(header: @Composable () -> Unit, initialItem: Int = 0, content: LazyListScope.() -> Unit) {
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = (initialItem - 2).coerceAtLeast(0))
+    val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
+    val bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+    val top = headerClearance()
+    GlassScaffold(controls = {
+        ScrollEdgeBand(top = true, visible = canScrollBack, height = top, modifier = Modifier.align(Alignment.TopCenter))
+        Box(Modifier.align(Alignment.TopCenter)) { header() }
+    }) {
+        LazyColumn(state = list, contentPadding = PaddingValues(start = GlassTokens.Gutter, end = GlassTokens.Gutter, top = top, bottom = bottom + 24.dp), content = content)
+    }
+}
+
+@Composable
+fun ContentsPane(controller: ReaderController) {
+    val toc by produceState<List<co.camilo.readerldx.render.TocEntry>?>(null) { value = controller.book.content.toc() }
+    val currentChapter = controller.anchor.chapter
+    val entries0 = toc
+    if (entries0 == null) return
+    val currentIndex = entries0.indexOfLast { it.anchor <= controller.anchor }.coerceAtLeast(0)
+    PaneList(initialItem = currentIndex, header = {
+        FloatingHeader(stringResource(R.string.reader_contents), Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), { controller.pane = ReaderPane.Page })
+    }) {
+        val entries = toc ?: return@PaneList
+        // The current entry is the last one at or before the reading position.
+        val current = entries.indexOfLast { it.anchor <= controller.anchor }.takeIf { it >= 0 && entries[it].anchor.chapter == currentChapter }
+        itemsIndexed(entries) { index, entry ->
+            val selected = index == current
+            val page = controller.layout?.takeIf { it.flat != null }?.pageOf(entry.anchor)?.plus(1)
+            Surface(
+                Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 2.dp),
+                shape = co.camilo.readerldx.ui.common.segmentedRowShape(index, entries.size),
+                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { controller.jumpTo(entry.anchor) }.heightIn(min = 56.dp)
+                        .padding(start = 16.dp + 16.dp * entry.depth.coerceAtMost(3), end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(entry.title, Modifier.weight(1f), style = if (entry.depth == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
+                    if (page != null) Text(page.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+        }
+    }
+}
+
+private enum class NotebookFilter { All, Highlights, Notes, Bookmarks }
+
+@Composable
+fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
+    val context = LocalContext.current
+    val highlights by controller.book.annotations.highlights.collectAsState()
+    val bookmarks by controller.book.annotations.bookmarks.collectAsState()
+    var filter by rememberSaveable { mutableStateOf(NotebookFilter.All) }
+    var color by rememberSaveable { mutableStateOf<HighlightColor?>(null) }
+    val book = controller.book.book
+    val markdown = { controller.book.annotations.toMarkdown(book.title, book.author) }
+    val saved = stringResource(R.string.notebook_saved)
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(markdown().toByteArray()) }
+            Toast.makeText(context, saved, Toast.LENGTH_SHORT).show()
+        }
+    }
+    val items: List<Any> = remember(highlights, bookmarks, filter, color) {
+        val hs = highlights.filter { h -> (color == null || h.color == color) && (filter != NotebookFilter.Notes || h.note != null) }
+        when (filter) {
+            NotebookFilter.All -> (hs.map { it.span.start to it } + (if (color == null) bookmarks.map { it.anchor to it } else emptyList())).sortedBy { it.first }.map { it.second }
+            NotebookFilter.Highlights, NotebookFilter.Notes -> hs
+            NotebookFilter.Bookmarks -> bookmarks
+        }
+    }
+    PaneList(header = {
+        FloatingHeader(stringResource(R.string.reader_notebook), Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), { controller.pane = ReaderPane.Page }) {
+            IconButton(onClick = {
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, book.title).putExtra(Intent.EXTRA_TEXT, markdown()), null))
+            }) { Icon(Icons.Outlined.Share, stringResource(R.string.share_notebook)) }
+            IconButton(onClick = { save.launch("${book.title} – notes.md") }) { Icon(Icons.Outlined.FileDownload, stringResource(R.string.save_notebook)) }
+        }
+    }) {
+        item {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NotebookFilter.entries.forEach { f ->
+                    FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) }, modifier = Modifier.heightIn(min = 48.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HighlightColor.entries.forEach { c ->
+                    FilterChip(
+                        color == c, { color = if (color == c) null else c },
+                        label = { Text(colorName(c).replaceFirstChar { it.uppercase() }, maxLines = 1) },
+                        leadingIcon = { Box(Modifier.size(14.dp).background(theme.swatch(c), CircleShape)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                }
+            }
+        }
+        if (items.isEmpty()) item {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
+                Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.notebook_empty_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.notebook_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        itemsIndexed(items) { _, item ->
+            when (item) {
+                is Highlight -> NotebookCard(
+                    chapter = item.chapterTitle, page = pageLabel(controller, item.span.start), swatch = theme.swatch(item.color),
+                    onOpen = { controller.flash = item.span; controller.jumpTo(item.span.start) },
+                    onDelete = { controller.book.annotations.removeHighlight(item.id) },
+                ) {
+                    Text(item.text, style = MaterialTheme.typography.bodyLarge, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                    item.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
+                }
+                is Bookmark -> NotebookCard(
+                    chapter = item.chapterTitle, page = pageLabel(controller, item.anchor), swatch = null,
+                    onOpen = { controller.jumpTo(item.anchor) },
+                    onDelete = { controller.book.annotations.removeBookmark(item.id) },
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.Bookmark, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(item.snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun pageLabel(controller: ReaderController, anchor: Anchor): String? =
+    controller.layout?.takeIf { it.flat != null }?.pageOf(anchor)?.let { stringResource(R.string.page_number, it + 1) }
+
+/** Content card: data swatch, chapter and page, then the quote. */
+@Composable
+private fun NotebookCard(chapter: String?, page: String?, swatch: androidx.compose.ui.graphics.Color?, onOpen: () -> Unit, onDelete: () -> Unit, body: @Composable () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(Modifier.clickable(role = Role.Button, onClick = onOpen).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp)) {
+            if (swatch != null) Box(Modifier.width(4.dp).heightIn(min = 40.dp).fillMaxHeight().background(swatch, RoundedCornerShape(2.dp)))
+            Column(Modifier.weight(1f).padding(start = if (swatch != null) 12.dp else 0.dp)) {
+                Text(listOfNotNull(chapter, page).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                body()
+            }
+            IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+private fun filterLabel(f: NotebookFilter) = when (f) {
+    NotebookFilter.All -> R.string.filter_all
+    NotebookFilter.Highlights -> R.string.filter_highlights
+    NotebookFilter.Notes -> R.string.filter_notes
+    NotebookFilter.Bookmarks -> R.string.filter_bookmarks
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SearchPane(controller: ReaderController) {
+    val focus = remember { FocusRequester() }
+    val results = controller.searchResults
+    PaneList(header = {
+        FloatingSearchHeader(
+            controller.searchQuery, controller::search, stringResource(R.string.search_placeholder),
+            Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), { controller.pane = ReaderPane.Page }, focusRequester = focus,
+        )
+    }) {
+        when {
+            controller.searching -> item { Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
+            results == null -> Unit
+            results.isEmpty() -> item {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
+                    Text(stringResource(R.string.search_none, controller.searchQuery), Modifier.fillMaxWidth().padding(24.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            else -> {
+                item {
+                    Text(
+                        stringResource(if (results.size >= ReaderController.MaxSearchResults) R.string.search_many else R.string.search_count, results.size),
+                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+                    )
+                }
+                itemsIndexed(results) { index, r ->
+                    val highlight = MaterialTheme.colorScheme.primary
+                    Surface(
+                        Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 2.dp),
+                        shape = co.camilo.readerldx.ui.common.segmentedRowShape(index, results.size),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { controller.flash = r.span; controller.jumpTo(r.span.start) }
+                                .heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            Text(r.chapterTitle ?: stringResource(R.string.untitled_chapter), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                buildAnnotatedString {
+                                    append(r.before)
+                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = highlight)) { append(r.match) }
+                                    append(r.after)
+                                },
+                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { if (controller.searchQuery.isEmpty()) runCatching { focus.requestFocus() } }
+}

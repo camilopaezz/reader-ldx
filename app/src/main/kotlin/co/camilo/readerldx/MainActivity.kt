@@ -3,92 +3,139 @@ package co.camilo.readerldx
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
-import androidx.activity.ComponentActivity
-import co.camilo.readerldx.book.BookStore
+import co.camilo.readerldx.book.AppTheme
 import co.camilo.readerldx.book.OpenBook
 import co.camilo.readerldx.reader.ReaderScreen
+import co.camilo.readerldx.settings.SettingsScreen
 import co.camilo.readerldx.shelf.ShelfScreen
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val incoming = MutableStateFlow<Uri?>(null)
+    private val pageKeys = MutableSharedFlow<Int>(extraBufferCapacity = 4)
+    private var readerOpen = false
+    private val app get() = application as App
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val store = BookStore(applicationContext)
-        val openId = savedInstanceState?.getString(KeyOpenBook) ?: if (savedInstanceState == null) store.recent().firstOrNull()?.takeIf { it.lastOpened > 0 && lastSessionInReader() }?.id else null
+        val store = app.store
+        val settings = app.settings
         if (savedInstanceState == null) incoming.value = intent.bookUri()
+        // Relaunching returns to the book that was open, like a reader should.
+        val resumeId = savedInstanceState?.getString(KeyOpenBook) ?: if (session().getBoolean("inReader", false)) store.recent().firstOrNull()?.id else null
 
         setContent {
-            val dark = isSystemInDarkTheme()
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (settings.appTheme) { AppTheme.System -> systemDark; AppTheme.Light -> false; AppTheme.Dark -> true }
             val scope = rememberCoroutineScope()
-            var books by androidx.compose.runtime.remember { mutableStateOf(store.recent()) }
-            var open by androidx.compose.runtime.remember { mutableStateOf<OpenBook?>(null) }
+            val snackbar = remember { SnackbarHostState() }
+            var books by remember { mutableStateOf(store.recent()) }
+            var open by remember { mutableStateOf<OpenBook?>(null) }
+            var showSettings by rememberSaveable { mutableStateOf(false) }
+            var loading by remember { mutableStateOf(false) }
 
             fun openFile(file: File) = scope.launch {
+                loading = true
                 store.open(file)
-                    .onSuccess { open = it; currentBookId = it.book.id }
-                    .onFailure { Toast.makeText(this@MainActivity, getString(R.string.open_failed, it.message), Toast.LENGTH_LONG).show() }
+                    .onSuccess { open = it; setOpenBook(it.book.id) }
+                    .onFailure { snackbar.showSnackbar(getString(R.string.open_failed, it.message ?: "")) }
+                loading = false
             }
             fun importUri(uri: Uri) = scope.launch {
                 runCatching { store.import(uri) }
                     .onSuccess { openFile(it) }
-                    .onFailure { Toast.makeText(this@MainActivity, getString(R.string.open_failed, it.message), Toast.LENGTH_LONG).show() }
+                    .onFailure { snackbar.showSnackbar(getString(R.string.open_failed, it.message ?: "")) }
             }
 
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::importUri) }
             LaunchedEffect(Unit) {
-                openId?.let { id -> File(filesDir, "books/$id.epub").takeIf { it.exists() }?.let(::openFile) }
+                resumeId?.let { id -> File(filesDir, "books/$id.epub").takeIf { it.exists() }?.let(::openFile) }
                 incoming.collect { uri -> if (uri != null) { incoming.value = null; importUri(uri) } }
             }
 
             ReaderLdxTheme(darkTheme = dark) {
                 val book = open
-                if (book != null) {
-                    ReaderScreen(book, onPosition = { store.savePosition(book.book.id, it) }, onClose = {
+                when {
+                    book != null -> ReaderScreen(book, dark, pageKeys) {
                         open = null
-                        currentBookId = null
+                        setOpenBook(null)
                         books = store.recent()
-                    })
-                } else {
-                    ShelfScreen(
+                    }
+                    showSettings -> SettingsScreen(settings) { showSettings = false }
+                    else -> ShelfScreen(
                         books = books,
-                        onOpen = { openFile(it.file) },
-                        onRemove = { store.remove(it); books = store.recent() },
-                        onPick = { picker.launch(arrayOf("application/epub+zip")) },
+                        snackbar = snackbar,
+                        onOpen = { if (!loading) openFile(it.file) },
+                        onRemove = { removed ->
+                            // Remove from view now; delete for real only if the reader doesn't undo.
+                            books = books - removed
+                            scope.launch {
+                                val result = snackbar.showSnackbar(getString(R.string.book_removed, removed.title), getString(R.string.undo), duration = SnackbarDuration.Long)
+                                if (result == SnackbarResult.ActionPerformed) books = store.recent() else { store.remove(removed); books = store.recent() }
+                            }
+                        },
+                        onPick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
+                        onSettings = { showSettings = true },
                     )
                 }
             }
         }
     }
 
-    private var currentBookId: String? = null
-        set(value) {
-            field = value
-            getSharedPreferences("session", MODE_PRIVATE).edit().putBoolean("inReader", value != null).apply()
-        }
+    private fun session() = getSharedPreferences("session", MODE_PRIVATE)
 
-    private fun lastSessionInReader() = getSharedPreferences("session", MODE_PRIVATE).getBoolean("inReader", false)
+    private var openBookId: String? = null
+
+    private fun setOpenBook(id: String?) {
+        openBookId = id
+        readerOpen = id != null
+        session().edit().putBoolean("inReader", id != null).apply()
+    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        currentBookId?.let { outState.putString(KeyOpenBook, it) }
+        openBookId?.let { outState.putString(KeyOpenBook, it) }
+    }
+
+    /** Volume keys turn pages when enabled and a book is open. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (readerOpen && app.settings.volumeKeys) when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> { pageKeys.tryEmit(1); return true }
+            KeyEvent.KEYCODE_VOLUME_UP -> { pageKeys.tryEmit(-1); return true }
+        }
+        when (keyCode) {
+            KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT -> if (readerOpen) { pageKeys.tryEmit(1); return true }
+            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_LEFT -> if (readerOpen) { pageKeys.tryEmit(-1); return true }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (readerOpen && app.settings.volumeKeys && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) return true
+        return super.onKeyUp(keyCode, event)
     }
 
     override fun onNewIntent(intent: Intent) {

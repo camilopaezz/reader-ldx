@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">readerldx</string>
+
+    <!-- Shelf -->
     <string name="shelf_title">Reading</string>
     <string name="open_book">Open book</string>
     <string name="shelf_empty_title">No books yet</string>
@@ -8,8 +10,123 @@
     <string name="shelf_progress">%1$d%% read</string>
     <string name="shelf_not_started">Not started</string>
     <string name="remove_book">Remove %1$s</string>
-    <string name="close_book">Close book</string>
-    <string name="reader_page_of">Page %1$d of %2$d</string>
-    <string name="reader_position">Position in book</string>
+    <string name="book_removed">Removed %1$s</string>
     <string name="open_failed">Couldn\'t open this book: %1$s</string>
+
+    <!-- Reader -->
+    <string name="close_book">Close book</string>
+    <string name="reader_typography">Text and page</string>
+    <string name="reader_search">Search in book</string>
+    <string name="reader_add_bookmark">Bookmark this page</string>
+    <string name="reader_remove_bookmark">Remove bookmark</string>
+    <string name="reader_bookmarked">Bookmarked page</string>
+    <string name="reader_contents">Contents</string>
+    <string name="reader_notebook">Notebook</string>
+    <string name="reader_page_of">Page %1$d of %2$d</string>
+    <string name="reader_percent">%1$d%%</string>
+    <string name="reader_paginating">Counting pages…</string>
+    <string name="reader_position">Position in book</string>
+    <string name="reader_back_to_page">Back to page %1$d</string>
+    <string name="reader_left_in_chapter">%1$s left in chapter</string>
+    <string name="reader_left_in_book">%1$s left in book</string>
+    <string name="reader_chapter_ends">Chapter ends soon</string>
+    <string name="reader_book_ends">Book ends soon</string>
+    <plurals name="minutes">
+        <item quantity="one">%1$d min</item>
+        <item quantity="other">%1$d min</item>
+    </plurals>
+    <string name="hours_minutes">%1$d h %2$d min</string>
+    <string name="page_number">Page %1$d</string>
+    <string name="untitled_chapter">Untitled chapter</string>
+
+    <!-- Selection -->
+    <string name="selection_start">Selection start</string>
+    <string name="selection_end">Selection end</string>
+    <string name="highlight_color">Highlight %1$s</string>
+    <string name="color_yellow">yellow</string>
+    <string name="color_blue">blue</string>
+    <string name="color_pink">pink</string>
+    <string name="color_orange">orange</string>
+    <string name="add_note">Add note</string>
+    <string name="edit_note">Edit note</string>
+    <string name="note">Note</string>
+    <string name="delete_highlight">Delete highlight</string>
+    <string name="highlight_deleted">Highlight deleted</string>
+    <string name="copy">Copy</string>
+    <string name="share">Share quote</string>
+    <string name="search_in_book">Search in book</string>
+    <string name="look_up">Look up</string>
+    <string name="wikipedia">Wikipedia</string>
+    <string name="no_dictionary">No dictionary app is installed. Any app that offers \"Define\" or \"Translate\" on selected text will work.</string>
+
+    <!-- Notebook -->
+    <string name="filter_all">All</string>
+    <string name="filter_highlights">Highlights</string>
+    <string name="filter_notes">Notes</string>
+    <string name="filter_bookmarks">Bookmarks</string>
+    <string name="notebook_empty_title">Nothing here yet</string>
+    <string name="notebook_empty_body">Long-press a word to highlight a passage or add a note. Tap the bookmark in the top bar to keep a page.</string>
+    <string name="share_notebook">Share notebook</string>
+    <string name="save_notebook">Save notebook as Markdown</string>
+    <string name="notebook_saved">Notebook saved</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">Search this book</string>
+    <string name="search_none">No results for “%1$s”</string>
+    <string name="search_count">%1$d results</string>
+    <string name="search_many">First %1$d results</string>
+
+    <!-- Text and page -->
+    <string name="font">Font</string>
+    <string name="layout">Layout</string>
+    <string name="more">More</string>
+    <string name="smaller_text">Smaller text</string>
+    <string name="larger_text">Larger text</string>
+    <string name="text_size_value">Text size %1$d</string>
+    <string name="line_spacing">Line spacing</string>
+    <string name="margins">Margins</string>
+    <string name="alignment">Alignment</string>
+    <string name="orientation">Orientation</string>
+    <string name="compact">Compact</string>
+    <string name="normal">Normal</string>
+    <string name="loose">Loose</string>
+    <string name="narrow">Narrow</string>
+    <string name="wide">Wide</string>
+    <string name="justified">Justified</string>
+    <string name="left_aligned">Left</string>
+    <string name="orientation_auto">Auto</string>
+    <string name="portrait">Portrait</string>
+    <string name="landscape">Landscape</string>
+    <string name="hyphenation">Hyphenation</string>
+    <string name="keep_screen_on">Keep screen on</string>
+    <string name="this_book_only">Use these settings for this book only</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_white">White</string>
+    <string name="theme_sepia">Sepia</string>
+    <string name="theme_green">Green</string>
+    <string name="theme_black">Black</string>
+
+    <!-- Settings -->
+    <string name="settings">Settings</string>
+    <string name="app_theme">App theme</string>
+    <string name="theme_system">System default</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="reading">Reading</string>
+    <string name="volume_keys">Turn pages with volume keys</string>
+    <string name="volume_keys_body">Volume down goes forward, volume up goes back</string>
+    <string name="animate_page_turns">Animate page turns</string>
+    <string name="wikipedia_body">Adds Wikipedia to the selection menu. Opens your browser; the app itself never goes online.</string>
+    <string name="about">About</string>
+    <string name="about_title">readerldx %1$s</string>
+    <string name="about_body">An open source ebook reader for DRM-free EPUBs. Free software under the GNU GPL v3 or later.</string>
+    <string name="licenses_body">Built with the Readium Kotlin toolkit (BSD-3-Clause), Haze (Apache 2.0) and Jsoup (MIT). Fonts: Literata, Source Serif 4, Atkinson Hyperlegible and Adwaita Sans (SIL OFL 1.1); OpenDyslexic (Bitstream Vera license).</string>
+
+    <!-- Common -->
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="delete">Delete</string>
+    <string name="undo">Undo</string>
 </resources>

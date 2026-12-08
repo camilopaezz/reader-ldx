@@ -1,0 +1,404 @@
+package co.camilo.readerldx.reader
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import co.camilo.readerldx.R
+import co.camilo.readerldx.book.Highlight
+import co.camilo.readerldx.book.HighlightColor
+import co.camilo.readerldx.book.ProgressMode
+import co.camilo.readerldx.render.PageText
+import co.camilo.readerldx.ui.common.FloatingActionPanel
+import co.camilo.readerldx.ui.common.FloatingHeader
+import co.camilo.readerldx.ui.common.GlassSheet
+import co.camilo.readerldx.ui.common.GlassSnackbarHost
+import co.camilo.readerldx.ui.common.GlassSurface
+import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.floatingBottomPadding
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Everything in the reader's control layer. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, highlights: List<Highlight>, pagePadding: PaddingValues, onClose: () -> Unit) {
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val snackbar = remember { SnackbarHostState() }
+    var panelHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val pager = controller.pager
+    val pages = controller.pages
+    val currentPage = pager?.currentPage ?: 0
+    val page = pages?.getOrNull(currentPage)
+    val bookmarks by controller.book.annotations.bookmarks.collectAsState()
+    val bookmarked = page != null && controller.bookmarksOn(page, bookmarks).isNotEmpty()
+
+    AnimatedVisibility(
+        controller.chromeVisible, Modifier.align(Alignment.TopCenter),
+        enter = fadeIn(effects) + slideInVertically(spatial) { -it / 3 },
+        exit = fadeOut(effects) + slideOutVertically(spatial) { -it / 3 },
+    ) {
+        FloatingHeader(controller.book.book.title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close_book), onClose) {
+            IconButton(onClick = { controller.sheet = ReaderSheet.Typography; controller.chromeVisible = false }) { Icon(Icons.Outlined.TextFields, stringResource(R.string.reader_typography)) }
+            IconButton(onClick = { controller.pane = ReaderPane.Search; controller.chromeVisible = false }) { Icon(Icons.Outlined.Search, stringResource(R.string.reader_search)) }
+            IconButton(onClick = { page?.let(controller::toggleBookmark) }) {
+                Icon(
+                    if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    stringResource(if (bookmarked) R.string.reader_remove_bookmark else R.string.reader_add_bookmark),
+                    tint = if (bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        controller.chromeVisible && pages != null, Modifier.align(Alignment.BottomCenter).onSizeChanged { panelHeight = it.height },
+        enter = fadeIn(effects) + slideInVertically(spatial) { it / 3 },
+        exit = fadeOut(effects) + slideOutVertically(spatial) { it / 3 },
+    ) {
+        if (pages != null) ProgressPanel(controller, currentPage, pages.size)
+    }
+
+    // "Back to page N" after a jump, until the reader turns a page.
+    val origin = controller.jumpOrigin
+    AnimatedVisibility(
+        origin != null && controller.selection == null && controller.sheet == ReaderSheet.None,
+        Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { if (controller.chromeVisible) panelHeight.toDp() else 0.dp }),
+        enter = fadeIn(effects), exit = fadeOut(effects),
+    ) {
+        Box(Modifier.floatingBottomPadding(), contentAlignment = Alignment.Center) {
+            GlassSurface {
+                TextButton(onClick = controller::returnToOrigin, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.reader_back_to_page, (origin ?: 0) + 1), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+
+    SelectionLayer(controller, theme, pagePadding, snackbar)
+
+    GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close)) {
+        TypographySettings(controller)
+    }
+    GlassSheet(controller.sheet == ReaderSheet.Note, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close)) {
+        NoteEditor(controller)
+    }
+
+    GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+}
+
+@Composable
+private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCount: Int) {
+    var scrubbing by remember { mutableStateOf<Float?>(null) }
+    val last = (pageCount - 1).coerceAtLeast(1)
+    val shown = scrubbing?.let { (it * last).roundToInt() } ?: currentPage
+    val complete = controller.layout?.flat != null
+    val chapterStarts = controller.layout?.chapterStarts
+    FloatingActionPanel {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val chapter = controller.pages?.getOrNull(shown)?.chapter ?: 0
+            Text(controller.chapterTitle(chapter).orEmpty(), Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (complete) stringResource(R.string.reader_page_of, shown + 1, pageCount) else stringResource(R.string.reader_paginating),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val positionLabel = stringResource(R.string.reader_position)
+        val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f)
+        Box {
+            Slider(
+                value = scrubbing ?: (currentPage.toFloat() / last),
+                onValueChange = { scrubbing = it },
+                onValueChangeFinished = { scrubbing?.let { controller.jumpToPage((it * last).roundToInt()) }; scrubbing = null },
+                enabled = complete,
+                modifier = Modifier.semantics { contentDescription = positionLabel },
+            )
+            // Chapter starts as ticks beneath the track.
+            if (complete && chapterStarts != null) Canvas(Modifier.matchParentSize().padding(horizontal = 10.dp)) {
+                chapterStarts.drop(1).forEach { start ->
+                    val x = size.width * start / last
+                    drawCircle(tickColor, radius = 1.5.dp.toPx(), center = Offset(x, size.height - 3.dp.toPx()))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Icon(Icons.Outlined.FormatListBulleted, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.reader_contents), Modifier.padding(start = 8.dp))
+            }
+            FilledTonalButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.reader_notebook), Modifier.padding(start = 8.dp))
+            }
+        }
+    }
+}
+
+/** The quiet progress line under the text (content layer). A tap cycles what it shows. */
+@Composable
+fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, currentPage: Int, modifier: Modifier = Modifier) {
+    val mode = controller.settings.progressMode
+    if (mode == ProgressMode.Off) return
+    val (chapterChars, bookChars) = remember(controller.pages, controller.layout?.flat, currentPage) { controller.charsLeft(currentPage) }
+    val speed = controller.settings.charsPerSecond
+    val flat = controller.layout?.flat
+    val text = when (mode) {
+        ProgressMode.ChapterTime -> chapterChars?.let { minutesLeft(it, speed, R.string.reader_left_in_chapter, R.string.reader_chapter_ends) }
+        ProgressMode.BookTime -> bookChars?.let { minutesLeft(it, speed, R.string.reader_left_in_book, R.string.reader_book_ends) }
+        ProgressMode.Page -> flat?.let { stringResource(R.string.reader_page_of, currentPage + 1, it.size) }
+        ProgressMode.Percent -> flat?.let { stringResource(R.string.reader_percent, (currentPage * 100 / (it.size - 1).coerceAtLeast(1))) }
+        ProgressMode.Off -> null
+    }.orEmpty()
+    Box(modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = theme.text.copy(alpha = .55f))
+    }
+}
+
+@Composable
+private fun minutesLeft(chars: Int, charsPerSecond: Float, leftRes: Int, endsRes: Int): String {
+    val minutes = (chars / charsPerSecond / 60f).roundToInt()
+    return when {
+        minutes < 1 -> stringResource(endsRes)
+        minutes < 60 -> pluralStringResource(R.plurals.minutes, minutes, minutes).let { stringResource(leftRes, it) }
+        else -> stringResource(leftRes, stringResource(R.string.hours_minutes, minutes / 60, minutes % 60))
+    }
+}
+
+@Composable
+fun BookmarkRibbon(modifier: Modifier = Modifier) {
+    Icon(Icons.Filled.Bookmark, stringResource(R.string.reader_bookmarked), modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+}
+
+/** Selection handles and the glass selection menu, positioned over the page. */
+@Composable
+private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderTheme, pagePadding: PaddingValues, snackbar: SnackbarHostState) {
+    val span = controller.selection ?: return
+    if (controller.sheet != ReaderSheet.None) return
+    val index = controller.pager?.currentPage ?: return
+    val page = controller.pages?.getOrNull(index) ?: return
+    val m = controller.layout?.peek(page.chapter) ?: return
+    val ends = PageText.ends(page, m, span) ?: return
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val left = with(density) { pagePadding.calculateLeftPadding(direction).toPx() }
+    val top = with(density) { pagePadding.calculateTopPadding().toPx() }
+    val handle = with(density) { 22.dp.toPx() }
+
+    @Composable
+    fun Handle(x: Float, y: Float, moveEnd: Boolean) {
+        val label = stringResource(if (moveEnd) R.string.selection_end else R.string.selection_start)
+        Box(
+            Modifier.offset { IntOffset((x - handle / 2).roundToInt(), y.roundToInt()) }
+                .size(22.dp)
+                .semantics { contentDescription = label }
+                .pointerInput(span, moveEnd) {
+                    detectDragGestures { change, _ ->
+                        val p = change.position
+                        controller.extendSelection(index, Offset(x - handle / 2 + p.x - left, y + p.y - top - handle), moveEnd)
+                    }
+                },
+        ) {
+            Box(Modifier.size(18.dp).align(Alignment.Center).background(MaterialTheme.colorScheme.primary, CircleShape))
+        }
+    }
+    if (controller.activeHighlight == null) {
+        Handle(ends.first.left + left, ends.first.bottom + top, moveEnd = false)
+        Handle(ends.second.right + left, ends.second.bottom + top, moveEnd = true)
+    }
+
+    var menuHeight by remember { mutableIntStateOf(0) }
+    val gap = with(density) { 16.dp.toPx() }
+    val above = ends.first.top + top - menuHeight - gap
+    val y = if (above > top) above else ends.second.bottom + top + handle + gap
+    Box(Modifier.fillMaxWidth().offset { IntOffset(0, y.roundToInt()) }.onSizeChanged { menuHeight = it.height }, contentAlignment = Alignment.TopCenter) {
+        SelectionMenu(controller, theme, snackbar)
+    }
+}
+
+@Composable
+private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snackbar: SnackbarHostState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val active = controller.activeHighlight
+    val deletedLabel = stringResource(R.string.highlight_deleted)
+    val undoLabel = stringResource(R.string.undo)
+    GlassSurface(Modifier.padding(horizontal = GlassTokens.Gutter), shape = MaterialTheme.shapes.extraLarge) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HighlightColor.entries.forEach { color ->
+                    val selected = active?.color == color
+                    val label = stringResource(R.string.highlight_color, colorName(color))
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .semantics { contentDescription = label }
+                            .selectable(selected, role = Role.RadioButton) { controller.highlight(color) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.size(28.dp).background(theme.swatch(color), CircleShape)
+                                .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                        )
+                    }
+                }
+                IconButton(onClick = { controller.sheet = ReaderSheet.Note }) { Icon(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.add_note)) }
+                if (active != null) IconButton(onClick = {
+                    controller.book.annotations.removeHighlight(active.id)
+                    controller.clearSelection()
+                    scope.launch {
+                        if (snackbar.showSnackbar(deletedLabel, undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) controller.book.annotations.restoreHighlight(active)
+                    }
+                }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight)) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy)) }
+                IconButton(onClick = { scope.launch { shareQuote(context, controller); controller.clearSelection() } }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
+                IconButton(onClick = { scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) } }) { Icon(Icons.Outlined.ManageSearch, stringResource(R.string.search_in_book)) }
+                IconButton(onClick = { scope.launch { lookUp(context, controller.selectedText()); controller.clearSelection() } }) { Icon(Icons.Outlined.Translate, stringResource(R.string.look_up)) }
+                if (controller.settings.wikipedia) IconButton(onClick = { scope.launch { wikipedia(context, controller.selectedText(), controller.book.content.locale); controller.clearSelection() } }) {
+                    Icon(Icons.Outlined.Language, stringResource(R.string.wikipedia))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun colorName(color: HighlightColor) = stringResource(
+    when (color) {
+        HighlightColor.Yellow -> R.string.color_yellow
+        HighlightColor.Blue -> R.string.color_blue
+        HighlightColor.Pink -> R.string.color_pink
+        HighlightColor.Orange -> R.string.color_orange
+    },
+)
+
+@Composable
+private fun NoteEditor(controller: ReaderController) {
+    val existing = controller.activeHighlight?.note.orEmpty()
+    var text by rememberSaveable(controller.activeHighlight?.id, controller.selection) { mutableStateOf(existing) }
+    val quote by produceState("", controller.selection) { value = controller.selectedText() }
+    Text(stringResource(if (existing.isEmpty()) R.string.add_note else R.string.edit_note), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+    if (quote.isNotEmpty()) Text("“${quote.take(240)}”", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
+    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 120.dp), label = { Text(stringResource(R.string.note)) })
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        TextButton(onClick = { controller.sheet = ReaderSheet.None }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) }
+        Button(onClick = { controller.saveNote(text) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.save)) }
+    }
+    LaunchedEffect(Unit) { controller.chromeVisible = false }
+}
+
+private fun copy(context: Context, text: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    clipboard.setPrimaryClip(ClipData.newPlainText("quote", text))
+}
+
+private suspend fun shareQuote(context: Context, controller: ReaderController) {
+    val book = controller.book.book
+    val text = "“${controller.selectedText()}”\n\n— ${listOfNotNull(book.author, book.title).joinToString(", ")}"
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+}
+
+/** Hands the word to an installed dictionary through Android's process-text intent. */
+private fun lookUp(context: Context, text: String) {
+    val intent = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
+        .putExtra(Intent.EXTRA_PROCESS_TEXT, text).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+    if (context.packageManager.queryIntentActivities(intent, 0).isEmpty()) {
+        Toast.makeText(context, R.string.no_dictionary, Toast.LENGTH_LONG).show()
+        return
+    }
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.look_up)))
+}
+
+/** Opens Wikipedia in the browser, in the book's language. The app itself never goes online. */
+private fun wikipedia(context: Context, text: String, locale: androidx.compose.ui.text.intl.LocaleList?) {
+    val lang = locale?.firstOrNull()?.language?.takeIf { it.length == 2 } ?: "en"
+    val uri = Uri.parse("https://$lang.wikipedia.org/w/index.php").buildUpon().appendQueryParameter("search", text.take(200)).build()
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+}

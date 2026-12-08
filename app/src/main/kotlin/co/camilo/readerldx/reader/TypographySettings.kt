@@ -1,0 +1,162 @@
+package co.camilo.readerldx.reader
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import co.camilo.readerldx.R
+import co.camilo.readerldx.book.Orientation
+import co.camilo.readerldx.book.ReaderThemeChoice
+import co.camilo.readerldx.render.LineSpacing
+import co.camilo.readerldx.render.PageMargins
+import co.camilo.readerldx.render.ReaderFont
+import co.camilo.readerldx.render.ReaderFonts
+import co.camilo.readerldx.render.ReaderStyle
+import co.camilo.readerldx.ui.common.SegmentedRow
+import co.camilo.readerldx.ui.common.SegmentedSectionLabel
+
+/** The Aa panel. Options are segmented groups inside the frosted sheet. */
+@Composable
+fun ColumnScope.TypographySettings(controller: ReaderController) {
+    val settings = controller.settings
+    val style = controller.style
+    fun update(next: ReaderStyle) = controller.updateStyle(next)
+
+    Text(stringResource(R.string.reader_typography), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+
+    // Theme swatches.
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        ReaderThemeChoice.entries.forEach { choice ->
+            val selected = settings.readerTheme == choice
+            val sample = if (choice == ReaderThemeChoice.Auto) null else ReaderTheme.resolve(choice, false)
+            Column(
+                Modifier.selectable(selected, role = Role.RadioButton) { settings.updateReaderTheme(choice) }.padding(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier.size(44.dp)
+                        .background(sample?.background ?: MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                        .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Aa", color = sample?.text ?: MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge)
+                }
+                Text(stringResource(themeLabel(choice)), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+
+    // Size.
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val sizes = ReaderStyle.FontSizes
+        val i = sizes.indexOfFirst { it >= style.fontSize }.takeIf { it >= 0 } ?: sizes.lastIndex
+        FilledTonalIconButton(onClick = { update(style.copy(fontSize = sizes[(i - 1).coerceAtLeast(0)])) }, enabled = i > 0, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Outlined.Remove, stringResource(R.string.smaller_text))
+        }
+        Text(
+            stringResource(R.string.text_size_value, style.fontSize.toInt()), Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        FilledTonalIconButton(onClick = { update(style.copy(fontSize = sizes[(i + 1).coerceAtMost(sizes.lastIndex)])) }, enabled = i < sizes.lastIndex, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Outlined.Add, stringResource(R.string.larger_text))
+        }
+    }
+
+    SegmentedSectionLabel(stringResource(R.string.font))
+    ReaderFont.entries.forEachIndexed { index, font ->
+        val selected = style.font == font
+        SegmentedRow(
+            index, ReaderFont.entries.size, font.label,
+            rowModifier = Modifier.selectable(selected, role = Role.RadioButton) { update(style.copy(font = font)) },
+            trailing = { RadioButton(selected, onClick = null) },
+            titleStyle = TextStyle(fontFamily = ReaderFonts.family(font), fontSize = 17.sp),
+        )
+    }
+
+    SegmentedSectionLabel(stringResource(R.string.layout))
+    Choice(stringResource(R.string.line_spacing), LineSpacing.entries, style.lineSpacing, { stringResource(spacingLabel(it)) }) { update(style.copy(lineSpacing = it)) }
+    Choice(stringResource(R.string.margins), PageMargins.entries, style.margins, { stringResource(marginLabel(it)) }) { update(style.copy(margins = it)) }
+    Choice(stringResource(R.string.alignment), listOf(false, true), style.justify, { stringResource(if (it) R.string.justified else R.string.left_aligned) }) { update(style.copy(justify = it)) }
+    Choice(stringResource(R.string.orientation), Orientation.entries, settings.orientation, { stringResource(orientationLabel(it)) }) { settings.updateOrientation(it) }
+
+    SegmentedSectionLabel(stringResource(R.string.more))
+    val toggles = listOf(
+        Triple(stringResource(R.string.hyphenation), style.hyphenate) { v: Boolean -> update(style.copy(hyphenate = v)) },
+        Triple(stringResource(R.string.keep_screen_on), settings.keepScreenOn, settings::updateKeepScreenOn),
+        Triple(stringResource(R.string.this_book_only), controller.styleForBookOnly, controller::setBookOnly),
+    )
+    toggles.forEachIndexed { index, (title, value, onChange) ->
+        SegmentedRow(
+            index, toggles.size, title,
+            rowModifier = Modifier.toggleable(value, role = Role.Switch, onValueChange = onChange),
+            trailing = { Switch(value, onCheckedChange = null) },
+        )
+    }
+}
+
+@Composable
+private fun <T> Choice(title: String, options: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, option ->
+                SegmentedButton(option == selected, { onSelect(option) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label(option), maxLines = 1) }
+            }
+        }
+    }
+}
+
+fun themeLabel(choice: ReaderThemeChoice) = when (choice) {
+    ReaderThemeChoice.Auto -> R.string.theme_auto
+    ReaderThemeChoice.White -> R.string.theme_white
+    ReaderThemeChoice.Sepia -> R.string.theme_sepia
+    ReaderThemeChoice.Green -> R.string.theme_green
+    ReaderThemeChoice.Black -> R.string.theme_black
+}
+
+private fun spacingLabel(v: LineSpacing) = when (v) {
+    LineSpacing.Compact -> R.string.compact
+    LineSpacing.Normal -> R.string.normal
+    LineSpacing.Loose -> R.string.loose
+}
+
+private fun marginLabel(v: PageMargins) = when (v) {
+    PageMargins.Narrow -> R.string.narrow
+    PageMargins.Normal -> R.string.normal
+    PageMargins.Wide -> R.string.wide
+}
+
+private fun orientationLabel(v: Orientation) = when (v) {
+    Orientation.Auto -> R.string.orientation_auto
+    Orientation.Portrait -> R.string.portrait
+    Orientation.Landscape -> R.string.landscape
+}

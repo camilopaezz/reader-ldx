@@ -7,6 +7,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.BookContent
+import co.camilo.readerldx.render.ReaderStyle
+import android.graphics.Bitmap
+import android.util.Size
+import org.readium.r2.shared.publication.services.coverFitting
 import org.json.JSONObject
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.getOrElse
@@ -18,7 +22,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /** A book on disk plus what we remember about it. */
-data class StoredBook(val id: String, val file: File, val title: String, val author: String?, val progression: Double?, val lastOpened: Long)
+data class StoredBook(val id: String, val file: File, val title: String, val author: String?, val progression: Double?, val lastOpened: Long, val cover: File?)
 
 /** Where the reader is: the first block and character on screen, plus overall progress for the shelf. */
 data class ReadingPosition(val anchor: Anchor, val progression: Double) {
@@ -34,7 +38,7 @@ data class ReadingPosition(val anchor: Anchor, val progression: Double) {
     }
 }
 
-class OpenBook(val book: StoredBook, val content: BookContent, val position: ReadingPosition?)
+class OpenBook(val book: StoredBook, val content: BookContent, val position: ReadingPosition?, val annotations: AnnotationStore, val layoutCache: File)
 
 /**
  * Copies books into app storage, opens them with Readium, and remembers positions.
@@ -80,7 +84,19 @@ class BookStore(private val context: Context) {
             val now = System.currentTimeMillis()
             prefs.edit().putString("title.$id", title).putString("author.$id", author).putLong("opened.$id", now).apply()
             val position = prefs.getString("position.$id", null)?.let(ReadingPosition::fromJson)
-            OpenBook(StoredBook(id, file, title, author, position?.progression, now), BookContent(publication), position)
+            val cover = File(context.filesDir, "covers/$id.png")
+            if (!cover.exists()) runCatching {
+                publication.coverFitting(Size(360, 540))?.let { bitmap ->
+                    cover.parentFile?.mkdirs()
+                    cover.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+            }
+            OpenBook(
+                StoredBook(id, file, title, author, position?.progression, now, cover.takeIf { it.exists() }),
+                BookContent(publication), position,
+                AnnotationStore(File(context.filesDir, "annotations/$id.json")),
+                File(context.cacheDir, "layouts/$id.json"),
+            )
         }
     }
 
@@ -92,12 +108,22 @@ class BookStore(private val context: Context) {
         val id = file.nameWithoutExtension
         val opened = prefs.getLong("opened.$id", 0L).takeIf { it > 0 } ?: return@mapNotNull null
         val progression = prefs.getString("position.$id", null)?.let(ReadingPosition::fromJson)?.progression
-        StoredBook(id, file, prefs.getString("title.$id", null) ?: file.name, prefs.getString("author.$id", null), progression, opened)
+        StoredBook(id, file, prefs.getString("title.$id", null) ?: file.name, prefs.getString("author.$id", null), progression, opened, File(context.filesDir, "covers/$id.png").takeIf { it.exists() })
     }.sortedByDescending { it.lastOpened }
+
+    /** A style that applies to this book only, or null to follow the global one. */
+    fun bookStyle(id: String): ReaderStyle? = prefs.getString("style.$id", null)?.let { runCatching { ReaderStyle.fromJson(JSONObject(it)) }.getOrNull() }
+
+    fun setBookStyle(id: String, style: ReaderStyle?) {
+        prefs.edit().apply { if (style == null) remove("style.$id") else putString("style.$id", style.toJson().toString()) }.apply()
+    }
 
     fun remove(book: StoredBook) {
         book.file.delete()
-        prefs.edit().apply { listOf("name", "title", "author", "opened", "position").forEach { remove("$it.${book.id}") } }.apply()
+        File(context.filesDir, "covers/${book.id}.png").delete()
+        File(context.filesDir, "annotations/${book.id}.json").delete()
+        File(context.cacheDir, "layouts/${book.id}.json").delete()
+        prefs.edit().apply { listOf("name", "title", "author", "opened", "position", "style").forEach { remove("$it.${book.id}") } }.apply()
     }
 
     private fun displayName(uri: Uri): String? = runCatching {
