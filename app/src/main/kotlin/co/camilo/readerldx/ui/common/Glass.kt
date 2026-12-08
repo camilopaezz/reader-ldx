@@ -65,6 +65,8 @@ import dev.chrisbanes.haze.rememberHazeState
 object GlassTokens {
     val BlurRadius = 20.dp
     const val TintAlpha = .60f
+    /** Large sheets over dense text: enough tint that blurred glyphs don't show as smudges. */
+    const val SheetTintAlpha = .80f
     const val FallbackTintAlpha = .94f
     val HeaderHeight = 52.dp
     val Gutter = 20.dp
@@ -115,6 +117,7 @@ fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = CircleShape,
     blurred: Boolean = true,
+    tintAlpha: Float = GlassTokens.TintAlpha,
     content: @Composable () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -123,12 +126,13 @@ fun GlassSurface(
         Brush.verticalGradient(listOf(
             lerp(c.surfaceContainerHigh, Color.White, .55f).copy(alpha = if (c.surface.luminance() < .5f) .55f else .85f),
             Color.Transparent,
-            c.outlineVariant.copy(alpha = .25f),
+            // Light pages need a firmer lower rim or the capsule melts into the paper.
+            c.outlineVariant.copy(alpha = if (c.surface.luminance() < .5f) .25f else .5f),
         ))
     }
     val effect = if (source != null) Modifier.clip(shape).hazeEffect(source, HazeStyle(
         backgroundColor = c.surface,
-        tint = HazeTint(c.surfaceContainerHigh.copy(alpha = GlassTokens.TintAlpha)),
+        tint = HazeTint(c.surfaceContainerHigh.copy(alpha = tintAlpha)),
         blurRadius = GlassTokens.BlurRadius,
         noiseFactor = 0f,
         fallbackTint = HazeTint(c.surfaceContainerHigh.copy(alpha = GlassTokens.FallbackTintAlpha)),
@@ -186,6 +190,7 @@ fun FloatingHeader(
     backLabel: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    titleMaxLines: Int = 1,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
@@ -196,7 +201,10 @@ fun FloatingHeader(
         GlassSurface(Modifier.weight(1f, fill = false)) {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title, style = if (titleMaxLines > 1) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 8.dp),
+                )
             }
         }
         if (actions != null) GlassSurface {

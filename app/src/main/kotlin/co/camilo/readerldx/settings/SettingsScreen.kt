@@ -47,10 +47,12 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val list = rememberLazyListState()
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
+    val canScrollForward by remember { derivedStateOf { list.canScrollForward } }
     val bars = WindowInsets.systemBars.asPaddingValues()
     val top = bars.calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.HeaderBottom
     GlassScaffold(controls = {
         ScrollEdgeBand(top = true, visible = canScrollBack, height = top + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
+        ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
         FloatingHeader(stringResource(R.string.settings), Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onBack, Modifier.align(Alignment.TopCenter))
     }) {
         LazyColumn(state = list, contentPadding = PaddingValues(start = GlassTokens.Gutter, end = GlassTokens.Gutter, top = top, bottom = bars.calculateBottomPadding() + 24.dp)) {
@@ -81,7 +83,7 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
             item {
                 SegmentedSectionLabel(stringResource(R.string.about))
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.about_title, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.about_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(stringResource(R.string.licenses_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

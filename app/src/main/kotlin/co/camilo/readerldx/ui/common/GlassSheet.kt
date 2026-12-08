@@ -106,7 +106,7 @@ fun BoxScope.GlassSheet(
         exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
     ) {
         val shape = MaterialTheme.shapes.extraLarge.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
-        GlassSurface(Modifier.fillMaxWidth().heightIn(max = maxHeight), shape = shape, blurred = !keyboardOpen) {
+        GlassSurface(Modifier.fillMaxWidth().heightIn(max = maxHeight), shape = shape, blurred = !keyboardOpen, tintAlpha = GlassTokens.SheetTintAlpha) {
             Column(
                 Modifier.windowInsetsPadding(LocalFloatingInsets.current.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))

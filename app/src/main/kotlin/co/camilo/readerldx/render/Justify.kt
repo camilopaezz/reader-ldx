@@ -15,9 +15,6 @@ import androidx.compose.ui.text.TextLayoutResult
  * always land on the glyphs.
  */
 object Justify {
-    /** Lines that would need more than this much extra space per gap, in ems, stay ragged. */
-    const val MaxStretchEm = 1f
-
     /** Extra width added to each space on [line], or 0 when the line is drawn as measured. */
     fun per(l: TextLayoutResult, line: Int, justified: Boolean): Float {
         if (!justified || line >= l.lineCount - 1) return 0f
@@ -31,9 +28,8 @@ object Justify {
         if (spaces == 0) return 0f
         val extra = l.size.width - l.getLineRight(line)
         if (extra <= 0f) return 0f
-        val per = extra / spaces
-        val em = with(l.layoutInput.density) { l.layoutInput.style.fontSize.toPx() }
-        return if (per > MaxStretchEm * em) 0f else per
+        // Every line but the last is justified, however loose: a ragged line mid-paragraph reads as a bug.
+        return extra / spaces
     }
 
     private fun spacesBefore(text: String, from: Int, offset: Int): Int {

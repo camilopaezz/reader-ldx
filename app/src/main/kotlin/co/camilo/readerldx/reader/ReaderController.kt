@@ -5,6 +5,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import co.camilo.readerldx.R
 import co.camilo.readerldx.book.BookStore
 import co.camilo.readerldx.book.Bookmark
 import co.camilo.readerldx.book.Highlight
@@ -121,10 +122,12 @@ class ReaderController(
         pendingJump = null
         lastPage = index
         lastSettle = now
-        anchor = page.anchor
+        // Keep the exact spot while it is still on screen: a reflow opens the page containing it, and
+        // re-anchoring to that page's start would drift backwards with every size or margin change.
+        if (anchor < page.anchor || anchor >= page.end) anchor = page.anchor
         val flat = list.takeIf { it === layout?.flat }
         val progression = if (flat != null) index.toDouble() / (flat.size - 1).coerceAtLeast(1) else book.position?.progression ?: 0.0
-        store.savePosition(book.book.id, ReadingPosition(page.anchor, progression))
+        store.savePosition(book.book.id, ReadingPosition(anchor, progression))
     }
 
     /** Moves to [target], remembering where we were so "back to page N" can return. */
@@ -239,20 +242,37 @@ class ReaderController(
 
     fun chapterTitle(chapter: Int): String? = book.content.chapterTitles.getOrNull(chapter)
 
+    /** A chapter title for display: bare numerals ("XV", "12.") read as "Chapter XV". */
+    fun chapterLabel(title: String?): String? {
+        val t = title?.trim() ?: return null
+        return if (Regex("^([IVXLCDM]+|\\d+)\\.?$", RegexOption.IGNORE_CASE).matches(t)) context.getString(R.string.chapter_numbered, t.trimEnd('.')) else t
+    }
+
     fun highlight(color: HighlightColor) {
         val span = selection ?: return
         val active = activeHighlight
+        // The menu stays open on the new highlight, so a note can follow straight away.
         if (active != null) {
-            book.annotations.updateHighlight(active.copy(color = color))
-            clearSelection()
+            val updated = active.copy(color = color)
+            book.annotations.updateHighlight(updated)
+            activeHighlight = updated
             return
         }
         val l = layout ?: return
         scope.launch {
             val m = l.measure(span.start.chapter)
-            book.annotations.addHighlight(span, color, chapterTitle(span.start.chapter)) { PageText.text(m, it) }
-            clearSelection()
+            val h = book.annotations.addHighlight(span, color, chapterTitle(span.start.chapter)) { PageText.text(m, it) }
+            activeHighlight = h
+            selection = h.span
         }
+    }
+
+    /** What the note field holds right now; saved if the sheet is dismissed by tapping outside. */
+    var noteDraft by mutableStateOf("")
+
+    fun dismissNote() {
+        val existing = activeHighlight?.note.orEmpty()
+        if (noteDraft.trim() != existing.trim() && noteDraft.isNotBlank()) saveNote(noteDraft) else sheet = ReaderSheet.None
     }
 
     fun saveNote(text: String) {

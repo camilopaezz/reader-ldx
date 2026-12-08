@@ -56,6 +56,14 @@
     <string name="share">Share quote</string>
     <string name="search_in_book">Search in book</string>
     <string name="look_up">Look up</string>
+    <string name="more_for">More for %1$s</string>
+    <string name="remove">Remove</string>
+    <string name="cycle_progress">Change progress display</string>
+    <string name="chapter_numbered">Chapter %1$s</string>
+    <string name="bookmark_short">Bookmark</string>
+    <string name="bookmark_remove_short">Bookmarked</string>
+    <string name="action_share">Share</string>
+    <string name="action_search">Search</string>
     <string name="wikipedia">Wikipedia</string>
     <string name="no_dictionary">No dictionary app is installed. Any app that offers \"Define\" or \"Translate\" on selected text will work.</string>
 

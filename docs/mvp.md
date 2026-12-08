@@ -24,8 +24,8 @@ The reader is the product. Everything else exists only to get a book open and ba
 - Tap zones: left edge back, right edge forward, center toggles chrome. Swipe turns. Volume keys turn pages (opt-in).
 - Immersive: system bars hidden while reading, shown with chrome.
 - Chrome on center tap:
-  - top: back, book title, Aa, search, bookmark toggle;
-  - bottom: chapter name, page x of y, progress slider with chapter ticks, Contents and Notebook.
+  - top: back, book title (up to two lines), Aa, search;
+  - bottom: chapter name, page x of y, progress slider with chapter ticks, Contents, Notebook and the bookmark toggle.
 - A quiet progress line under the text cycles on tap between *time left in chapter*, *time left in book*, *page x of y*, *percent* and off.
 - Slider, contents, notebook and search jumps leave a "back to page N" chip until the reader turns a page.
 - Reading speed is learned locally from page-turn timing and drives the time-left estimates.

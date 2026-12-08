@@ -71,6 +71,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material3.FilledTonalIconToggleButton
@@ -135,7 +147,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         enter = fadeIn(effects) + slideInVertically(spatial) { -it / 3 },
         exit = fadeOut(effects) + slideOutVertically(spatial) { -it / 3 },
     ) {
-        FloatingHeader(controller.book.book.title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close_book), onClose) {
+        FloatingHeader(controller.book.book.title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close_book), onClose, titleMaxLines = 2) {
             IconButton(onClick = { controller.sheet = ReaderSheet.Typography; controller.chromeVisible = false }) { Icon(Icons.Outlined.TextFields, stringResource(R.string.reader_typography)) }
             IconButton(onClick = { controller.pane = ReaderPane.Search; controller.chromeVisible = false }) { Icon(Icons.Outlined.Search, stringResource(R.string.reader_search)) }
         }
@@ -183,7 +195,8 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
     GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f) {
         TypographySettings(controller)
     }
-    GlassSheet(controller.sheet == ReaderSheet.Note, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close)) {
+    // Tapping outside keeps what was typed: a changed draft is saved, not thrown away. Cancel discards.
+    GlassSheet(controller.sheet == ReaderSheet.Note, { controller.dismissNote() }, stringResource(R.string.close)) {
         NoteEditor(controller)
     }
 
@@ -201,7 +214,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
     FloatingActionPanel {
         val chapter = controller.pages?.getOrNull(shown)?.chapter ?: 0
         val chapterLabel: @Composable (Modifier) -> Unit = { m ->
-            Text(controller.chapterTitle(chapter).orEmpty(), m, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(controller.chapterLabel(controller.chapterTitle(chapter)).orEmpty(), m, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val pageLabel: @Composable () -> Unit = {
             Text(
@@ -252,14 +265,16 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
         )
         // Side by side normally; stacked at large font scales so the labels never break mid-word.
         val bookmarkLabel = stringResource(if (bookmarked) R.string.reader_remove_bookmark else R.string.reader_add_bookmark)
+        // Side by side the labels carry the buttons on their own; stacked, there is room for icons.
         val buttons: @Composable (Modifier) -> Unit = { m ->
-            FilledTonalButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp)) {
-                Icon(Icons.Outlined.FormatListBulleted, null, Modifier.size(18.dp))
-                Text(stringResource(R.string.reader_contents), Modifier.padding(start = 8.dp), maxLines = 1)
+            val padding = if (stacked) ButtonDefaults.ContentPadding else PaddingValues(horizontal = 12.dp)
+            FilledTonalButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
+                if (stacked) Icon(Icons.Outlined.FormatListBulleted, null, Modifier.size(18.dp).padding(end = 0.dp))
+                Text(stringResource(R.string.reader_contents), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            FilledTonalButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, m.heightIn(min = 48.dp)) {
-                Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, Modifier.size(18.dp))
-                Text(stringResource(R.string.reader_notebook), Modifier.padding(start = 8.dp), maxLines = 1)
+            FilledTonalButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
+                if (stacked) Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.reader_notebook), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         val bookmarkIcon = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
@@ -267,7 +282,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
             buttons(Modifier.fillMaxWidth())
             FilledTonalButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Icon(bookmarkIcon, null, Modifier.size(18.dp))
-                Text(bookmarkLabel, Modifier.padding(start = 8.dp), maxLines = 1)
+                Text(stringResource(if (bookmarked) R.string.bookmark_remove_short else R.string.bookmark_short), Modifier.padding(start = 8.dp))
             }
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             buttons(Modifier.weight(1f))
@@ -280,7 +295,8 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
 @Composable
 fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List<Page>, currentPage: Int, modifier: Modifier = Modifier) {
     val mode = controller.settings.progressMode
-    if (mode == ProgressMode.Off) return
+    // The panel shows position while the chrome is open; the quiet line would only peek out under it.
+    if (mode == ProgressMode.Off || controller.chromeVisible) return
     val (chapterChars, bookChars) = remember(pages, currentPage) { controller.charsLeft(pages, currentPage) }
     val speed = controller.settings.charsPerSecond
     val flat = pages.takeIf { it === controller.layout?.flat }
@@ -291,8 +307,16 @@ fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List
         ProgressMode.Percent -> flat?.let { stringResource(R.string.reader_percent, (currentPage * 100 / (it.size - 1).coerceAtLeast(1))) }
         ProgressMode.Off -> null
     }.orEmpty()
-    Box(modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = theme.text.copy(alpha = .55f))
+    // It lives in the page's fixed 40 dp bottom margin, so its scale is capped; TalkBack can cycle it.
+    val density = LocalDensity.current
+    val cycleLabel = stringResource(R.string.cycle_progress)
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
+        Box(
+            modifier.fillMaxWidth().height(40.dp).semantics { onClick(cycleLabel) { controller.cycleProgress(); true } },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text, style = MaterialTheme.typography.labelMedium, color = theme.text.copy(alpha = .55f), maxLines = 1)
+        }
     }
 }
 
@@ -381,7 +405,7 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
     val undoLabel = stringResource(R.string.undo)
     GlassSurface(Modifier.padding(horizontal = GlassTokens.Gutter), shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 HighlightColor.entries.forEach { color ->
                     val selected = active?.color == color
                     val label = stringResource(R.string.highlight_color, colorName(color))
@@ -397,7 +421,7 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                         )
                     }
                 }
-                IconButton(onClick = { controller.sheet = ReaderSheet.Note }) { Icon(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.add_note)) }
+                Spacer(Modifier.weight(1f))
                 if (active != null) IconButton(onClick = {
                     controller.book.annotations.removeHighlight(active.id)
                     controller.clearSelection()
@@ -406,13 +430,27 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                     }
                 }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight)) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy)) }
-                IconButton(onClick = { scope.launch { shareQuote(context, controller); controller.clearSelection() } }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
-                IconButton(onClick = { scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) } }) { Icon(Icons.Outlined.ManageSearch, stringResource(R.string.search_in_book)) }
-                IconButton(onClick = { scope.launch { lookUp(context, controller.selectedText()); controller.clearSelection() } }) { Icon(Icons.Outlined.Translate, stringResource(R.string.look_up)) }
-                if (controller.settings.wikipedia) IconButton(onClick = { scope.launch { wikipedia(context, controller.selectedText(), controller.book.content.locale); controller.clearSelection() } }) {
-                    Icon(Icons.Outlined.Language, stringResource(R.string.wikipedia))
+            HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+            // Labeled actions in one even row.
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                val action: @Composable RowScope.(ImageVector, String, () -> Unit) -> Unit = { icon, label, onClick ->
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(icon, null, Modifier.size(22.dp))
+                        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                action(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.note)) { controller.sheet = ReaderSheet.Note }
+                action(Icons.Outlined.ContentCopy, stringResource(R.string.copy)) { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } }
+                action(Icons.Outlined.Share, stringResource(R.string.action_share)) { scope.launch { shareQuote(context, controller); controller.clearSelection() } }
+                action(Icons.Outlined.ManageSearch, stringResource(R.string.action_search)) {
+                    scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) }
+                }
+                action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { scope.launch { lookUp(context, controller.selectedText()); controller.clearSelection() } }
+                if (controller.settings.wikipedia) action(Icons.Outlined.Language, stringResource(R.string.wikipedia)) {
+                    scope.launch { wikipedia(context, controller.selectedText(), controller.book.content.locale); controller.clearSelection() }
                 }
             }
         }
@@ -433,10 +471,16 @@ fun colorName(color: HighlightColor) = stringResource(
 private fun NoteEditor(controller: ReaderController) {
     val existing = controller.activeHighlight?.note.orEmpty()
     var text by rememberSaveable(controller.activeHighlight?.id, controller.selection) { mutableStateOf(existing) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { controller.noteDraft = existing; runCatching { focus.requestFocus() } }
     val quote by produceState("", controller.selection) { value = controller.selectedText() }
     Text(stringResource(if (existing.isEmpty()) R.string.add_note else R.string.edit_note), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
     if (quote.isNotEmpty()) Text("“${quote.take(240)}”", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
-    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 120.dp), label = { Text(stringResource(R.string.note)) })
+    OutlinedTextField(
+        text, { text = it; controller.noteDraft = it },
+        Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 120.dp).focusRequester(focus),
+        label = { Text(stringResource(R.string.note)) },
+    )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
         TextButton(onClick = { controller.sheet = ReaderSheet.None }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) }
         Button(onClick = { controller.saveNote(text) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.save)) }

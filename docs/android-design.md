@@ -31,11 +31,11 @@ Header shape: **Joined** (one capsule holding back icon and title).
 | --- | --- | --- |
 | Book page | content | Reader page (override below) |
 | Progress line (time left, page, percent) | content | Quiet label under the text in the page's text color at 55 %; tap cycles |
-| Top chrome (back, title, Aa, search, bookmark) | control | Floating header, joined, trailing action capsule |
-| Bottom chrome (chapter, page, slider with chapter ticks, Contents, Notebook) | control | Action panel; the two buttons stack at font scale ≥ 1.5 |
-| "Back to page N" | control | Glass chip 12 dp above the bottom chrome |
-| Aa panel | control | Glass sheet; theme swatches, size stepper, fonts as radio rows (each in its own face), segmented buttons for layout, toggles |
-| Selection menu | control | Glass capsule above the selection with handles; selected highlight color gets a 2 dp `onSurface` ring |
+| Top chrome (back, title, Aa, search) | control | Floating header, joined, trailing action capsule; the title may take two lines |
+| Bottom chrome (chapter, page, slider with chapter ticks on the track, Contents, Notebook, bookmark) | control | Action panel; buttons and labels stack at font scale ≥ 1.5 |
+| "Back to page N" | control | Glass chip 12 dp above the bottom chrome; after a search jump it adds previous/next result |
+| Aa panel | control | Glass sheet opening at half height (drag the handle to expand); theme swatches, size stepper, font cards in their own faces, segmented buttons for layout (radio rows at large scale), toggles |
+| Selection menu | control | Glass panel above the selection with teardrop handles: color swatches and delete on top, labeled actions below; stays open after a color is picked |
 | Note editor | control | Glass sheet, solid while typing |
 | Look up | — | Hands off to installed dictionary apps (process text); Wikipedia opens the browser |
 | Contents | content | Full-screen list, current chapter on `secondaryContainer`, page numbers trailing |
@@ -55,4 +55,6 @@ Floating header, joined. Segmented groups throughout: app theme as radio rows, r
 5. **Reader page margins.** Inside the safe area, ignoring bar visibility so the chrome never re-paginates: 16, 28 or 44 dp horizontal (the margins setting), 24 dp top, 40 dp bottom (room for the progress line). Constants in `render/ReaderStyle.kt` and `reader/ReaderScreen.kt`.
 6. **Tap zones.** The left and right 30 % of the page turn pages and the middle toggles chrome. While the chrome is visible, any tap on the page hides it.
 7. **Highlight colors.** Yellow, blue, pink and orange highlights are data colors per reader theme (`ReaderTheme.highlight`), tuned for contrast with that theme's text, not taken from `colorScheme`.
+9. **Our own justification.** The renderer measures paragraphs left-aligned and spreads each justified line itself (`render/Justify.kt`), because the platform's justified layout reports unjustified character positions. Every line but a paragraph's last is justified.
+10. **Sepia chrome scheme.** With the Sepia page, the chrome uses `SepiaColors` (from the paper and ink) instead of dynamic color.
 8. **Sheets are glass, not modal.** The Aa panel and note editor are `GlassSheet`s drawn in the reader window so the page stays visible and live behind them (a change of size reflows the page as you watch), instead of `ModalBottomSheet`.

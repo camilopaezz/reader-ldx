@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +30,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import co.camilo.readerldx.ui.common.bleed
+import co.camilo.readerldx.ui.common.GlassTokens
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,8 +63,13 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
 
     Text(stringResource(R.string.reader_typography), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
 
-    // Theme swatches; they wrap onto a second row at large font scales instead of squeezing.
-    FlowRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Theme swatches spread across the sheet; at large font scales they scroll instead of squeezing.
+    val large = LocalDensity.current.fontScale >= 1.5f
+    Row(
+        if (large) Modifier.bleed(GlassTokens.Gutter).horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.Gutter, vertical = 8.dp)
+        else Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalArrangement = if (large) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween,
+    ) {
         ReaderThemeChoice.entries.forEach { choice ->
             val selected = settings.readerTheme == choice
             val sample = if (choice == ReaderThemeChoice.Auto) null else ReaderTheme.resolve(choice, false)
@@ -96,15 +107,31 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
         }
     }
 
+    // Fonts as a row of cards, each set in its own face; it scrolls edge to edge.
     SegmentedSectionLabel(stringResource(R.string.font))
-    ReaderFont.entries.forEachIndexed { index, font ->
-        val selected = style.font == font
-        SegmentedRow(
-            index, ReaderFont.entries.size, font.label,
-            rowModifier = Modifier.selectable(selected, role = Role.RadioButton) { update(style.copy(font = font)) },
-            trailing = { RadioButton(selected, onClick = null) },
-            titleStyle = TextStyle(fontFamily = ReaderFonts.family(font), fontSize = 17.sp),
-        )
+    Row(
+        Modifier.bleed(GlassTokens.Gutter).horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.Gutter),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ReaderFont.entries.forEach { font ->
+            val selected = style.font == font
+            val family = ReaderFonts.family(font)
+            Surface(
+                Modifier.width(104.dp).selectable(selected, role = Role.RadioButton) { update(style.copy(font = font)) },
+                shape = MaterialTheme.shapes.large,
+                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+            ) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Aa", style = TextStyle(fontFamily = family, fontSize = 28.sp), modifier = Modifier.clearAndSetSemantics {})
+                    Text(
+                        font.label, style = TextStyle(fontFamily = family, fontSize = 13.sp), maxLines = 2, minLines = 2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
     }
 
     SegmentedSectionLabel(stringResource(R.string.layout))

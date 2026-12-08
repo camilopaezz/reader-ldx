@@ -37,6 +37,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import co.camilo.readerldx.ui.theme.SepiaColors
+import androidx.compose.material3.MaterialTheme
+import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -93,9 +97,9 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
         }
     }
 
-    // Chrome follows the page: light scheme on light pages, dark on black (override 1). Sepia takes the warm
-    // built-in palette so cool wallpaper colors don't sit on a warm page.
-    ReaderLdxTheme(darkTheme = theme.dark, dynamicColor = theme != ReaderTheme.Sepia) {
+    // Chrome follows the page: light scheme on light pages, dark on black (override 1). Sepia has its own
+    // scheme built from the paper, so cool wallpaper colors don't sit on a warm page.
+    ReaderLdxTheme(darkTheme = theme.dark, colorScheme = if (theme == ReaderTheme.Sepia) SepiaColors else null) {
         when (controller.pane) {
             ReaderPane.Page -> ReadingPage(controller, theme, onClose)
             ReaderPane.Contents -> ContentsPane(controller)
@@ -173,11 +177,21 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 val pagerState = rememberPagerState(initialPage = controller.indexOf(controller.anchor)) { pages.size }
                 SideEffect { controller.attach(pagerState, pages) }
                 LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { controller.onSettled(it, pages) } }
+                // A jump target (search hit, notebook entry) flashes, then fades so it can't pass for a selection.
+                val flash = controller.flash
+                val flashAlpha = remember { Animatable(0f) }
+                val effects = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+                LaunchedEffect(flash) {
+                    if (flash == null) { flashAlpha.snapTo(0f); return@LaunchedEffect }
+                    flashAlpha.snapTo(1f)
+                    delay(1500)
+                    flashAlpha.animateTo(0f, effects)
+                }
                 // An opened highlight shows in its own color; only a fresh selection gets the selection tint.
-                val marks = remember(highlights, controller.selection, controller.activeHighlight, controller.flash, theme) {
+                val marks = remember(highlights, controller.selection, controller.activeHighlight, flash, flashAlpha.value, theme) {
                     highlights.map { Mark(it.span, theme.highlight(it.color), underline = if (it.note != null) theme.text.copy(alpha = .6f) else null) } +
                         listOfNotNull(
-                            controller.flash?.let { Mark(it, theme.selection) },
+                            flash?.takeIf { flashAlpha.value > 0f }?.let { Mark(it, theme.selection.copy(alpha = theme.selection.alpha * flashAlpha.value)) },
                             controller.selection?.takeIf { controller.activeHighlight == null }?.let { Mark(it, theme.selection) },
                         )
                 }

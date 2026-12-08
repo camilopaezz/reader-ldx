@@ -69,6 +69,9 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
+import co.camilo.readerldx.ui.common.bleed
+import co.camilo.readerldx.ui.common.MenuAction
+import co.camilo.readerldx.ui.common.OverflowMenu
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,10 +105,12 @@ private fun headerClearance(): Dp = WindowInsets.systemBars.asPaddingValues().ca
 private fun PaneList(header: @Composable () -> Unit, initialItem: Int = 0, snackbar: SnackbarHostState? = null, content: LazyListScope.() -> Unit) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (initialItem - 2).coerceAtLeast(0))
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
+    val canScrollForward by remember { derivedStateOf { list.canScrollForward } }
     val bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
     val top = headerClearance()
     GlassScaffold(controls = {
         ScrollEdgeBand(top = true, visible = canScrollBack, height = top, modifier = Modifier.align(Alignment.TopCenter))
+        ScrollEdgeBand(top = false, visible = canScrollForward, height = bottom + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
         Box(Modifier.align(Alignment.TopCenter)) { header() }
         if (snackbar != null) GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }) {
@@ -227,7 +232,7 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
         items(items, key = { (it as? Highlight)?.id ?: (it as Bookmark).id }) { item ->
             when (item) {
                 is Highlight -> NotebookCard(
-                    chapter = item.chapterTitle, page = pageLabel(controller, item.span.start), swatch = theme.swatch(item.color),
+                    chapter = controller.chapterLabel(item.chapterTitle), page = pageLabel(controller, item.span.start), swatch = theme.swatch(item.color),
                     deleteLabel = stringResource(R.string.delete_highlight_named, item.text.take(40)),
                     onOpen = { controller.flash = item.span; controller.jumpTo(item.span.start) },
                     onDelete = {
@@ -239,7 +244,7 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                     item.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
                 }
                 is Bookmark -> NotebookCard(
-                    chapter = item.chapterTitle, page = pageLabel(controller, item.anchor), swatch = null,
+                    chapter = controller.chapterLabel(item.chapterTitle), page = pageLabel(controller, item.anchor), swatch = null,
                     deleteLabel = stringResource(R.string.delete_bookmark),
                     onOpen = { controller.jumpTo(item.anchor) },
                     onDelete = {
@@ -286,23 +291,18 @@ private fun LazyItemScope.NotebookCard(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Row(Modifier.clickable(role = Role.Button, onClick = onOpen).padding(16.dp)) {
+        Row(Modifier.clickable(role = Role.Button, onClick = onOpen).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp)) {
             if (swatch != null) Box(Modifier.width(4.dp).heightIn(min = 40.dp).fillMaxHeight().background(swatch, RoundedCornerShape(2.dp)))
             Column(Modifier.weight(1f).padding(start = if (swatch != null) 12.dp else 0.dp)) {
                 Text(listOfNotNull(chapter, page).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
                 body()
             }
+            OverflowMenu(stringResource(R.string.more), listOf(MenuAction(stringResource(R.string.delete), Icons.Outlined.Delete, onDelete)))
         }
     }
     }
 }
 
-/** Lets a full-width row ignore the list's horizontal gutter (it pads its own content back in). */
-private fun Modifier.bleed(gutter: Dp) = layout { measurable, constraints ->
-    val extra = gutter.roundToPx() * 2
-    val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
-    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
-}
 
 private fun filterLabel(f: NotebookFilter) = when (f) {
     NotebookFilter.All -> R.string.filter_all
@@ -352,7 +352,7 @@ fun SearchPane(controller: ReaderController) {
                                 .heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
                             Text(
-                                listOfNotNull(r.chapterTitle ?: stringResource(R.string.untitled_chapter), pageLabel(controller, r.span.start)).joinToString(" · "),
+                                listOfNotNull(controller.chapterLabel(r.chapterTitle) ?: stringResource(R.string.untitled_chapter), pageLabel(controller, r.span.start)).joinToString(" · "),
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(

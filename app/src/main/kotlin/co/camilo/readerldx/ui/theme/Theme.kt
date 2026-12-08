@@ -38,6 +38,25 @@ internal val LightColors = lightColorScheme(
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
 )
 
+/** Chrome for the Sepia page: neutrals pulled from its paper (#F4ECD8) and ink (#4A3B2C), no pink or peach. */
+val SepiaColors = lightColorScheme(
+    primary = Color(0xFF6E5530), onPrimary = Color.White,
+    primaryContainer = Color(0xFFEADBB8), onPrimaryContainer = Color(0xFF2A1F0D),
+    secondary = Color(0xFF6A5B44), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE4D7BA), onSecondaryContainer = Color(0xFF2A2214),
+    tertiary = Color(0xFF55633A), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFDCE6BE), onTertiaryContainer = Color(0xFF161E05),
+    surface = Color(0xFFF7F0DF), onSurface = Color(0xFF2E2619),
+    background = Color(0xFFF7F0DF), onBackground = Color(0xFF2E2619),
+    surfaceVariant = Color(0xFFE9DFC8), onSurfaceVariant = Color(0xFF574B38),
+    surfaceContainerLowest = Color(0xFFFBF7EC), surfaceContainerLow = Color(0xFFF3EBD8),
+    surfaceContainer = Color(0xFFEEE5CF), surfaceContainerHigh = Color(0xFFE9DFC7),
+    surfaceContainerHighest = Color(0xFFE3D8BE),
+    outline = Color(0xFF8C7E66), outlineVariant = Color(0xFFCFC2A6),
+    error = Color(0xFFBA1A1A), onError = Color.White,
+    errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
+)
+
 internal val DarkColors = darkColorScheme(
     primary = Color(0xFFF4BB91), onPrimary = Color(0xFF4A2808),
     primaryContainer = Color(0xFF653E1D), onPrimaryContainer = Color(0xFFFFDCC2),
@@ -73,6 +92,7 @@ fun appColorScheme(darkTheme: Boolean, dynamicColor: Boolean = true): ColorSchem
 fun ReaderLdxTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    colorScheme: ColorScheme? = null,
     content: @Composable () -> Unit,
 ) {
     // System bar icons follow this theme; a nested theme (the reader's) restores the outer one when it leaves.
@@ -89,7 +109,7 @@ fun ReaderLdxTheme(
         }
     }
     MaterialExpressiveTheme(
-        colorScheme = appColorScheme(darkTheme, dynamicColor),
+        colorScheme = colorScheme ?: appColorScheme(darkTheme, dynamicColor),
         typography = AppTypography,
         shapes = AppShapes,
         content = content,

@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.StoredBook
 import co.camilo.readerldx.ui.common.GlassScaffold
+import co.camilo.readerldx.ui.common.MenuAction
+import co.camilo.readerldx.ui.common.OverflowMenu
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
 import co.camilo.readerldx.ui.common.GlassTokens
@@ -149,7 +151,7 @@ private fun BookRow(book: StoredBook, index: Int, count: Int, onOpen: () -> Unit
                 book.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 val progress = book.progression
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (progress != null) LinearProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.weight(1f, fill = false).width(64.dp))
+                    if (progress != null) LinearProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.weight(1f))
                     Text(
                         progress?.let { stringResource(R.string.shelf_progress, (it * 100).roundToInt()) } ?: stringResource(R.string.shelf_not_started),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -157,7 +159,7 @@ private fun BookRow(book: StoredBook, index: Int, count: Int, onOpen: () -> Unit
                     )
                 }
             }
-            IconButton(onClick = onRemove) { Icon(Icons.Outlined.Delete, stringResource(R.string.remove_book, book.title), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            OverflowMenu(stringResource(R.string.more_for, book.title), listOf(MenuAction(stringResource(R.string.remove), Icons.Outlined.Delete, onRemove)))
         }
     }
 }
