@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,7 +69,8 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
                         .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Aa", color = sample?.text ?: MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge)
+                    // A visual sample only; the label below names the theme.
+                    Text("Aa", color = sample?.text ?: MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
                 }
                 Text(stringResource(themeLabel(choice)), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
             }

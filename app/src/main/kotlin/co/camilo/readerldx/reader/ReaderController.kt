@@ -66,19 +66,29 @@ class ReaderController(
         private set
 
     /** The pager currently on screen; set by the composable that owns it. */
-    var pager: PagerState? = null
+    /** The live pager and the page list it was built for; indices are only meaningful against that list. */
+    var pager: PagerState? by mutableStateOf(null)
+        private set
+    private var pagerPages: List<Page>? by mutableStateOf(null)
+
+    fun attach(state: PagerState, list: List<Page>) {
+        pager = state
+        pagerPages = list
+    }
     private var pendingJump: Anchor? = null
     private var lastSettle = 0L
     private var lastPage = -1
     private var buildJob: Job? = null
     private var searchJob: Job? = null
 
-    val pages: List<Page>? get() = layout?.flat ?: layout?.partial
+    val pages: List<Page>? get() = pagerPages ?: layout?.flat ?: layout?.partial
 
     fun relayout(geometry: PageGeometry) {
         val current = layout
         if (current != null && current.geometry == geometry && current.style == style) return
         buildJob?.cancel()
+        pager = null
+        pagerPages = null
         val next = BookLayout(context, book.content, geometry, style, book.layoutCache)
         layout = next
         buildJob = scope.launch { next.build(anchor.chapter) }
@@ -99,8 +109,9 @@ class ReaderController(
         return partial.indexOfLast { it.anchor <= anchor }.coerceAtLeast(0)
     }
 
-    fun onSettled(index: Int) {
-        val list = pages ?: return
+    fun onSettled(index: Int, list: List<Page>) {
+        // A pager that is being replaced may still report; only the attached one counts.
+        if (list !== pagerPages) return
         val page = list.getOrNull(index) ?: return
         val now = System.currentTimeMillis()
         if (lastPage >= 0 && index == lastPage + 1) list.getOrNull(lastPage)?.let { settings.recordPage(it.chars, now - lastSettle) }
@@ -111,7 +122,7 @@ class ReaderController(
         lastPage = index
         lastSettle = now
         anchor = page.anchor
-        val flat = layout?.flat
+        val flat = list.takeIf { it === layout?.flat }
         val progression = if (flat != null) index.toDouble() / (flat.size - 1).coerceAtLeast(1) else book.position?.progression ?: 0.0
         store.savePosition(book.book.id, ReadingPosition(page.anchor, progression))
     }
@@ -289,11 +300,17 @@ class ReaderController(
     }
 
     /** Characters left after the current page: in its chapter, and in the book (null until fully paginated). */
-    fun charsLeft(index: Int): Pair<Int?, Int?> {
-        val list = pages ?: return null to null
+    fun charsLeft(list: List<Page>, index: Int): Pair<Int?, Int?> {
         val page = list.getOrNull(index) ?: return null to null
-        val inChapter = list.drop(index + 1).takeWhile { it.chapter == page.chapter }.sumOf { it.chars } + page.chars / 2
-        val inBook = layout?.flat?.let { flat -> flat.drop(index + 1).sumOf { it.chars } + page.chars / 2 }
+        var inChapter = page.chars / 2
+        var i = index + 1
+        while (i < list.size && list[i].chapter == page.chapter) inChapter += list[i++].chars
+        var inBook: Int? = null
+        if (list === layout?.flat) {
+            var total = inChapter
+            while (i < list.size) total += list[i++].chars
+            inBook = total
+        }
         return inChapter to inBook
     }
 

@@ -28,6 +28,7 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -159,7 +160,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
             LaunchedEffect(geometry, style) { controller.relayout(geometry) }
 
             val layout = controller.layout
-            val pages = controller.pages
+            val pages = layout?.flat ?: layout?.partial
             if (layout == null || pages == null) {
                 LoadingIndicator(Modifier.align(Alignment.Center))
                 return@BoxWithConstraints
@@ -167,8 +168,8 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
             // The pager is rebuilt when the full book replaces the first chapter, at the same page.
             key(layout, layout.flat != null) {
                 val pagerState = rememberPagerState(initialPage = controller.indexOf(controller.anchor)) { pages.size }
-                controller.pager = pagerState
-                LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect(controller::onSettled) }
+                SideEffect { controller.attach(pagerState, pages) }
+                LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { controller.onSettled(it, pages) } }
                 // An opened highlight shows in its own color; only a fresh selection gets the selection tint.
                 val marks = remember(highlights, controller.selection, controller.activeHighlight, controller.flash, theme) {
                     highlights.map { Mark(it.span, theme.highlight(it.color)) } +
@@ -189,7 +190,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                         }
                     }
                 }
-                ProgressFooter(controller, theme, pagerState.currentPage, Modifier.align(Alignment.BottomCenter).padding(bottom = safe.calculateBottomPadding()))
+                ProgressFooter(controller, theme, pages, pagerState.currentPage, Modifier.align(Alignment.BottomCenter).padding(bottom = safe.calculateBottomPadding()))
             }
         }
     }

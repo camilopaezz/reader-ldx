@@ -89,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
+import co.camilo.readerldx.render.Page
 import co.camilo.readerldx.book.Highlight
 import co.camilo.readerldx.book.HighlightColor
 import co.camilo.readerldx.book.ProgressMode
@@ -179,7 +180,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     val last = (pageCount - 1).coerceAtLeast(1)
     val shown = scrubbing?.let { (it * last).roundToInt() } ?: currentPage
-    val complete = controller.layout?.flat != null
+    val complete = controller.pages.let { it != null && it === controller.layout?.flat }
     val chapterStarts = controller.layout?.chapterStarts
     FloatingActionPanel {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,27 +209,31 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+        // Side by side normally; stacked at large font scales so the labels never break mid-word.
+        val stacked = LocalDensity.current.fontScale >= 1.5f
+        val buttons: @Composable (Modifier) -> Unit = { m ->
+            FilledTonalButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp)) {
                 Icon(Icons.Outlined.FormatListBulleted, null, Modifier.size(18.dp))
-                Text(stringResource(R.string.reader_contents), Modifier.padding(start = 8.dp))
+                Text(stringResource(R.string.reader_contents), Modifier.padding(start = 8.dp), maxLines = 1)
             }
-            FilledTonalButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+            FilledTonalButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, m.heightIn(min = 48.dp)) {
                 Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, Modifier.size(18.dp))
-                Text(stringResource(R.string.reader_notebook), Modifier.padding(start = 8.dp))
+                Text(stringResource(R.string.reader_notebook), Modifier.padding(start = 8.dp), maxLines = 1)
             }
         }
+        if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.fillMaxWidth()) }
+        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.weight(1f)) }
     }
 }
 
 /** The quiet progress line under the text (content layer). A tap cycles what it shows. */
 @Composable
-fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, currentPage: Int, modifier: Modifier = Modifier) {
+fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List<Page>, currentPage: Int, modifier: Modifier = Modifier) {
     val mode = controller.settings.progressMode
     if (mode == ProgressMode.Off) return
-    val (chapterChars, bookChars) = remember(controller.pages, controller.layout?.flat, currentPage) { controller.charsLeft(currentPage) }
+    val (chapterChars, bookChars) = remember(pages, currentPage) { controller.charsLeft(pages, currentPage) }
     val speed = controller.settings.charsPerSecond
-    val flat = controller.layout?.flat
+    val flat = pages.takeIf { it === controller.layout?.flat }
     val text = when (mode) {
         ProgressMode.ChapterTime -> chapterChars?.let { minutesLeft(it, speed, R.string.reader_left_in_chapter, R.string.reader_chapter_ends) }
         ProgressMode.BookTime -> bookChars?.let { minutesLeft(it, speed, R.string.reader_left_in_book, R.string.reader_book_ends) }
