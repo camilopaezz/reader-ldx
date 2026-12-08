@@ -204,8 +204,11 @@ class ReaderController(
     private var selectionAnchor: co.camilo.readerldx.render.Anchor? = null
 
     fun cycleProgress() {
-        val modes = ProgressMode.entries
-        settings.updateProgressMode(modes[(modes.indexOf(settings.progressMode) + 1) % modes.size])
+        // Until the reading speed is learned the time modes show the page, so a tap skips them.
+        val timed = setOf(ProgressMode.ChapterTime, ProgressMode.BookTime)
+        val modes = ProgressMode.entries.filter { settings.speedLearned || it !in timed }
+        val current = settings.progressMode.let { if (it in modes) it else ProgressMode.Page }
+        settings.updateProgressMode(modes[(modes.indexOf(current) + 1) % modes.size])
     }
 
     fun selectWordAt(index: Int, point: androidx.compose.ui.geometry.Offset) {
@@ -228,7 +231,28 @@ class ReaderController(
         val fixed = if (moveEnd) current.start else current.end
         val word = PageText.wordAt(m, hit)
         selection = if (hit >= fixed) TextSpan(fixed, maxOf(word.end, fixed)) else TextSpan(word.start, fixed)
-        activeHighlight = null
+    }
+
+    /** Opens [h]'s note from the notebook, over its page. */
+    fun editNote(h: co.camilo.readerldx.book.Highlight) {
+        jumpTo(h.span.start)
+        selection = h.span
+        activeHighlight = h
+        sheet = ReaderSheet.Note
+    }
+
+    /** After a handle drag on an opened highlight, the highlight takes the new extent. */
+    fun finishResize() {
+        val active = activeHighlight ?: return
+        val span = selection ?: return
+        if (span == active.span || span.isEmpty) return
+        val l = layout ?: return
+        scope.launch {
+            val m = l.measure(span.start.chapter)
+            val updated = active.copy(span = span, text = PageText.text(m, span))
+            book.annotations.updateHighlight(updated)
+            activeHighlight = updated
+        }
     }
 
     /** Opens the highlight under [point], if any. Returns whether one was opened. */

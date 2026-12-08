@@ -71,6 +71,8 @@ import androidx.compose.ui.semantics.semantics
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.bleed
 import co.camilo.readerldx.ui.common.MenuAction
+import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.outlined.EditNote
 import co.camilo.readerldx.ui.common.OverflowMenu
 import kotlinx.coroutines.launch
 import androidx.compose.material3.VerticalDivider
@@ -143,8 +145,8 @@ fun ContentsPane(controller: ReaderController) {
                 contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
             ) {
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { controller.jumpTo(entry.anchor) }.heightIn(min = 56.dp)
-                        .padding(start = 16.dp + 16.dp * entry.depth.coerceAtMost(3), end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { controller.jumpTo(entry.anchor) }.heightIn(min = 48.dp)
+                        .padding(start = 16.dp + 16.dp * entry.depth.coerceAtMost(3), end = 16.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(entry.title, Modifier.weight(1f), style = if (entry.depth == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
@@ -208,9 +210,11 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                 NotebookFilter.entries.forEach { f ->
                     FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) })
                 }
-                VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp))
-                run {
-                    HighlightColor.entries.forEach { c ->
+                // Only colors in use; one color alone filters nothing the type chips don't.
+                val used = HighlightColor.entries.filter { c -> c == color || highlights.any { it.color == c } }
+                if (used.size > 1 || color != null) {
+                    VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp))
+                    used.forEach { c ->
                         FilterChip(
                             color == c, { color = if (color == c) null else c },
                             label = { Text(colorName(c).replaceFirstChar { it.uppercase() }, maxLines = 1) },
@@ -241,9 +245,14 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                     leading = { Box(Modifier.width(4.dp).heightIn(min = 40.dp).fillMaxHeight().background(theme.swatch(item.color), RoundedCornerShape(2.dp))) },
                     deleteLabel = stringResource(R.string.delete_highlight_named, item.text.take(40)),
                     extra = listOf(
+                        MenuAction(stringResource(if (item.note != null) R.string.edit_note else R.string.add_note), Icons.Outlined.EditNote) { controller.editNote(item) },
                         MenuAction(stringResource(R.string.copy), Icons.Outlined.ContentCopy) { copyText(context, item.text) },
                         MenuAction(stringResource(R.string.action_share), Icons.Outlined.Share) { shareText(context, item.text, book.title, book.author) },
-                    ),
+                    ) + HighlightColor.entries.filter { it != item.color }.map { c ->
+                        MenuAction(stringResource(R.string.change_color, colorName(c)), Icons.Filled.Circle, theme.swatch(c)) {
+                            controller.book.annotations.updateHighlight(item.copy(color = c))
+                        }
+                    },
                     onOpen = { controller.flash = item.span; controller.jumpTo(item.span.start) },
                     onDelete = {
                         controller.book.annotations.removeHighlight(item.id)
@@ -306,7 +315,7 @@ private fun LazyItemScope.NotebookCard(
                 Text(listOfNotNull(chapter, page).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
                 body()
             }
-            OverflowMenu(stringResource(R.string.more), extra + MenuAction(stringResource(R.string.delete), Icons.Outlined.Delete, onDelete))
+            OverflowMenu(stringResource(R.string.more), extra + MenuAction(stringResource(R.string.delete), Icons.Outlined.Delete, onClick = onDelete))
         }
     }
     }

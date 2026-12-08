@@ -1,5 +1,7 @@
 package co.camilo.readerldx.shelf
 
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -93,7 +95,7 @@ fun ShelfScreen(
         Box(Modifier.align(Alignment.BottomCenter).floatingBottomPadding(), contentAlignment = Alignment.Center) {
             GlassSurface {
                 Surface(
-                    onClick = onPick, modifier = Modifier.padding(6.dp), shape = CircleShape,
+                    onClick = onPick, modifier = Modifier.padding(6.dp).semantics { role = Role.Button }, shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ) {
                     Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,7 +163,7 @@ private fun BookRow(book: StoredBook, index: Int, count: Int, onOpen: () -> Unit
                     Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                 }
             }
-            OverflowMenu(stringResource(R.string.more_for, book.title), listOf(MenuAction(stringResource(R.string.remove), Icons.Outlined.Delete, onRemove)))
+            OverflowMenu(stringResource(R.string.more_for, book.title), listOf(MenuAction(stringResource(R.string.remove), Icons.Outlined.Delete, onClick = onRemove)))
         }
     }
 }

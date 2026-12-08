@@ -95,7 +95,8 @@ fun BoxScope.GlassSheet(
     val collapseLabel = stringResource(R.string.collapse)
     AnimatedVisibility(visible, Modifier.matchParentSize(), enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
         Box(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .12f))
+            // A peeking sheet changes the page above it, so the page stays unshaded; a full sheet dims it a little.
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = if (peekFraction != null) 0f else .12f))
                 .semantics { contentDescription = dismissLabel }
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         )

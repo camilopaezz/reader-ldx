@@ -43,6 +43,11 @@ class Settings(context: Context) {
     var charsPerSecond by mutableStateOf(prefs.getFloat("charsPerSecond", DefaultCharsPerSecond))
         private set
 
+    /** Pages folded into [charsPerSecond]; time estimates wait until it reflects this reader. */
+    var speedSamples by mutableStateOf(prefs.getInt("speedSamples", 0))
+        private set
+    val speedLearned get() = speedSamples >= SpeedSamplesNeeded
+
     fun updateAppTheme(v: AppTheme) { appTheme = v; prefs.edit().putString("appTheme", v.name).apply() }
     fun updateReaderTheme(v: ReaderThemeChoice) { readerTheme = v; prefs.edit().putString("readerTheme", v.name).apply() }
     fun updateStyle(v: ReaderStyle) { style = v; prefs.edit().putString("style", v.toJson().toString()).apply() }
@@ -62,12 +67,14 @@ class Settings(context: Context) {
         val sample = chars / (millis / 1000f)
         if (sample < 2f || sample > 120f) return
         charsPerSecond = charsPerSecond * .9f + sample * .1f
-        prefs.edit().putFloat("charsPerSecond", charsPerSecond).apply()
+        speedSamples++
+        prefs.edit().putFloat("charsPerSecond", charsPerSecond).putInt("speedSamples", speedSamples).apply()
     }
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T = runCatching { enumValueOf<T>(name!!) }.getOrDefault(default)
 
     companion object {
+        const val SpeedSamplesNeeded = 8
         /** 250 words per minute at about five characters a word plus a space. */
         const val DefaultCharsPerSecond = 25f
     }

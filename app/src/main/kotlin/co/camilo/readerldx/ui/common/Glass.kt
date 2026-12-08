@@ -150,7 +150,7 @@ fun GlassSurface(
 /** Uniform blur faded by a mask to the outer half, under a surface scrim. Passes touches through. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ScrollEdgeBand(top: Boolean, visible: Boolean, height: Dp, modifier: Modifier = Modifier) {
+fun ScrollEdgeBand(top: Boolean, visible: Boolean, height: Dp, modifier: Modifier = Modifier, blurred: Boolean = true) {
     val alpha by animateFloatAsState(if (visible) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "edgeBand")
     val backdrop = LocalBackdrop.current
     if (alpha <= 0f) return
@@ -160,7 +160,8 @@ fun ScrollEdgeBand(top: Boolean, visible: Boolean, height: Dp, modifier: Modifie
     ) else arrayOf(
         0f to Color.Transparent, .65f to surface.copy(alpha = .6f * alpha), 1f to surface.copy(alpha = alpha),
     ))
-    val effect = if (backdrop != null && Build.VERSION.SDK_INT >= 31) Modifier.hazeEffect(backdrop, HazeStyle(
+    // Unblurred where the band sits inside the backdrop it would blur (the reader overlay).
+    val effect = if (blurred && backdrop != null && Build.VERSION.SDK_INT >= 31) Modifier.hazeEffect(backdrop, HazeStyle(
         backgroundColor = surface, tint = HazeTint(Color.Transparent), blurRadius = GlassTokens.BlurRadius, noiseFactor = 0f,
     )) {
         this.alpha = alpha

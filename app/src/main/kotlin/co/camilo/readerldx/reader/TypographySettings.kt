@@ -1,5 +1,10 @@
 package co.camilo.readerldx.reader
 
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -120,14 +125,14 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
     // Fonts as a row of cards, each set in its own face; it scrolls edge to edge.
     SegmentedSectionLabel(stringResource(R.string.font))
     Row(
-        Modifier.bleed(GlassTokens.Gutter).horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.Gutter),
+        Modifier.bleed(GlassTokens.Gutter).horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.Gutter).height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ReaderFont.entries.forEach { font ->
             val selected = style.font == font
             val family = ReaderFonts.family(font)
             Surface(
-                Modifier.width(104.dp).selectable(selected, role = Role.RadioButton) { update(style.copy(font = font)) },
+                Modifier.width(104.dp).fillMaxHeight().selectable(selected, role = Role.RadioButton) { update(style.copy(font = font)) },
                 shape = MaterialTheme.shapes.large,
                 color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -163,12 +168,16 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
             trailing = { Switch(value, onCheckedChange = null) },
         )
     }
+    if (style != ReaderStyle()) TextButton(onClick = { update(ReaderStyle()) }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.reset_text_settings))
+    }
 }
 
 @Composable
 private fun <T> Choice(title: String, options: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
+        // Quieter than the section headings above it: these name one control each.
+        Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
         // Segmented buttons clip their labels at large font scales; radio rows don't.
         if (LocalDensity.current.fontScale >= 1.5f) {
             options.forEachIndexed { i, option ->

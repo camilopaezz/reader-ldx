@@ -48,6 +48,8 @@
     <string name="color_pink">pink</string>
     <string name="color_orange">orange</string>
     <string name="add_note">Add note</string>
+    <string name="reset_text_settings">Reset to defaults</string>
+    <string name="change_color">Make %1$s</string>
     <string name="edit_note">Edit note</string>
     <string name="note">Note</string>
     <string name="delete_highlight">Delete highlight</string>
