@@ -71,6 +71,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.CompositionLocalProvider
@@ -175,16 +178,27 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
             GlassSurface {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val count = controller.searchResults?.size ?: 0
-                    if (searchIndex != null) IconButton(onClick = { controller.stepSearch(-1) }, enabled = searchIndex > 0) {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(R.string.previous_result))
+                    val backLabel = origin?.let { stringResource(R.string.reader_back_to_page, it + 1) }
+                    if (searchIndex != null) {
+                        // Search mode: step through results, "4 of 53"; going back is an icon to leave room.
+                        IconButton(onClick = { controller.stepSearch(-1) }, enabled = searchIndex > 0) {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(R.string.previous_result))
+                        }
+                        Text(
+                            stringResource(R.string.search_position, searchIndex + 1, count),
+                            style = MaterialTheme.typography.labelLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        IconButton(onClick = { controller.stepSearch(1) }, enabled = searchIndex < count - 1) {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(R.string.next_result))
+                        }
+                        if (backLabel != null) IconButton(onClick = controller::returnToOrigin) { Icon(Icons.AutoMirrored.Outlined.Undo, backLabel) }
+                    } else if (backLabel != null) {
+                        TextButton(onClick = controller::returnToOrigin, modifier = Modifier.heightIn(min = 48.dp).padding(start = 4.dp)) {
+                            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
+                            Text(backLabel, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
-                    if (origin != null) TextButton(onClick = controller::returnToOrigin, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp)) {
-                        Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.reader_back_to_page, origin + 1), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
-                    }
-                    if (searchIndex != null) IconButton(onClick = { controller.stepSearch(1) }, enabled = searchIndex < count - 1) {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(R.string.next_result))
-                    }
+                    IconButton(onClick = controller::clearJump) { Icon(Icons.Outlined.Close, stringResource(R.string.dismiss)) }
                 }
             }
         }
@@ -296,7 +310,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
 fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List<Page>, currentPage: Int, modifier: Modifier = Modifier) {
     val mode = controller.settings.progressMode
     // The panel shows position while the chrome is open; the quiet line would only peek out under it.
-    if (mode == ProgressMode.Off || controller.chromeVisible) return
+    if (mode == ProgressMode.Off || controller.chromeVisible || controller.jumpOrigin != null || controller.searchIndex != null) return
     val (chapterChars, bookChars) = remember(pages, currentPage) { controller.charsLeft(pages, currentPage) }
     val speed = controller.settings.charsPerSecond
     val flat = pages.takeIf { it === controller.layout?.flat }
@@ -430,16 +444,28 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                     }
                 }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight)) }
             }
+            // An opened highlight's note reads right here; tapping it edits.
+            active?.note?.let { note ->
+                Text(
+                    note, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.edit_note)) { controller.sheet = ReaderSheet.Note }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                )
+            }
             HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-            // Labeled actions in one even row.
+            // Labeled actions in one even row; icons only when labels would not fit (large text, six actions).
+            val labeled = LocalDensity.current.fontScale < 1.3f && !controller.settings.wikipedia
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 val action: @Composable RowScope.(ImageVector, String, () -> Unit) -> Unit = { icon, label, onClick ->
                     Column(
-                        Modifier.weight(1f).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+                        Modifier.weight(1f).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick)
+                            .then(if (labeled) Modifier else Modifier.semantics { contentDescription = label })
+                            .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(icon, null, Modifier.size(22.dp))
-                        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                        if (labeled) Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
                 action(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.note)) { controller.sheet = ReaderSheet.Note }

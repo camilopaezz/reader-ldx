@@ -61,15 +61,25 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
     val style = controller.style
     fun update(next: ReaderStyle) = controller.updateStyle(next)
 
-    Text(stringResource(R.string.reader_typography), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+    // Inset like the section labels below it, so the sheet's text shares one edge.
+    Text(stringResource(R.string.reader_typography), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
 
-    // Theme swatches spread across the sheet; at large font scales they scroll instead of squeezing.
-    val large = LocalDensity.current.fontScale >= 1.5f
-    Row(
-        if (large) Modifier.bleed(GlassTokens.Gutter).horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.Gutter, vertical = 8.dp)
-        else Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = if (large) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween,
-    ) {
+    // Theme swatches spread across the sheet; at large font scales they become radio rows (nothing hides off-screen).
+    if (LocalDensity.current.fontScale >= 1.5f) {
+        ReaderThemeChoice.entries.forEachIndexed { index, choice ->
+            val selected = settings.readerTheme == choice
+            val sample = if (choice == ReaderThemeChoice.Auto) null else ReaderTheme.resolve(choice, false)
+            SegmentedRow(
+                index, ReaderThemeChoice.entries.size, stringResource(themeLabel(choice)),
+                rowModifier = Modifier.selectable(selected, role = Role.RadioButton) { settings.updateReaderTheme(choice) },
+                leading = {
+                    Box(Modifier.size(28.dp).background(sample?.background ?: MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape))
+                },
+                trailing = { RadioButton(selected, onClick = null) },
+            )
+        }
+    } else Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         ReaderThemeChoice.entries.forEach { choice ->
             val selected = settings.readerTheme == choice
             val sample = if (choice == ReaderThemeChoice.Auto) null else ReaderTheme.resolve(choice, false)

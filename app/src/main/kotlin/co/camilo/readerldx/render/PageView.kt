@@ -6,6 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -40,6 +43,11 @@ fun PageView(page: Page, layout: BookLayout, textColor: Color, ruleColor: Color,
         value = page.items.filterIsInstance<ImageItem>().mapNotNull { item -> layout.content.image(item.src)?.let { item.src to it } }.toMap()
     }
     val spoken = remember(page, measured) { measured?.let { PageText.of(page, it) }.orEmpty() }
+    // A far jump can land on a chapter that is still being measured; say so instead of a blank page.
+    if (measured == null) {
+        Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator(color = textColor.copy(alpha = .5f)) }
+        return
+    }
     Canvas(modifier.semantics { text = AnnotatedString(spoken) }) {
         val m = measured ?: return@Canvas
         for (item in page.items) when (item) {
@@ -72,13 +80,13 @@ fun PageView(page: Page, layout: BookLayout, textColor: Color, ruleColor: Color,
                     }
                 }
                 for (line in item.firstLine..item.lastLine) {
-                    val per = Justify.per(textLayout, line, justified)
-                    if (per == 0f) continue
+                    val spread = Justify.spread(textLayout, line, justified)
+                    if (spread.isNone) continue
                     flush(line)
                     run = line + 1
                     val t = item.y + textLayout.getLineTop(line) - top
                     val b = item.y + textLayout.getLineBottom(line) - top
-                    Justify.forEachWord(textLayout, line, per) { left, right, shift ->
+                    Justify.forEachPiece(textLayout, line, spread) { left, right, shift ->
                         clipRect(left = (item.x + left + shift).coerceAtLeast(-size.width), top = t, right = (item.x + right + shift).coerceAtMost(size.width * 2), bottom = b) {
                             translate(item.x + shift, item.y - top) { drawText(textLayout, color = textColor) }
                         }

@@ -195,7 +195,7 @@ fun FloatingHeader(
 ) {
     Row(
         modifier.floatingHeaderPadding(),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(GlassTokens.CapsuleGap),
     ) {
         GlassSurface(Modifier.weight(1f, fill = false)) {

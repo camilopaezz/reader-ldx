@@ -60,6 +60,7 @@ fun SegmentedRow(
     supporting: String? = null,
     stackTrailing: Boolean = false,
     titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Surface(
@@ -74,6 +75,7 @@ fun SegmentedRow(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (icon != null) Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            leading?.invoke()
             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                 Text(title, style = titleStyle)
                 if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodyMedium,

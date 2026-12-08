@@ -59,6 +59,12 @@ class ReaderController(
     /** The highlight being edited when the selection came from tapping one. */
     var activeHighlight by mutableStateOf<Highlight?>(null)
     var jumpOrigin by mutableStateOf<Int?>(null)
+    private var jumpLanding = 0
+
+    fun clearJump() {
+        jumpOrigin = null
+        searchIndex = null
+    }
     var flash by mutableStateOf<TextSpan?>(null)
     var searchQuery by mutableStateOf("")
     var searchResults by mutableStateOf<List<SearchResult>?>(null)
@@ -116,9 +122,14 @@ class ReaderController(
         val page = list.getOrNull(index) ?: return
         val now = System.currentTimeMillis()
         if (lastPage >= 0 && index == lastPage + 1) list.getOrNull(lastPage)?.let { settings.recordPage(it.chars, now - lastSettle) }
-        if (lastPage >= 0 && abs(index - lastPage) == 1 && pendingJump == null) jumpOrigin?.let { if (it != index) jumpOrigin = null }
+        // "Back to page N" (and search stepping) survive reading on a little from where a jump landed; they
+        // go when the reader returns to the origin, wanders more than a few pages away, or dismisses them.
+        if (pendingJump != null) jumpLanding = index
+        else if (jumpOrigin != null || searchIndex != null) {
+            if (index == jumpOrigin || abs(index - jumpLanding) > JumpKeepPages) clearJump()
+        }
         // A search or notebook flash lasts until the reader moves on.
-        if (pendingJump == null && lastPage >= 0 && index != lastPage) { flash = null; searchIndex = null }
+        if (pendingJump == null && lastPage >= 0 && index != lastPage) flash = null
         pendingJump = null
         lastPage = index
         lastSettle = now
@@ -136,7 +147,7 @@ class ReaderController(
         val from = pager?.currentPage ?: indexOf(anchor)
         if (rememberOrigin && jumpOrigin == null && indexOf(target) != from) jumpOrigin = from
         // Already on that page: nothing to scroll, and no pending jump left to misread the next turn.
-        if (pane == ReaderPane.Page && indexOf(target) == from) return
+        if (pane == ReaderPane.Page && indexOf(target) == from) { jumpLanding = from; return }
         pendingJump = target
         if (pane != ReaderPane.Page) {
             // The page pager is rebuilt when the pane returns, opening at the reading position.
@@ -173,7 +184,7 @@ class ReaderController(
 
     fun returnToOrigin() {
         val origin = jumpOrigin ?: return
-        jumpOrigin = null
+        clearJump()
         pendingJump = Anchor(0, 0, 0)
         scope.launch { pager?.scrollToPage(origin) }
     }
@@ -359,5 +370,6 @@ class ReaderController(
 
     companion object {
         const val MaxSearchResults = 500
+        const val JumpKeepPages = 5
     }
 }

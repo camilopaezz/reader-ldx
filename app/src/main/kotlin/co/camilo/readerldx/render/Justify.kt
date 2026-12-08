@@ -3,57 +3,98 @@ package co.camilo.readerldx.render
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontStyle
 
 /**
  * Justification done by the reader, not the platform.
  *
  * Paragraphs are measured left-aligned, which gives natural line breaks (the platform's justified
  * breaker squeezes spaces) and positions that match the glyphs (its justified positions don't).
- * Each justified line is then drawn word by word, every word shifted right by [per] for each space
- * before it on the line. Hit testing, highlights and handles go through the same shift, so they
+ * Each justified line is then drawn in pieces: every word shifted right by [Spread.word] for each
+ * space before it, and, on lines too loose for word spacing alone, every letter by [Spread.letter] for
+ * each letter gap before it. Hit testing, highlights and handles go through the same shift, so they
  * always land on the glyphs.
  */
 object Justify {
-    /** Extra width added to each space on [line], or 0 when the line is drawn as measured. */
-    fun per(l: TextLayoutResult, line: Int, justified: Boolean): Float {
-        if (!justified || line >= l.lineCount - 1) return 0f
-        val text = l.layoutInput.text.text
+    /** Word spaces stretch up to this much (in ems) before letters start to take the rest. */
+    const val MaxWordStretchEm = .5f
+
+    /** Letter gaps never open wider than this (in ems); whatever is left after that goes to spaces. */
+    const val MaxLetterStretchEm = .06f
+
+    /** Extra width per space and per letter gap on one line. */
+    data class Spread(val word: Float, val letter: Float) {
+        val isNone get() = word == 0f && letter == 0f
+        companion object { val None = Spread(0f, 0f) }
+    }
+
+    /**
+     * Whether a letter gap may open before [i]: only between two letters or digits, so punctuation that
+     * kerns under its neighbour ("r.", "y,") is never cut; not in italics, whose glyphs overhang; and not
+     * inside "f…" pairs or "Th", which fonts draw as ligatures.
+     */
+    private fun gapBefore(text: AnnotatedString, i: Int, lineStart: Int): Boolean {
+        if (i <= lineStart || i >= text.length) return false
+        val a = text[i - 1]
+        val b = text[i]
+        if (!a.isLetterOrDigit() || !b.isLetterOrDigit()) return false
+        if (a == 'f' || (a == 'T' && b == 'h')) return false
+        if (text.spanStyles.any { it.start < i && it.end > i - 1 && it.item.fontStyle == FontStyle.Italic }) return false
+        return true
+    }
+
+    fun spread(l: TextLayoutResult, line: Int, justified: Boolean): Spread {
+        if (!justified || line >= l.lineCount - 1) return Spread.None
+        val text = l.layoutInput.text
         val start = l.getLineStart(line)
         val endAll = l.getLineEnd(line)
-        if (endAll > 0 && text[endAll - 1] == '\n') return 0f
+        if (endAll > 0 && text[endAll - 1] == '\n') return Spread.None
         val end = l.getLineEnd(line, visibleEnd = true)
         var spaces = 0
         for (i in start until end) if (text[i] == ' ') spaces++
-        if (spaces == 0) return 0f
         val extra = l.size.width - l.getLineRight(line)
-        if (extra <= 0f) return 0f
-        // Every line but the last is justified, however loose: a ragged line mid-paragraph reads as a bug.
-        return extra / spaces
+        if (extra <= 0f) return Spread.None
+        val em = with(l.layoutInput.density) { l.layoutInput.style.fontSize.toPx() }
+        // Word spacing first; a line it can't fill comfortably borrows a little from letter spacing.
+        if (spaces > 0 && extra / spaces <= MaxWordStretchEm * em) return Spread(extra / spaces, 0f)
+        var gaps = 0
+        for (i in start until end) if (gapBefore(text, i, start)) gaps++
+        if (gaps == 0) return if (spaces == 0) Spread.None else Spread(extra / spaces, 0f)
+        val wordPart = spaces * MaxWordStretchEm * em
+        val letter = ((extra - wordPart) / gaps).coerceIn(0f, MaxLetterStretchEm * em)
+        if (spaces == 0) return Spread(0f, letter)
+        return Spread((extra - letter * gaps) / spaces, letter)
     }
 
-    private fun spacesBefore(text: String, from: Int, offset: Int): Int {
-        var n = 0
-        for (i in from until offset.coerceAtMost(text.length)) if (text[i] == ' ') n++
-        return n
+    /** Shift of the character at [offset] on a line starting at [lineStart]. */
+    private fun shift(text: AnnotatedString, lineStart: Int, offset: Int, s: Spread): Float {
+        var spaces = 0
+        var gaps = 0
+        for (i in lineStart..offset.coerceAtMost(text.length - 1)) {
+            if (i < offset && text[i] == ' ') spaces++
+            if (s.letter != 0f && gapBefore(text, i, lineStart)) gaps++
+        }
+        return s.word * spaces + s.letter * gaps
     }
 
     /** Box of the character at [offset] as drawn. */
     fun box(l: TextLayoutResult, offset: Int, justified: Boolean): Rect {
         val box = l.getBoundingBox(offset)
         val line = l.getLineForOffset(offset)
-        val per = per(l, line, justified)
-        if (per == 0f) return box
-        val text = l.layoutInput.text.text
-        val shift = per * spacesBefore(text, l.getLineStart(line), offset)
-        val grow = if (offset < text.length && text[offset] == ' ') per else 0f
+        val s = spread(l, line, justified)
+        if (s.isNone) return box
+        val text = l.layoutInput.text
+        val shift = shift(text, l.getLineStart(line), offset, s)
+        val grow = if (offset < text.length && text[offset] == ' ') s.word else 0f
         return Rect(box.left + shift, box.top, box.right + shift + grow, box.bottom)
     }
 
     /** Character offset under [point] (layout coordinates). */
     fun offsetAt(l: TextLayoutResult, point: Offset, justified: Boolean): Int {
         val line = l.getLineForVerticalPosition(point.y)
-        if (per(l, line, justified) == 0f) return l.getOffsetForPosition(point)
+        if (spread(l, line, justified).isNone) return l.getOffsetForPosition(point)
         val start = l.getLineStart(line)
         val end = l.getLineEnd(line, visibleEnd = true)
         for (o in start until end) {
@@ -80,29 +121,37 @@ object Justify {
             val s = maxOf(start, l.getLineStart(line))
             val e = minOf(end, l.getLineEnd(line, visibleEnd = true))
             if (s >= e) continue
-            val left = box(l, s, true).left
-            val right = box(l, e - 1, true).right
+            val left = box(l, s, justified).left
+            val right = box(l, e - 1, justified).right
             out += Rect(left, l.getLineTop(line), right, l.getLineBottom(line))
         }
         return out
     }
 
-    /** Space-separated runs on [line] with the shift each is drawn at, as (clip left, clip right, shift). */
-    inline fun forEachWord(l: TextLayoutResult, line: Int, per: Float, block: (Float, Float, Float) -> Unit) {
-        val text = l.layoutInput.text.text
+    /**
+     * Pieces of [line] with the shift each is drawn at, as (clip left, clip right, shift). Words are cut
+     * through the middle of their spaces (so italic overhangs survive); letters at their left edge.
+     */
+    inline fun forEachPiece(l: TextLayoutResult, line: Int, s: Spread, block: (Float, Float, Float) -> Unit) {
+        val text = l.layoutInput.text
         val start = l.getLineStart(line)
         val end = l.getLineEnd(line, visibleEnd = true)
         var clipLeft = Float.NEGATIVE_INFINITY
-        var k = 0
+        var spaces = 0
+        var gaps = 0
         for (i in start until end) {
-            if (text[i] != ' ') continue
-            // Cut through the middle of the space so glyph overhangs (italics) are never clipped.
-            val b = l.getBoundingBox(i)
-            val mid = (b.left + b.right) / 2
-            block(clipLeft, mid, per * k)
-            clipLeft = mid
-            k++
+            val cut = when {
+                text[i] == ' ' -> l.getBoundingBox(i).let { (it.left + it.right) / 2 }
+                s.letter != 0f && gapAt(text, i, start) -> l.getBoundingBox(i).left
+                else -> continue
+            }
+            block(clipLeft, cut, s.word * spaces + s.letter * gaps)
+            clipLeft = cut
+            if (text[i] == ' ') spaces++ else gaps++
         }
-        block(clipLeft, Float.POSITIVE_INFINITY, per * k)
+        block(clipLeft, Float.POSITIVE_INFINITY, s.word * spaces + s.letter * gaps)
     }
+
+    /** Public for the inline drawing loop. */
+    fun gapAt(text: AnnotatedString, i: Int, lineStart: Int) = gapBefore(text, i, lineStart)
 }

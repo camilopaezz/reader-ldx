@@ -73,6 +73,8 @@ import co.camilo.readerldx.ui.common.bleed
 import co.camilo.readerldx.ui.common.MenuAction
 import co.camilo.readerldx.ui.common.OverflowMenu
 import kotlinx.coroutines.launch
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -198,13 +200,16 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
     }) {
         item {
             // One row of type filters and one of colors; they scroll edge to edge, past the gutter.
-            Column(Modifier.bleed(GlassTokens.Gutter).padding(bottom = 8.dp)) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NotebookFilter.entries.forEach { f ->
-                        FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) })
-                    }
+            // One row: type filters, then color filters as dots.
+            Row(
+                Modifier.bleed(GlassTokens.Gutter).horizontalScroll(rememberScrollState()).padding(start = GlassTokens.Gutter, end = GlassTokens.Gutter, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NotebookFilter.entries.forEach { f ->
+                    FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) })
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp))
+                run {
                     HighlightColor.entries.forEach { c ->
                         FilterChip(
                             color == c, { color = if (color == c) null else c },
@@ -232,8 +237,13 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
         items(items, key = { (it as? Highlight)?.id ?: (it as Bookmark).id }) { item ->
             when (item) {
                 is Highlight -> NotebookCard(
-                    chapter = controller.chapterLabel(item.chapterTitle), page = pageLabel(controller, item.span.start), swatch = theme.swatch(item.color),
+                    chapter = controller.chapterLabel(item.chapterTitle), page = pageLabel(controller, item.span.start),
+                    leading = { Box(Modifier.width(4.dp).heightIn(min = 40.dp).fillMaxHeight().background(theme.swatch(item.color), RoundedCornerShape(2.dp))) },
                     deleteLabel = stringResource(R.string.delete_highlight_named, item.text.take(40)),
+                    extra = listOf(
+                        MenuAction(stringResource(R.string.copy), Icons.Outlined.ContentCopy) { copyText(context, item.text) },
+                        MenuAction(stringResource(R.string.action_share), Icons.Outlined.Share) { shareText(context, item.text, book.title, book.author) },
+                    ),
                     onOpen = { controller.flash = item.span; controller.jumpTo(item.span.start) },
                     onDelete = {
                         controller.book.annotations.removeHighlight(item.id)
@@ -244,7 +254,8 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                     item.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
                 }
                 is Bookmark -> NotebookCard(
-                    chapter = controller.chapterLabel(item.chapterTitle), page = pageLabel(controller, item.anchor), swatch = null,
+                    chapter = controller.chapterLabel(item.chapterTitle), page = pageLabel(controller, item.anchor),
+                    leading = { Icon(Icons.Filled.Bookmark, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) },
                     deleteLabel = stringResource(R.string.delete_bookmark),
                     onOpen = { controller.jumpTo(item.anchor) },
                     onDelete = {
@@ -252,10 +263,7 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                         offerUndo(bookmarkDeleted) { controller.book.annotations.restoreBookmark(item) }
                     },
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.Bookmark, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(item.snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
+                    Text(item.snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -269,7 +277,7 @@ private fun pageLabel(controller: ReaderController, anchor: Anchor): String? =
 /** Content card: data swatch, chapter and page, then the quote. Swipe it away to delete (with undo). */
 @Composable
 private fun LazyItemScope.NotebookCard(
-    chapter: String?, page: String?, swatch: androidx.compose.ui.graphics.Color?, deleteLabel: String,
+    chapter: String?, page: String?, leading: @Composable () -> Unit, deleteLabel: String, extra: List<MenuAction> = emptyList(),
     onOpen: () -> Unit, onDelete: () -> Unit, body: @Composable () -> Unit,
 ) {
     val dismiss = rememberSwipeToDismissBoxState()
@@ -292,12 +300,13 @@ private fun LazyItemScope.NotebookCard(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(Modifier.clickable(role = Role.Button, onClick = onOpen).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp)) {
-            if (swatch != null) Box(Modifier.width(4.dp).heightIn(min = 40.dp).fillMaxHeight().background(swatch, RoundedCornerShape(2.dp)))
-            Column(Modifier.weight(1f).padding(start = if (swatch != null) 12.dp else 0.dp)) {
+            // Same leading slot for every card, so headers and text line up.
+            Box(Modifier.width(18.dp).fillMaxHeight(), contentAlignment = Alignment.TopCenter) { leading() }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(listOfNotNull(chapter, page).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
                 body()
             }
-            OverflowMenu(stringResource(R.string.more), listOf(MenuAction(stringResource(R.string.delete), Icons.Outlined.Delete, onDelete)))
+            OverflowMenu(stringResource(R.string.more), extra + MenuAction(stringResource(R.string.delete), Icons.Outlined.Delete, onDelete))
         }
     }
     }
@@ -370,4 +379,13 @@ fun SearchPane(controller: ReaderController) {
         }
     }
     LaunchedEffect(Unit) { if (controller.searchQuery.isEmpty()) runCatching { focus.requestFocus() } }
+}
+
+private fun copyText(context: android.content.Context, text: String) {
+    context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("quote", text))
+}
+
+private fun shareText(context: android.content.Context, text: String, title: String, author: String?) {
+    val body = "“$text”\n\n— ${listOfNotNull(author, title).joinToString(", ")}"
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body), null))
 }

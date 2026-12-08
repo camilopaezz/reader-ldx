@@ -56,6 +56,8 @@
     <string name="share">Share quote</string>
     <string name="search_in_book">Search in book</string>
     <string name="look_up">Look up</string>
+    <string name="search_position">%1$d of %2$d</string>
+    <string name="dismiss">Dismiss</string>
     <string name="more_for">More for %1$s</string>
     <string name="remove">Remove</string>
     <string name="cycle_progress">Change progress display</string>

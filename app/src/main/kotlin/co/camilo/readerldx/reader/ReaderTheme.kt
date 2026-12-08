@@ -15,7 +15,7 @@ enum class ReaderTheme(val label: String, val background: Color, val text: Color
     Black("Black", Color(0xFF000000), Color(0xFFD4D2CE), true);
 
     val rule get() = text.copy(alpha = .3f)
-    val selection get() = if (dark) Color(0x664A7BD0) else Color(0x553A78E0)
+    val selection get() = if (dark) Color(0x995B8FE8) else Color(0x553A78E0)
 
     fun highlight(color: HighlightColor): Color = if (dark) when (color) {
         HighlightColor.Yellow -> Color(0x66B39B1A)

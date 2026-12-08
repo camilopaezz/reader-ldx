@@ -188,8 +188,14 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                     flashAlpha.animateTo(0f, effects)
                 }
                 // An opened highlight shows in its own color; only a fresh selection gets the selection tint.
-                val marks = remember(highlights, controller.selection, controller.activeHighlight, flash, flashAlpha.value, theme) {
+                // In search mode every match is tinted lightly and the current one fully.
+                val searchIndex = controller.searchIndex
+                val results = controller.searchResults
+                val marks = remember(highlights, controller.selection, controller.activeHighlight, flash, flashAlpha.value, theme, searchIndex, results) {
                     highlights.map { Mark(it.span, theme.highlight(it.color), underline = if (it.note != null) theme.text.copy(alpha = .6f) else null) } +
+                        (if (searchIndex != null && results != null) results.mapIndexed { i, r ->
+                            Mark(r.span, if (i == searchIndex) theme.selection else theme.selection.copy(alpha = theme.selection.alpha * .45f))
+                        } else emptyList()) +
                         listOfNotNull(
                             flash?.takeIf { flashAlpha.value > 0f }?.let { Mark(it, theme.selection.copy(alpha = theme.selection.alpha * flashAlpha.value)) },
                             controller.selection?.takeIf { controller.activeHighlight == null }?.let { Mark(it, theme.selection) },
