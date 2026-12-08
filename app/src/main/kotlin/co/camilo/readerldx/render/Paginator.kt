@@ -73,14 +73,19 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
         else -> 1f
     }
 
+    /** Whether [block] is justified. It is still measured left-aligned; [Justify] spreads the lines when drawing. */
+    fun justified(block: TextBlock): Boolean = when (block.align) {
+        BlockAlign.Justify -> style.justify
+        null -> style.justify && !block.kind.isHeading
+        else -> false
+    }
+
     private fun textStyle(block: TextBlock): TextStyle {
         val heading = block.kind.isHeading
         val align = when (block.align) {
             BlockAlign.Center -> TextAlign.Center
             BlockAlign.End -> TextAlign.End
-            BlockAlign.Start -> TextAlign.Start
-            BlockAlign.Justify -> if (style.justify) TextAlign.Justify else TextAlign.Start
-            null -> if (style.justify && !heading) TextAlign.Justify else TextAlign.Start
+            else -> TextAlign.Start
         }
         val indent = block.textIndentEm ?: if (block.conventionalIndent) 1.5f else 0f
         return TextStyle(

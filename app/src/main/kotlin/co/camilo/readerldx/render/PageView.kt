@@ -47,15 +47,37 @@ fun PageView(page: Page, layout: BookLayout, textColor: Color, ruleColor: Color,
                 val textLayout = m.layouts.getOrNull(item.block) ?: continue
                 val top = textLayout.getLineTop(item.firstLine)
                 val bottom = textLayout.getLineBottom(item.lastLine)
+                val justified = m.justified(item.block)
                 translate(item.x, item.y - top) {
                     for (mark in marks) {
                         val (s, e) = PageText.overlap(mark.span, page.chapter, item) ?: continue
-                        drawPath(textLayout.getPathForRange(s, e), mark.color)
+                        drawPath(Justify.path(textLayout, s, e, justified), mark.color)
                     }
                 }
-                clipRect(top = item.y, bottom = item.y + (bottom - top), left = -size.width, right = size.width * 2) {
-                    translate(item.x, item.y - top) { drawText(textLayout, color = textColor) }
+                // Lines drawn as measured go in runs; justified lines are drawn word by word.
+                var run = item.firstLine
+                fun flush(until: Int) {
+                    if (until <= run) return
+                    val t = textLayout.getLineTop(run)
+                    val b = textLayout.getLineBottom(until - 1)
+                    clipRect(top = item.y + t - top, bottom = item.y + b - top, left = -size.width, right = size.width * 2) {
+                        translate(item.x, item.y - top) { drawText(textLayout, color = textColor) }
+                    }
                 }
+                for (line in item.firstLine..item.lastLine) {
+                    val per = Justify.per(textLayout, line, justified)
+                    if (per == 0f) continue
+                    flush(line)
+                    run = line + 1
+                    val t = item.y + textLayout.getLineTop(line) - top
+                    val b = item.y + textLayout.getLineBottom(line) - top
+                    Justify.forEachWord(textLayout, line, per) { left, right, shift ->
+                        clipRect(left = (item.x + left + shift).coerceAtLeast(-size.width), top = t, right = (item.x + right + shift).coerceAtMost(size.width * 2), bottom = b) {
+                            translate(item.x + shift, item.y - top) { drawText(textLayout, color = textColor) }
+                        }
+                    }
+                }
+                flush(item.lastLine + 1)
             }
             is ImageItem -> bitmaps[item.src]?.let { bitmap ->
                 drawImage(bitmap, dstOffset = IntOffset(item.x.roundToInt(), item.y.roundToInt()), dstSize = IntSize(item.width.roundToInt(), item.height.roundToInt()))
@@ -97,7 +119,7 @@ object PageText {
         val l = m.layouts[item.block]!!
         val top = l.getLineTop(item.firstLine)
         val local = Offset(point.x - item.x, (point.y - item.y + top).coerceIn(top, l.getLineBottom(item.lastLine) - 1f))
-        val offset = l.getOffsetForPosition(local).coerceIn(item.startChar, item.endChar)
+        val offset = Justify.offsetAt(l, local, m.justified(item.block)).coerceIn(item.startChar, item.endChar)
         return Anchor(page.chapter, item.block, offset)
     }
 
@@ -130,8 +152,9 @@ object PageText {
             val (s, e) = overlap(span, page.chapter, item) ?: continue
             val l = m.layouts.getOrNull(item.block) ?: continue
             val dy = item.y - l.getLineTop(item.firstLine)
-            if (first == null) first = l.getBoundingBox(s).translate(item.x, dy)
-            last = l.getBoundingBox((e - 1).coerceAtLeast(s)).translate(item.x, dy)
+            val justified = m.justified(item.block)
+            if (first == null) first = Justify.box(l, s, justified).translate(item.x, dy)
+            last = Justify.box(l, (e - 1).coerceAtLeast(s), justified).translate(item.x, dy)
         }
         return if (first != null && last != null) first to last else null
     }

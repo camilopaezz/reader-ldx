@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -155,7 +156,8 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 val right = pagePadding.calculateRightPadding(direction).roundToPx()
                 val top = pagePadding.calculateTopPadding().roundToPx()
                 val bottom = pagePadding.calculateBottomPadding().roundToPx()
-                PageGeometry(IntSize(constraints.maxWidth - left - right, constraints.maxHeight - top - bottom), density)
+                // Book text follows the reader's own size setting, not the system font scale (that one is for the chrome).
+                PageGeometry(IntSize(constraints.maxWidth - left - right, constraints.maxHeight - top - bottom), Density(density.density, 1f))
             }
             LaunchedEffect(geometry, style) { controller.relayout(geometry) }
 
