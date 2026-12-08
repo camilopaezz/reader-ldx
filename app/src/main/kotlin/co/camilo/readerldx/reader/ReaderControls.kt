@@ -71,6 +71,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.SliderState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -150,10 +154,12 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
     val origin = controller.jumpOrigin
     AnimatedVisibility(
         origin != null && controller.selection == null && controller.sheet == ReaderSheet.None,
-        Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { if (controller.chromeVisible) panelHeight.toDp() else 0.dp }),
+        Modifier.align(Alignment.BottomCenter),
         enter = fadeIn(effects), exit = fadeOut(effects),
     ) {
-        Box(Modifier.floatingBottomPadding(), contentAlignment = Alignment.Center) {
+        // The panel's measured height already includes the bottom inset, so sit 12 dp above it; otherwise float above the inset.
+        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.floatingBottomPadding()
+        Box(place, contentAlignment = Alignment.Center) {
             GlassSurface {
                 TextButton(onClick = controller::returnToOrigin, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
@@ -192,23 +198,40 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
             )
         }
         val positionLabel = stringResource(R.string.reader_position)
-        val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f)
-        Box {
-            Slider(
-                value = scrubbing ?: (currentPage.toFloat() / last),
-                onValueChange = { scrubbing = it },
-                onValueChangeFinished = { scrubbing?.let { controller.jumpToPage((it * last).roundToInt()) }; scrubbing = null },
-                enabled = complete,
-                modifier = Modifier.semantics { contentDescription = positionLabel },
-            )
-            // Chapter starts as ticks beneath the track.
-            if (complete && chapterStarts != null) Canvas(Modifier.matchParentSize().padding(horizontal = 10.dp)) {
-                chapterStarts.drop(1).forEach { start ->
-                    val x = size.width * start / last
-                    drawCircle(tickColor, radius = 1.5.dp.toPx(), center = Offset(x, size.height - 3.dp.toPx()))
+        // Chapter starts are ticks drawn on the track itself, in the slider's tick colors.
+        val colors = SliderDefaults.colors()
+        val sliderState = remember { SliderState() }
+        if (scrubbing == null) sliderState.value = currentPage.toFloat() / last
+        Slider(
+            state = sliderState,
+            onValueChange = { scrubbing = it; sliderState.value = it },
+            onValueChangeFinished = { scrubbing?.let { controller.jumpToPage((it * last).roundToInt()) }; scrubbing = null },
+            enabled = complete,
+            colors = colors,
+            modifier = Modifier.semantics { contentDescription = positionLabel },
+            track = { state: SliderState ->
+                Box {
+                    SliderDefaults.Track(state, colors = colors, enabled = complete)
+                    if (complete && chapterStarts != null) Canvas(Modifier.matchParentSize()) {
+                        val active = size.width * state.value
+                        val tick = Size(2.dp.toPx(), size.height / 3)
+                        // Books with many short chapters would read as a barcode; keep ticks at least 6 dp apart.
+                        val minGap = 6.dp.toPx()
+                        var previous = -minGap
+                        chapterStarts.drop(1).forEach { start ->
+                            val x = size.width * start / last
+                            if (x - previous < minGap) return@forEach
+                            previous = x
+                            drawRoundRect(
+                                (if (x < active) colors.activeTickColor else colors.inactiveTickColor).copy(alpha = .6f),
+                                topLeft = Offset(x - tick.width / 2, (size.height - tick.height) / 2), size = tick,
+                                cornerRadius = CornerRadius(tick.width / 2),
+                            )
+                        }
+                    }
                 }
-            }
-        }
+            },
+        )
         // Side by side normally; stacked at large font scales so the labels never break mid-word.
         val stacked = LocalDensity.current.fontScale >= 1.5f
         val buttons: @Composable (Modifier) -> Unit = { m ->
