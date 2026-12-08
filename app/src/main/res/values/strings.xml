@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">readerldx</string>
+    <string name="shelf_title">Reading</string>
+    <string name="open_book">Open book</string>
+    <string name="shelf_empty_title">No books yet</string>
+    <string name="shelf_empty_body">Open any DRM-free EPUB from your files. Standard Ebooks and Project Gutenberg have thousands of free ones.</string>
+    <string name="shelf_progress">%1$d%% read</string>
+    <string name="shelf_not_started">Not started</string>
+    <string name="remove_book">Remove %1$s</string>
+    <string name="close_book">Close book</string>
+    <string name="reader_page_of">Page %1$d of %2$d</string>
+    <string name="reader_position">Position in book</string>
+    <string name="open_failed">Couldn\'t open this book: %1$s</string>
+</resources>
