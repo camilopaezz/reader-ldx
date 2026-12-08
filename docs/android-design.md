@@ -4,7 +4,10 @@ This app follows the Android glass UI system: an opaque content layer and a floa
 
 ## Primitives
 
-`app/src/main/kotlin/co/camilo/readerldx/ui/common/Glass.kt`: `GlassTokens`, `GlassScaffold` (content slot is the only `hazeSource`; controls are siblings), `GlassSurface`, `ScrollEdgeBand`, `FloatingHeader` (joined), `FloatingActionPanel`, `LocalBackdrop`, `LocalFloatingInsets`.
+`app/src/main/kotlin/co/camilo/readerldx/ui/common/`:
+- `Glass.kt`: `GlassTokens`, `GlassScaffold` (content slot is the only `hazeSource`; controls are siblings), `GlassSurface`, `ScrollEdgeBand`, `FloatingHeader` (joined), `FloatingSearchHeader`, `FloatingActionPanel`, `LocalBackdrop`, `LocalFloatingInsets`.
+- `GlassSheet.kt`: frosted in-window bottom sheet over the same backdrop; turns solid while the keyboard is open so typed text stays legible.
+- `SegmentedGroup.kt`: `SegmentedRow`, `segmentedRowShape`, `SegmentedSectionLabel`.
 
 Theme: `ui/theme/Theme.kt` (fallback palette, shapes) and `ui/theme/Type.kt` (Adwaita Sans, token tracking).
 
@@ -17,7 +20,8 @@ Header shape: **Joined** (one capsule holding back icon and title).
 | Element | Layer | Recipe |
 | --- | --- | --- |
 | Large title "Reading" | content | Collapsing large title |
-| Recent book rows | content | Segmented group (cover thumbnail as leading, progress as supporting line) |
+| Recent book rows | content | Segmented group (cover thumbnail as leading, progress as supporting line), remove button with undo snackbar |
+| Settings button | control | Glass icon capsule, top end |
 | Open book button | control | Bottom dock, primary action "Open book" |
 | Empty state | content | Quiet card + callout explaining where to get DRM-free books |
 
@@ -26,17 +30,21 @@ Header shape: **Joined** (one capsule holding back icon and title).
 | Element | Layer | Recipe |
 | --- | --- | --- |
 | Book page | content | Reader page (override below) |
-| Top chrome (back, title, Aa, search, bookmark, more) | control | Floating header, joined, trailing action capsule |
-| Bottom chrome (slider, progress line) | control | Action panel |
+| Progress line (time left, page, percent) | content | Quiet label under the text in the page's text color at 55 %; tap cycles |
+| Top chrome (back, title, Aa, search, bookmark) | control | Floating header, joined, trailing action capsule |
+| Bottom chrome (chapter, page, slider with chapter ticks, Contents, Notebook) | control | Action panel; the two buttons stack at font scale ≥ 1.5 |
 | "Back to page N" | control | Glass chip 12 dp above the bottom chrome |
-| Aa panel | control | Frosted bottom sheet; options inside are segmented groups |
-| Selection menu | control | Glass capsule above the selection; selected highlight color uses `secondaryContainer` ring |
-| Look up | — | Hands off to installed dictionary apps (process text); no in-app card in the MVP |
-| TOC / Notebook / Search results | content | Full screens with segmented groups |
+| Aa panel | control | Glass sheet; theme swatches, size stepper, fonts as radio rows (each in its own face), segmented buttons for layout, toggles |
+| Selection menu | control | Glass capsule above the selection with handles; selected highlight color gets a 2 dp `onSurface` ring |
+| Note editor | control | Glass sheet, solid while typing |
+| Look up | — | Hands off to installed dictionary apps (process text); Wikipedia opens the browser |
+| Contents | content | Full-screen list, current chapter on `secondaryContainer`, page numbers trailing |
+| Notebook | content | Filter chips (type, color), highlight cards, share and save as Markdown |
+| Search | content | Floating search header; results as segmented rows with the match in bold |
 
 ### Settings
 
-Segmented groups throughout; choices are radio rows.
+Floating header, joined. Segmented groups throughout: app theme as radio rows, reading and look-up options as switch rows, about with version and licenses.
 
 ## Overrides
 
@@ -44,5 +52,7 @@ Segmented groups throughout; choices are radio rows.
 2. **Reader chrome toggles instead of contracting.** In the reader, chrome is hidden by default and shown or hidden by a center tap, with the effects spec for alpha and the spatial spec for a short slide. It does not react to scroll direction. Scroll-edge bands are off in the reader.
 3. **Reader typography.** Book text uses the reader's chosen font and size, not the app type scale; the app type scale still governs all chrome.
 4. **Page turns don't bounce.** Tap-to-turn animates with `MotionScheme.standard().fastSpatialSpec()` instead of the expressive scheme, so a page never overshoots.
-5. **Reader page margins.** Inside the safe area, ignoring bar visibility so the chrome never re-paginates: 28 dp horizontal, 24 dp top, 40 dp bottom (room for the M2 progress line). Constants in `reader/ReaderScreen.kt`.
+5. **Reader page margins.** Inside the safe area, ignoring bar visibility so the chrome never re-paginates: 16, 28 or 44 dp horizontal (the margins setting), 24 dp top, 40 dp bottom (room for the progress line). Constants in `render/ReaderStyle.kt` and `reader/ReaderScreen.kt`.
 6. **Tap zones.** The left and right 30 % of the page turn pages and the middle toggles chrome. While the chrome is visible, any tap on the page hides it.
+7. **Highlight colors.** Yellow, blue, pink and orange highlights are data colors per reader theme (`ReaderTheme.highlight`), tuned for contrast with that theme's text, not taken from `colorScheme`.
+8. **Sheets are glass, not modal.** The Aa panel and note editor are `GlassSheet`s drawn in the reader window so the page stays visible and live behind them (a change of size reflows the page as you watch), instead of `ModalBottomSheet`.

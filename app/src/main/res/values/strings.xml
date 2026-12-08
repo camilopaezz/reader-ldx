@@ -120,7 +120,7 @@
     <string name="about">About</string>
     <string name="about_title">readerldx %1$s</string>
     <string name="about_body">An open source ebook reader for DRM-free EPUBs. Free software under the GNU GPL v3 or later.</string>
-    <string name="licenses_body">Built with the Readium Kotlin toolkit (BSD-3-Clause), Haze (Apache 2.0) and Jsoup (MIT). Fonts: Literata, Source Serif 4, Atkinson Hyperlegible and Adwaita Sans (SIL OFL 1.1); OpenDyslexic (Bitstream Vera license).</string>
+    <string name="licenses_body">Built with the Readium Kotlin toolkit (BSD-3-Clause), Haze (Apache 2.0) and Jsoup (MIT). Fonts: Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic and Adwaita Sans, all under the SIL Open Font License 1.1.</string>
 
     <!-- Common -->
     <string name="back">Back</string>

@@ -15,25 +15,26 @@ The reader is the product. Everything else exists only to get a book open and ba
 ### Opening books (minimal)
 - Open an EPUB from the system file picker, "Open with" from other apps, or share-to.
 - Books are copied into app storage on open so positions and annotations survive.
-- Launch screen: a plain recent-books list (cover, title, author, progress); tap to resume, swipe to remove. Launching the app with a book in progress goes straight back into it.
+- Launch screen: a plain recent-books list (cover, title, author, progress); tap to resume, remove with undo. Launching the app with a book in progress goes straight back into it.
 - No grid, sorting, search, details sheet or collections yet; the full library moves to post-MVP.
 
 ### Reader
 - EPUB 2 and EPUB 3 (reflowable), parsed with the Readium Kotlin toolkit and rendered by our own native Compose renderer (see Native renderer below).
-- Paginated (slide turn) and continuous scroll modes.
+- Paginated with a slide turn (animation can be turned off).
 - Tap zones: left edge back, right edge forward, center toggles chrome. Swipe turns. Volume keys turn pages (opt-in).
 - Immersive: system bars hidden while reading, shown with chrome.
 - Chrome on center tap:
-  - top: back, book title, Aa, search, bookmark toggle, more (TOC, notebook, book details);
-  - bottom: progress slider with chapter ticks, and a progress line that cycles on tap between *time left in chapter*, *time left in book*, *page x of y*, and *percent*.
-- Slider jumps leave a "back to page N" chip until the reader turns a page.
+  - top: back, book title, Aa, search, bookmark toggle;
+  - bottom: chapter name, page x of y, progress slider with chapter ticks, Contents and Notebook.
+- A quiet progress line under the text cycles on tap between *time left in chapter*, *time left in book*, *page x of y*, *percent* and off.
+- Slider, contents, notebook and search jumps leave a "back to page N" chip until the reader turns a page.
 - Reading speed is learned locally from page-turn timing and drives the time-left estimates.
 - Position saved continuously; reopening a book returns to the exact spot.
 
 ### Aa panel (typography)
 - Themes: white, sepia, green, black. Follows system dark mode unless pinned.
-- Font: publisher default plus bundled open fonts (Literata, Atkinson Hyperlegible, a serif and a sans with full Latin coverage, OpenDyslexic).
-- Size (continuous steps), line spacing (3), margins (3), alignment (left / justified), hyphenation.
+- Font: bundled open fonts (Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic) plus the system serif and sans. Publisher-embedded fonts are not used yet.
+- Size (stepped), line spacing (3), margins (3), alignment (left / justified), hyphenation.
 - Orientation lock and keep-screen-on.
 - Settings are global with an optional per-book override.
 
@@ -47,26 +48,27 @@ The reader is the product. Everything else exists only to get a book open and ba
 
 ### Look up
 - No bundled dictionary. "Look up" hands the selection to installed dictionary apps through Android's "process text" intent.
-- Wikipedia lookup when online (opt-in setting, no tracking).
+- Wikipedia lookup (opt-in setting): opens the article in the browser, so the app itself needs no network permission.
 
 ### App
 - Settings: default reading prefs, page-turn options, theme, about/licenses.
 - Material 3 Expressive with dynamic color; glass control layer everywhere.
 - TalkBack-usable library and reader, font scale up to 200 % in the app chrome.
-- No network permission needed except for the optional Wikipedia lookup.
+- No network permission.
 - Distribution: GitHub releases + F-Droid.
 
 ## Not in the MVP (ordered by likely next)
 
 1. Full library: cover grid, "Continue reading" hero, sort, search, book details, collections.
-2. Position and annotation sync: KOReader sync server (kosync) protocol, then WebDAV / Calibre content server. This is our answer to cross-device sync without an Amazon-style cloud.
-3. Tags; OPDS catalog browsing (Standard Ebooks, Gutenberg, Calibre).
-4. "Page flip" peek view that browses without losing position.
-5. PDF and comics (CBZ); fixed-layout EPUB.
-6. DRM-free MOBI / AZW3 import (via libmobi or conversion).
-7. More dictionaries (StarDict import), translation.
-8. Text-to-speech read-aloud.
-9. Tablets / foldables two-page spread; e-ink device mode (no animations, full refresh).
+2. Continuous scroll mode; publisher-embedded fonts.
+3. Position and annotation sync: KOReader sync server (kosync) protocol, then WebDAV / Calibre content server. This is our answer to cross-device sync without an Amazon-style cloud.
+4. Tags; OPDS catalog browsing (Standard Ebooks, Gutenberg, Calibre).
+5. "Page flip" peek view that browses without losing position.
+6. PDF and comics (CBZ); fixed-layout EPUB.
+7. DRM-free MOBI / AZW3 import (via libmobi or conversion).
+8. More dictionaries (StarDict import), translation.
+9. Text-to-speech read-aloud.
+10. Tablets / foldables two-page spread; e-ink device mode (no animations, full refresh).
 
 Never: a store, DRM removal, accounts, X-Ray/Word Wise clones that depend on proprietary data, analytics.
 
@@ -81,33 +83,35 @@ Never: a store, DRM removal, accounts, X-Ray/Word Wise clones that depend on pro
 | EPUB parsing | Readium Kotlin toolkit 3.4 (`readium-shared` + `readium-streamer`, BSD-3): container, OPF, TOC, resources. No navigator, no WebView |
 | EPUB rendering | Native: Jsoup → block model → paragraphs measured with Compose `TextMeasurer` → pages drawn on a `Canvas` |
 | Toolchain | AGP 9.5, Gradle 9.9, Kotlin 2.4, compileSdk 37.1, Compose BOM 2026.12 |
-| Storage | Room for library, positions, annotations; DataStore for prefs; books in app files dir |
+| Storage | Books, covers and per-book annotation JSON in the app files dir; positions and settings in SharedPreferences; page layouts cached as JSON per geometry and style. A database comes with the full library |
 | Min / target SDK | 28 / latest; blur on API 31+, fallback tint below |
 | Modules | One `app` module with packages `book` (storage, positions), `render` (parser, paginator, page drawing), `reader`, `shelf`, `ui`; split into Gradle modules when build time or boundaries call for it |
-| CI | GitHub Actions: build, unit tests, screenshot tests on emulator |
+| CI | GitHub Actions: build and unit tests. Screenshot tests later |
 
 ## Native renderer
 
 Each chapter's XHTML becomes a list of blocks (paragraphs, headings, quotes, list items, images, rules). Each paragraph is measured once at the page width; a page shows a window of its lines, so justification, indents and hyphenation stay exactly as measured. Positions are stored as chapter + block + character, so they survive font and size changes.
 
-**Supported now:** p/div/section, h1–h6, blockquote, ul/ol/li, dl, pre, figure/figcaption, hr, br, img and SVG-wrapped cover images; em/i, strong/b, u, s, sup/sub, small, code; inline `text-align`, `font-style`, `font-weight`, `small-caps`; hyphenation in the book's language; orphan control; headings kept with the next lines.
+**Supported now:** p/div/section, h1–h6, blockquote, ul/ol/li, dl, pre, figure/figcaption, hr, br, img and SVG-wrapped cover images; em/i, strong/b, u, s, sup/sub, small, code; hyphenation in the book's language; orphan control; headings kept with the next lines.
 
-**Not yet:** publisher stylesheets (classes, `text-indent`, margins, fonts), tables as grids, floats, SVG drawings, MathML, vertical and right-to-left text, footnote pop-ups. Body paragraphs use a first-line indent after another paragraph, by convention, until publisher CSS is applied.
+**Publisher CSS subset** (`render/Css.kt`): linked and embedded stylesheets plus inline `style`, matched with Jsoup selectors in specificity order (`@media` blocks other than print are read; other at-rules are skipped). Honoured properties: `display: none`, `text-align`, `text-indent`, `margin` / `margin-*` (top, bottom, left as indent), `font-size` (clamped 0.6–2.5 em), `font-style`, `font-weight`, `font-variant: small-caps`, `page-break-before` / `break-before`. Colors, fonts, line height and floats are ignored on purpose: the reader's own settings win. Paragraphs without a CSS indent get the conventional first-line indent after another paragraph.
+
+**Not yet:** tables as grids, floats, SVG drawings, MathML, vertical and right-to-left text, footnote pop-ups, publisher fonts.
 
 ## Risks (from M0)
 
 1. **Glass over the page.** Resolved: the page is plain Compose content, and the glass header and panel blur it like any other screen.
-2. **Pagination time.** The whole book is paginated on open, with chapters in parallel. Alice in Wonderland (15 chapters, 215 pages) takes 0.9 s warm and 4.1 s on the first cold open on the emulator. A long novel will be slower. M1 paginates the current chapter first, opens on it, finishes the rest in the background, and caches the result per geometry and style.
-3. **Memory.** Every paragraph's layout is kept for the whole book. M1 keeps only nearby chapters' layouts and re-measures on demand.
-4. **Page-turn feel.** The pager slide is smooth on the emulator; check on a mid-range device in M1. Interactive page curl is not planned.
-5. **CSS coverage.** Books that rely on publisher CSS for meaning (poetry indentation, centered scene breaks by class) render plainly until the CSS subset lands (M2).
+2. **Pagination time.** Resolved in M1: the current chapter is paginated first and opens immediately (Pride and Prejudice: 0.25 s), the rest follows in parallel (864 pages in 3.1 s on the emulator), and the result is cached per geometry and style so the next open is instant.
+3. **Memory.** Resolved in M1: page lists hold only line ranges; measured paragraphs are kept for the four most recent chapters and re-measured on demand.
+4. **Page-turn feel.** The pager slide is smooth on the emulator; still to check on a mid-range physical device. Interactive page curl is not planned.
+5. **CSS coverage.** The subset above covers headings, scene breaks and poetry indentation in Standard Ebooks and Gutenberg books. Books that lean on floats, tables or absolute positioning still render plainly.
 
 ## Milestones
 
 | | Goal | Done when |
 | --- | --- | --- |
 | M0 ✅ | Native renderer spike, project skeleton, glass primitives in `ui/common`, theme aligned to the tokens | A test EPUB opens in a paginated page with glass chrome over it, screenshot reviewed light and dark |
-| M1 | Reader core: progressive pagination + cache, layout memory window, Room storage, open via "Open with" / share, tap zones, chrome, position persistence, recent list | Read a full novel without leaving the app; position survives process death and relaunch |
-| M2 | Aa panel, themes, bundled fonts, publisher CSS subset, progress line, time left, slider with "back to page N" | Every typography change reflows without losing position; time left settles within a chapter |
-| M3 | TOC, bookmarks, highlights, notes, notebook, search, look up (process-text handoff) | Every selection action works; notebook exports |
-| M4 | Accessibility, polish, F-Droid metadata, 0.1 release | REVIEW.md checklist passes on the reader and every sheet |
+| M1 ✅ | Reader core: progressive pagination + cache, layout memory window, file storage, open via "Open with" / share, tap zones, chrome, position persistence, recent list | Read a full novel without leaving the app; position survives process death and relaunch |
+| M2 ✅ | Aa panel, themes, bundled fonts, publisher CSS subset, progress line, time left, slider with "back to page N" | Every typography change reflows without losing position; time left settles within a chapter |
+| M3 ✅ | TOC, bookmarks, highlights, notes, notebook, search, look up (process-text handoff) | Every selection action works; notebook exports |
+| M4 ✅ | Accessibility, polish, F-Droid metadata, 0.1 release | REVIEW.md checklist passes on the reader and every sheet |
