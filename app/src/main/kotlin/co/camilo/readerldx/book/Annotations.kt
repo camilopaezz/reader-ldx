@@ -83,6 +83,11 @@ class AnnotationStore(private val file: File) {
         save()
     }
 
+    fun restoreBookmark(b: Bookmark) {
+        _bookmarks.value = (_bookmarks.value + b).sortedBy { it.anchor }
+        save()
+    }
+
     fun removeBookmark(id: String) {
         _bookmarks.value = _bookmarks.value.filterNot { it.id == id }
         save()

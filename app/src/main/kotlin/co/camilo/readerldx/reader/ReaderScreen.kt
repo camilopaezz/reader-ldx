@@ -93,8 +93,9 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
         }
     }
 
-    // Chrome follows the page: light scheme on light pages, dark on black (override 1).
-    ReaderLdxTheme(darkTheme = theme.dark) {
+    // Chrome follows the page: light scheme on light pages, dark on black (override 1). Sepia takes the warm
+    // built-in palette so cool wallpaper colors don't sit on a warm page.
+    ReaderLdxTheme(darkTheme = theme.dark, dynamicColor = theme != ReaderTheme.Sepia) {
         when (controller.pane) {
             ReaderPane.Page -> ReadingPage(controller, theme, onClose)
             ReaderPane.Contents -> ContentsPane(controller)
@@ -174,7 +175,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { controller.onSettled(it, pages) } }
                 // An opened highlight shows in its own color; only a fresh selection gets the selection tint.
                 val marks = remember(highlights, controller.selection, controller.activeHighlight, controller.flash, theme) {
-                    highlights.map { Mark(it.span, theme.highlight(it.color)) } +
+                    highlights.map { Mark(it.span, theme.highlight(it.color), underline = if (it.note != null) theme.text.copy(alpha = .6f) else null) } +
                         listOfNotNull(
                             controller.flash?.let { Mark(it, theme.selection) },
                             controller.selection?.takeIf { controller.activeHighlight == null }?.let { Mark(it, theme.selection) },
@@ -187,7 +188,8 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                     val page = pages[index]
                     Box(Modifier.fillMaxSize().pageGestures(controller, index, pagePadding)) {
                         PageView(page, layout, theme.text, theme.rule, marks, Modifier.fillMaxSize().padding(pagePadding))
-                        if (controller.bookmarksOn(page, bookmarks).isNotEmpty()) {
+                        // The ribbon hides while the chrome is open; the panel's bookmark button shows the state then.
+                        if (!controller.chromeVisible && controller.bookmarksOn(page, bookmarks).isNotEmpty()) {
                             BookmarkRibbon(Modifier.align(Alignment.TopEnd).padding(top = safe.calculateTopPadding(), end = 12.dp))
                         }
                     }

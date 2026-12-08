@@ -65,7 +65,17 @@
     <string name="filter_notes">Notes</string>
     <string name="filter_bookmarks">Bookmarks</string>
     <string name="notebook_empty_title">Nothing here yet</string>
-    <string name="notebook_empty_body">Long-press a word to highlight a passage or add a note. Tap the bookmark in the top bar to keep a page.</string>
+    <string name="notebook_empty_body">Long-press a word to highlight a passage or add a note. Tap the bookmark below the page slider to keep a page.</string>
+    <string name="notebook_no_match">Nothing matches these filters</string>
+    <string name="clear_filters">Clear filters</string>
+    <string name="delete_highlight_named">Delete highlight “%1$s”</string>
+    <string name="delete_bookmark">Delete bookmark</string>
+    <string name="bookmark_deleted">Bookmark deleted</string>
+    <string name="search_hint">Search for a word or phrase. Results show every match in the book, with its chapter and page.</string>
+    <string name="clear_search">Clear search</string>
+    <string name="previous_result">Previous result</string>
+    <string name="next_result">Next result</string>
+    <string name="has_note">Has a note</string>
     <string name="share_notebook">Share notebook</string>
     <string name="save_notebook">Save notebook as Markdown</string>
     <string name="notebook_saved">Notebook saved</string>
@@ -118,6 +128,8 @@
     <string name="animate_page_turns">Animate page turns</string>
     <string name="wikipedia_body">Adds Wikipedia to the selection menu. Opens your browser; the app itself never goes online.</string>
     <string name="about">About</string>
+    <string name="expand">Expand</string>
+    <string name="collapse">Collapse</string>
     <string name="about_title">readerldx %1$s</string>
     <string name="about_body">An open source ebook reader for DRM-free EPUBs. Free software under the GNU GPL v3 or later.</string>
     <string name="licenses_body">Built with the Readium Kotlin toolkit (BSD-3-Clause), Haze (Apache 2.0) and Jsoup (MIT). Fonts: Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic and Adwaita Sans, all under the SIL Open Font License 1.1.</string>

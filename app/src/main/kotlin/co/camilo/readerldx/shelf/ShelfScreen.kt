@@ -149,10 +149,11 @@ private fun BookRow(book: StoredBook, index: Int, count: Int, onOpen: () -> Unit
                 book.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 val progress = book.progression
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (progress != null) LinearProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.width(64.dp))
+                    if (progress != null) LinearProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.weight(1f, fill = false).width(64.dp))
                     Text(
                         progress?.let { stringResource(R.string.shelf_progress, (it * 100).roundToInt()) } ?: stringResource(R.string.shelf_not_started),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, softWrap = false,
                     )
                 }
             }

@@ -11,7 +11,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -72,6 +75,19 @@ fun ReaderLdxTheme(
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    // System bar icons follow this theme; a nested theme (the reader's) restores the outer one when it leaves.
+    val activity = LocalActivity.current
+    if (activity != null) DisposableEffect(darkTheme) {
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        val status = bars.isAppearanceLightStatusBars
+        val nav = bars.isAppearanceLightNavigationBars
+        bars.isAppearanceLightStatusBars = !darkTheme
+        bars.isAppearanceLightNavigationBars = !darkTheme
+        onDispose {
+            bars.isAppearanceLightStatusBars = status
+            bars.isAppearanceLightNavigationBars = nav
+        }
+    }
     MaterialExpressiveTheme(
         colorScheme = appColorScheme(darkTheme, dynamicColor),
         typography = AppTypography,

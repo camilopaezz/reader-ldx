@@ -53,6 +53,23 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import co.camilo.readerldx.ui.common.GlassSnackbarHost
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -82,7 +99,7 @@ import co.camilo.readerldx.ui.common.ScrollEdgeBand
 private fun headerClearance(): Dp = WindowInsets.systemBars.asPaddingValues().calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.HeaderBottom + 16.dp
 
 @Composable
-private fun PaneList(header: @Composable () -> Unit, initialItem: Int = 0, content: LazyListScope.() -> Unit) {
+private fun PaneList(header: @Composable () -> Unit, initialItem: Int = 0, snackbar: SnackbarHostState? = null, content: LazyListScope.() -> Unit) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (initialItem - 2).coerceAtLeast(0))
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
     val bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
@@ -90,6 +107,7 @@ private fun PaneList(header: @Composable () -> Unit, initialItem: Int = 0, conte
     GlassScaffold(controls = {
         ScrollEdgeBand(top = true, visible = canScrollBack, height = top, modifier = Modifier.align(Alignment.TopCenter))
         Box(Modifier.align(Alignment.TopCenter)) { header() }
+        if (snackbar != null) GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }) {
         LazyColumn(state = list, contentPadding = PaddingValues(start = GlassTokens.Gutter, end = GlassTokens.Gutter, top = top, bottom = bottom + 24.dp), content = content)
     }
@@ -123,7 +141,7 @@ fun ContentsPane(controller: ReaderController) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(entry.title, Modifier.weight(1f), style = if (entry.depth == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
-                    if (page != null) Text(page.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
+                    if (page != null) Text(page.toString(), style = MaterialTheme.typography.labelMedium, color = LocalContentColor.current.copy(alpha = .75f), modifier = Modifier.padding(start = 12.dp))
                 }
             }
         }
@@ -148,6 +166,15 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
             Toast.makeText(context, saved, Toast.LENGTH_SHORT).show()
         }
     }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val highlightDeleted = stringResource(R.string.highlight_deleted)
+    val bookmarkDeleted = stringResource(R.string.bookmark_deleted)
+    val undo = stringResource(R.string.undo)
+    fun offerUndo(message: String, restore: () -> Unit) = scope.launch {
+        snackbar.currentSnackbarData?.dismiss()
+        if (snackbar.showSnackbar(message, undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) restore()
+    }
     val items: List<Any> = remember(highlights, bookmarks, filter, color) {
         val hs = highlights.filter { h -> (color == null || h.color == color) && (filter != NotebookFilter.Notes || h.note != null) }
         when (filter) {
@@ -156,7 +183,7 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
             NotebookFilter.Bookmarks -> bookmarks
         }
     }
-    PaneList(header = {
+    PaneList(snackbar = snackbar, header = {
         FloatingHeader(stringResource(R.string.reader_notebook), Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), { controller.pane = ReaderPane.Page }) {
             IconButton(onClick = {
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, book.title).putExtra(Intent.EXTRA_TEXT, markdown()), null))
@@ -165,44 +192,60 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
         }
     }) {
         item {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NotebookFilter.entries.forEach { f ->
-                    FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) }, modifier = Modifier.heightIn(min = 48.dp))
+            // One row of type filters and one of colors; they scroll edge to edge, past the gutter.
+            Column(Modifier.bleed(GlassTokens.Gutter).padding(bottom = 8.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NotebookFilter.entries.forEach { f ->
+                        FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) })
+                    }
                 }
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HighlightColor.entries.forEach { c ->
-                    FilterChip(
-                        color == c, { color = if (color == c) null else c },
-                        label = { Text(colorName(c).replaceFirstChar { it.uppercase() }, maxLines = 1) },
-                        leadingIcon = { Box(Modifier.size(14.dp).background(theme.swatch(c), CircleShape)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HighlightColor.entries.forEach { c ->
+                        FilterChip(
+                            color == c, { color = if (color == c) null else c },
+                            label = { Text(colorName(c).replaceFirstChar { it.uppercase() }, maxLines = 1) },
+                            leadingIcon = { Box(Modifier.size(14.dp).background(theme.swatch(c), CircleShape)) },
+                        )
+                    }
                 }
             }
         }
         if (items.isEmpty()) item {
+            val filtered = highlights.isNotEmpty() || bookmarks.isNotEmpty()
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.notebook_empty_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.notebook_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (filtered) {
+                        Text(stringResource(R.string.notebook_no_match), style = MaterialTheme.typography.titleMedium)
+                        FilledTonalButton(onClick = { filter = NotebookFilter.All; color = null }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.clear_filters)) }
+                    } else {
+                        Text(stringResource(R.string.notebook_empty_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.notebook_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
-        itemsIndexed(items) { _, item ->
+        items(items, key = { (it as? Highlight)?.id ?: (it as Bookmark).id }) { item ->
             when (item) {
                 is Highlight -> NotebookCard(
                     chapter = item.chapterTitle, page = pageLabel(controller, item.span.start), swatch = theme.swatch(item.color),
+                    deleteLabel = stringResource(R.string.delete_highlight_named, item.text.take(40)),
                     onOpen = { controller.flash = item.span; controller.jumpTo(item.span.start) },
-                    onDelete = { controller.book.annotations.removeHighlight(item.id) },
+                    onDelete = {
+                        controller.book.annotations.removeHighlight(item.id)
+                        offerUndo(highlightDeleted) { controller.book.annotations.restoreHighlight(item) }
+                    },
                 ) {
                     Text(item.text, style = MaterialTheme.typography.bodyLarge, maxLines = 8, overflow = TextOverflow.Ellipsis)
                     item.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
                 }
                 is Bookmark -> NotebookCard(
                     chapter = item.chapterTitle, page = pageLabel(controller, item.anchor), swatch = null,
+                    deleteLabel = stringResource(R.string.delete_bookmark),
                     onOpen = { controller.jumpTo(item.anchor) },
-                    onDelete = { controller.book.annotations.removeBookmark(item.id) },
+                    onDelete = {
+                        controller.book.annotations.removeBookmark(item.id)
+                        offerUndo(bookmarkDeleted) { controller.book.annotations.restoreBookmark(item) }
+                    },
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Bookmark, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
@@ -218,23 +261,47 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
 private fun pageLabel(controller: ReaderController, anchor: Anchor): String? =
     controller.layout?.takeIf { it.flat != null }?.pageOf(anchor)?.let { stringResource(R.string.page_number, it + 1) }
 
-/** Content card: data swatch, chapter and page, then the quote. */
+/** Content card: data swatch, chapter and page, then the quote. Swipe it away to delete (with undo). */
 @Composable
-private fun NotebookCard(chapter: String?, page: String?, swatch: androidx.compose.ui.graphics.Color?, onOpen: () -> Unit, onDelete: () -> Unit, body: @Composable () -> Unit) {
+private fun LazyItemScope.NotebookCard(
+    chapter: String?, page: String?, swatch: androidx.compose.ui.graphics.Color?, deleteLabel: String,
+    onOpen: () -> Unit, onDelete: () -> Unit, body: @Composable () -> Unit,
+) {
+    val dismiss = rememberSwipeToDismissBoxState()
+    val shape = MaterialTheme.shapes.extraLarge
+    SwipeToDismissBox(
+        dismiss,
+        modifier = Modifier.animateItem().padding(bottom = 12.dp),
+        enableDismissFromStartToEnd = false,
+        onDismiss = { onDelete() },
+        backgroundContent = {
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer, shape).padding(horizontal = 24.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.onErrorContainer) }
+        },
+    ) {
     Surface(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        shape = MaterialTheme.shapes.extraLarge,
+        Modifier.fillMaxWidth().semantics { customActions = listOf(CustomAccessibilityAction(deleteLabel) { onDelete(); true }) },
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Row(Modifier.clickable(role = Role.Button, onClick = onOpen).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp)) {
+        Row(Modifier.clickable(role = Role.Button, onClick = onOpen).padding(16.dp)) {
             if (swatch != null) Box(Modifier.width(4.dp).heightIn(min = 40.dp).fillMaxHeight().background(swatch, RoundedCornerShape(2.dp)))
             Column(Modifier.weight(1f).padding(start = if (swatch != null) 12.dp else 0.dp)) {
                 Text(listOfNotNull(chapter, page).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
                 body()
             }
-            IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
+    }
+}
+
+/** Lets a full-width row ignore the list's horizontal gutter (it pads its own content back in). */
+private fun Modifier.bleed(gutter: Dp) = layout { measurable, constraints ->
+    val extra = gutter.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
 }
 
 private fun filterLabel(f: NotebookFilter) = when (f) {
@@ -253,11 +320,14 @@ fun SearchPane(controller: ReaderController) {
         FloatingSearchHeader(
             controller.searchQuery, controller::search, stringResource(R.string.search_placeholder),
             Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), { controller.pane = ReaderPane.Page }, focusRequester = focus,
+            clearLabel = stringResource(R.string.clear_search),
         )
     }) {
         when {
             controller.searching -> item { Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
-            results == null -> Unit
+            results == null -> item {
+                Text(stringResource(R.string.search_hint), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             results.isEmpty() -> item {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
                     Text(stringResource(R.string.search_none, controller.searchQuery), Modifier.fillMaxWidth().padding(24.dp), style = MaterialTheme.typography.bodyMedium)
@@ -278,10 +348,13 @@ fun SearchPane(controller: ReaderController) {
                         color = MaterialTheme.colorScheme.surfaceContainer,
                     ) {
                         Column(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { controller.flash = r.span; controller.jumpTo(r.span.start) }
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { controller.openSearchResult(index) }
                                 .heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
-                            Text(r.chapterTitle ?: stringResource(R.string.untitled_chapter), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                listOfNotNull(r.chapterTitle ?: stringResource(R.string.untitled_chapter), pageLabel(controller, r.span.start)).joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Text(
                                 buildAnnotatedString {
                                     append(r.before)

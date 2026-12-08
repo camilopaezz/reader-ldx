@@ -117,7 +117,7 @@ class ReaderController(
         if (lastPage >= 0 && index == lastPage + 1) list.getOrNull(lastPage)?.let { settings.recordPage(it.chars, now - lastSettle) }
         if (lastPage >= 0 && abs(index - lastPage) == 1 && pendingJump == null) jumpOrigin?.let { if (it != index) jumpOrigin = null }
         // A search or notebook flash lasts until the reader moves on.
-        if (pendingJump == null && lastPage >= 0 && index != lastPage) flash = null
+        if (pendingJump == null && lastPage >= 0 && index != lastPage) { flash = null; searchIndex = null }
         pendingJump = null
         lastPage = index
         lastSettle = now
@@ -129,8 +129,11 @@ class ReaderController(
 
     /** Moves to [target], remembering where we were so "back to page N" can return. */
     fun jumpTo(target: Anchor, rememberOrigin: Boolean = true) {
+        searchIndex = null
         val from = pager?.currentPage ?: indexOf(anchor)
         if (rememberOrigin && jumpOrigin == null && indexOf(target) != from) jumpOrigin = from
+        // Already on that page: nothing to scroll, and no pending jump left to misread the next turn.
+        if (pane == ReaderPane.Page && indexOf(target) == from) return
         pendingJump = target
         if (pane != ReaderPane.Page) {
             // The page pager is rebuilt when the pane returns, opening at the reading position.
@@ -139,6 +142,23 @@ class ReaderController(
         } else {
             scope.launch { pager?.scrollToPage(indexOf(target)) }
         }
+    }
+
+    /** Index of the search result the reader jumped to; the back chip then offers previous and next. */
+    var searchIndex by mutableStateOf<Int?>(null)
+        private set
+
+    fun openSearchResult(index: Int) {
+        val r = searchResults?.getOrNull(index) ?: return
+        flash = r.span
+        jumpTo(r.span.start)
+        searchIndex = index
+    }
+
+    fun stepSearch(delta: Int) {
+        val i = searchIndex ?: return
+        val count = searchResults?.size ?: return
+        openSearchResult((i + delta).coerceIn(0, count - 1))
     }
 
     fun jumpToPage(index: Int) {
@@ -280,8 +300,11 @@ class ReaderController(
                         val text = (block as? TextBlock)?.text?.text ?: return@forEachIndexed
                         var i = text.indexOf(needle, ignoreCase = true)
                         while (i >= 0 && out.size < MaxSearchResults) {
-                            val s = (i - 50).coerceAtLeast(0)
-                            val e = (i + needle.length + 70).coerceAtMost(text.length)
+                            // Snippets start and end on word boundaries.
+                            var s = (i - 50).coerceAtLeast(0)
+                            if (s > 0) text.indexOf(' ', s).let { sp -> if (sp in s until i) s = sp + 1 }
+                            var e = (i + needle.length + 70).coerceAtMost(text.length)
+                            if (e < text.length) text.lastIndexOf(' ', e).let { sp -> if (sp > i + needle.length) e = sp }
                             out += SearchResult(
                                 TextSpan(Anchor(c, b, i), Anchor(c, b, i + needle.length)), chapterTitle(c),
                                 (if (s > 0) "…" else "") + text.substring(s, i), text.substring(i, i + needle.length),

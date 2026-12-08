@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,13 +57,13 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
 
     Text(stringResource(R.string.reader_typography), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
 
-    // Theme swatches.
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    // Theme swatches; they wrap onto a second row at large font scales instead of squeezing.
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ReaderThemeChoice.entries.forEach { choice ->
             val selected = settings.readerTheme == choice
             val sample = if (choice == ReaderThemeChoice.Auto) null else ReaderTheme.resolve(choice, false)
             Column(
-                Modifier.selectable(selected, role = Role.RadioButton) { settings.updateReaderTheme(choice) }.padding(4.dp),
+                Modifier.widthIn(min = 60.dp).selectable(selected, role = Role.RadioButton) { settings.updateReaderTheme(choice) }.padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
@@ -72,7 +75,7 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
                     // A visual sample only; the label below names the theme.
                     Text("Aa", color = sample?.text ?: MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
                 }
-                Text(stringResource(themeLabel(choice)), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                Text(stringResource(themeLabel(choice)), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -128,7 +131,18 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
 @Composable
 private fun <T> Choice(title: String, options: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
+        // Segmented buttons clip their labels at large font scales; radio rows don't.
+        if (LocalDensity.current.fontScale >= 1.5f) {
+            options.forEachIndexed { i, option ->
+                SegmentedRow(
+                    i, options.size, label(option),
+                    rowModifier = Modifier.selectable(option == selected, role = Role.RadioButton) { onSelect(option) },
+                    trailing = { RadioButton(option == selected, onClick = null) },
+                )
+            }
+            return@Column
+        }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             options.forEachIndexed { i, option ->
                 SegmentedButton(option == selected, { onSelect(option) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label(option), maxLines = 1) }

@@ -42,6 +42,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import co.camilo.readerldx.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -56,11 +68,31 @@ private val SheetHandleArea = 24.dp
 /**
  * Frosted bottom sheet sharing the screen's backdrop (control layer). Drawn inside the screen rather than in
  * a dialog window so it can blur the page. With the keyboard open it drops the blur for a solid fill.
+ *
+ * With [peekFraction] the sheet opens at that fraction of the screen so what it changes stays in view;
+ * dragging the handle up expands it, dragging down collapses it and then dismisses it.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun BoxScope.GlassSheet(visible: Boolean, onDismiss: () -> Unit, dismissLabel: String, content: @Composable ColumnScope.() -> Unit) {
-    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+fun BoxScope.GlassSheet(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    dismissLabel: String,
+    peekFraction: Float? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
+    val screen = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    var expanded by remember(visible) { mutableStateOf(false) }
+    val maxHeight by animateDpAsState(
+        if (peekFraction == null || expanded || keyboardOpen) minOf(640.dp, screen * .85f) else screen * peekFraction,
+        MaterialTheme.motionScheme.defaultSpatialSpec(), label = "sheet",
+    )
+    var drag by remember { mutableFloatStateOf(0f) }
+    val threshold = with(density) { 48.dp.toPx() }
+    val expandLabel = stringResource(R.string.expand)
+    val collapseLabel = stringResource(R.string.collapse)
     AnimatedVisibility(visible, Modifier.matchParentSize(), enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
         Box(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .12f))
@@ -74,17 +106,32 @@ fun BoxScope.GlassSheet(visible: Boolean, onDismiss: () -> Unit, dismissLabel: S
         exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
     ) {
         val shape = MaterialTheme.shapes.extraLarge.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
-        GlassSurface(Modifier.fillMaxWidth().heightIn(max = 640.dp), shape = shape, blurred = !keyboardOpen) {
+        GlassSurface(Modifier.fillMaxWidth().heightIn(max = maxHeight), shape = shape, blurred = !keyboardOpen) {
             Column(
                 Modifier.windowInsetsPadding(LocalFloatingInsets.current.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = GlassTokens.Gutter, end = GlassTokens.Gutter, bottom = 16.dp),
+                    .padding(start = GlassTokens.Gutter, end = GlassTokens.Gutter),
             ) {
-                Box(Modifier.fillMaxWidth().heightIn(min = SheetHandleArea), contentAlignment = Alignment.Center) {
+                val handle = if (peekFraction == null) Modifier else Modifier
+                    .draggable(
+                        rememberDraggableState { drag += it }, Orientation.Vertical,
+                        onDragStarted = { drag = 0f },
+                        onDragStopped = {
+                            when {
+                                drag < -threshold -> expanded = true
+                                drag > threshold && expanded -> expanded = false
+                                drag > threshold -> onDismiss()
+                            }
+                        },
+                    )
+                    .semantics {
+                        customActions = listOf(CustomAccessibilityAction(if (expanded) collapseLabel else expandLabel) { expanded = !expanded; true })
+                    }
+                Box(Modifier.fillMaxWidth().heightIn(min = SheetHandleArea).then(handle), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(32.dp).size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f), CircleShape))
                 }
-                content()
+                // The handle stays put; the options scroll under it.
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp), content = content)
             }
         }
     }

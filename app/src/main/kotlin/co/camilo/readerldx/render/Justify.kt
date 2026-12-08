@@ -71,6 +71,13 @@ object Justify {
     fun path(l: TextLayoutResult, start: Int, end: Int, justified: Boolean): Path {
         if (!justified) return l.getPathForRange(start, end)
         val path = Path()
+        rects(l, start, end, true).forEach(path::addRect)
+        return path
+    }
+
+    /** One rectangle per line covered by [start, end), as drawn. */
+    fun rects(l: TextLayoutResult, start: Int, end: Int, justified: Boolean): List<Rect> {
+        val out = mutableListOf<Rect>()
         val first = l.getLineForOffset(start)
         val last = l.getLineForOffset((end - 1).coerceAtLeast(start))
         for (line in first..last) {
@@ -79,9 +86,9 @@ object Justify {
             if (s >= e) continue
             val left = box(l, s, true).left
             val right = box(l, e - 1, true).right
-            path.addRect(Rect(left, l.getLineTop(line), right, l.getLineBottom(line)))
+            out += Rect(left, l.getLineTop(line), right, l.getLineBottom(line))
         }
-        return path
+        return out
     }
 
     /** Space-separated runs on [line] with the shift each is drawn at, as (clip left, clip right, shift). */

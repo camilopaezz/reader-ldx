@@ -27,7 +27,7 @@ data class TextSpan(val start: Anchor, val end: Anchor) {
 }
 
 /** A colored range drawn under the text: highlights, the selection, search hits. */
-data class Mark(val span: TextSpan, val color: Color)
+data class Mark(val span: TextSpan, val color: Color, val underline: Color? = null)
 
 /**
  * Draws one page: each text item is its paragraph's measured layout, translated and clipped to its line
@@ -52,6 +52,13 @@ fun PageView(page: Page, layout: BookLayout, textColor: Color, ruleColor: Color,
                     for (mark in marks) {
                         val (s, e) = PageText.overlap(mark.span, page.chapter, item) ?: continue
                         drawPath(Justify.path(textLayout, s, e, justified), mark.color)
+                        // A highlight with a note gets a thin rule under it.
+                        mark.underline?.let { color ->
+                            val stroke = 1.5f * density
+                            Justify.rects(textLayout, s, e, justified).forEach { r ->
+                                drawRect(color, Offset(r.left, r.bottom - stroke), androidx.compose.ui.geometry.Size(r.width, stroke))
+                            }
+                        }
                     }
                 }
                 // Lines drawn as measured go in runs; justified lines are drawn word by word.

@@ -71,6 +71,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material3.SliderState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -132,13 +138,6 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         FloatingHeader(controller.book.book.title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close_book), onClose) {
             IconButton(onClick = { controller.sheet = ReaderSheet.Typography; controller.chromeVisible = false }) { Icon(Icons.Outlined.TextFields, stringResource(R.string.reader_typography)) }
             IconButton(onClick = { controller.pane = ReaderPane.Search; controller.chromeVisible = false }) { Icon(Icons.Outlined.Search, stringResource(R.string.reader_search)) }
-            IconButton(onClick = { page?.let(controller::toggleBookmark) }) {
-                Icon(
-                    if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    stringResource(if (bookmarked) R.string.reader_remove_bookmark else R.string.reader_add_bookmark),
-                    tint = if (bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
-            }
         }
     }
 
@@ -147,13 +146,14 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         enter = fadeIn(effects) + slideInVertically(spatial) { it / 3 },
         exit = fadeOut(effects) + slideOutVertically(spatial) { it / 3 },
     ) {
-        if (pages != null) ProgressPanel(controller, currentPage, pages.size)
+        if (pages != null) ProgressPanel(controller, currentPage, pages.size, bookmarked) { page?.let(controller::toggleBookmark) }
     }
 
-    // "Back to page N" after a jump, until the reader turns a page.
+    // "Back to page N" after a jump, until the reader turns a page; after a search jump it also steps through results.
     val origin = controller.jumpOrigin
+    val searchIndex = controller.searchIndex
     AnimatedVisibility(
-        origin != null && controller.selection == null && controller.sheet == ReaderSheet.None,
+        (origin != null || searchIndex != null) && controller.selection == null && controller.sheet == ReaderSheet.None,
         Modifier.align(Alignment.BottomCenter),
         enter = fadeIn(effects), exit = fadeOut(effects),
     ) {
@@ -161,9 +161,18 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.floatingBottomPadding()
         Box(place, contentAlignment = Alignment.Center) {
             GlassSurface {
-                TextButton(onClick = controller::returnToOrigin, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
-                    Text(stringResource(R.string.reader_back_to_page, (origin ?: 0) + 1), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val count = controller.searchResults?.size ?: 0
+                    if (searchIndex != null) IconButton(onClick = { controller.stepSearch(-1) }, enabled = searchIndex > 0) {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(R.string.previous_result))
+                    }
+                    if (origin != null) TextButton(onClick = controller::returnToOrigin, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp)) {
+                        Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
+                        Text(stringResource(R.string.reader_back_to_page, origin + 1), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                    }
+                    if (searchIndex != null) IconButton(onClick = { controller.stepSearch(1) }, enabled = searchIndex < count - 1) {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(R.string.next_result))
+                    }
                 }
             }
         }
@@ -171,7 +180,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
 
     SelectionLayer(controller, theme, pagePadding, snackbar)
 
-    GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close)) {
+    GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f) {
         TypographySettings(controller)
     }
     GlassSheet(controller.sheet == ReaderSheet.Note, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close)) {
@@ -182,20 +191,29 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
 }
 
 @Composable
-private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCount: Int) {
+private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCount: Int, bookmarked: Boolean, onToggleBookmark: () -> Unit) {
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     val last = (pageCount - 1).coerceAtLeast(1)
     val shown = scrubbing?.let { (it * last).roundToInt() } ?: currentPage
     val complete = controller.pages.let { it != null && it === controller.layout?.flat }
     val chapterStarts = controller.layout?.chapterStarts
+    val stacked = LocalDensity.current.fontScale >= 1.5f
     FloatingActionPanel {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            val chapter = controller.pages?.getOrNull(shown)?.chapter ?: 0
-            Text(controller.chapterTitle(chapter).orEmpty(), Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val chapter = controller.pages?.getOrNull(shown)?.chapter ?: 0
+        val chapterLabel: @Composable (Modifier) -> Unit = { m ->
+            Text(controller.chapterTitle(chapter).orEmpty(), m, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val pageLabel: @Composable () -> Unit = {
             Text(
                 if (complete) stringResource(R.string.reader_page_of, shown + 1, pageCount) else stringResource(R.string.reader_paginating),
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        // The chapter name gets the room; at large font scales the two stack.
+        if (stacked) Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) { chapterLabel(Modifier); pageLabel() }
+        else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            chapterLabel(Modifier.weight(1f).padding(end = 12.dp))
+            pageLabel()
         }
         val positionLabel = stringResource(R.string.reader_position)
         // Chapter starts are ticks drawn on the track itself, in the slider's tick colors.
@@ -233,7 +251,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
             },
         )
         // Side by side normally; stacked at large font scales so the labels never break mid-word.
-        val stacked = LocalDensity.current.fontScale >= 1.5f
+        val bookmarkLabel = stringResource(if (bookmarked) R.string.reader_remove_bookmark else R.string.reader_add_bookmark)
         val buttons: @Composable (Modifier) -> Unit = { m ->
             FilledTonalButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp)) {
                 Icon(Icons.Outlined.FormatListBulleted, null, Modifier.size(18.dp))
@@ -244,8 +262,17 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                 Text(stringResource(R.string.reader_notebook), Modifier.padding(start = 8.dp), maxLines = 1)
             }
         }
-        if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.fillMaxWidth()) }
-        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.weight(1f)) }
+        val bookmarkIcon = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
+        if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            buttons(Modifier.fillMaxWidth())
+            FilledTonalButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(bookmarkIcon, null, Modifier.size(18.dp))
+                Text(bookmarkLabel, Modifier.padding(start = 8.dp), maxLines = 1)
+            }
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            buttons(Modifier.weight(1f))
+            FilledTonalIconToggleButton(bookmarked, { onToggleBookmark() }, Modifier.size(48.dp)) { Icon(bookmarkIcon, bookmarkLabel) }
+        }
     }
 }
 
@@ -299,26 +326,41 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
     val top = with(density) { pagePadding.calculateTopPadding().toPx() }
     val handle = with(density) { 22.dp.toPx() }
 
+    // A teardrop whose point sits on the selection edge, inside a 48 dp touch box. The drag follows the
+    // finger from the middle of the selected line, so the selection tracks the text the finger is on.
     @Composable
-    fun Handle(x: Float, y: Float, moveEnd: Boolean) {
+    fun Handle(edge: Rect, moveEnd: Boolean) {
         val label = stringResource(if (moveEnd) R.string.selection_end else R.string.selection_start)
+        val x = (if (moveEnd) edge.right else edge.left) + left
+        val y = edge.bottom + top
+        val current by rememberUpdatedState(Offset(x - left, edge.center.y))
+        val pageIndex by rememberUpdatedState(index)
+        val touch = with(density) { 48.dp.toPx() }
         Box(
-            Modifier.offset { IntOffset((x - handle / 2).roundToInt(), y.roundToInt()) }
-                .size(22.dp)
+            Modifier.offset { IntOffset((x - touch / 2).roundToInt(), y.roundToInt()) }
+                .size(48.dp)
                 .semantics { contentDescription = label }
-                .pointerInput(span, moveEnd) {
-                    detectDragGestures { change, _ ->
-                        val p = change.position
-                        controller.extendSelection(index, Offset(x - handle / 2 + p.x - left, y + p.y - top - handle), moveEnd)
+                .pointerInput(moveEnd) {
+                    var origin = Offset.Zero
+                    var moved = Offset.Zero
+                    detectDragGestures(onDragStart = { origin = current; moved = Offset.Zero }) { change, delta ->
+                        change.consume()
+                        moved += delta
+                        controller.extendSelection(pageIndex, origin + moved, moveEnd)
                     }
                 },
         ) {
-            Box(Modifier.size(18.dp).align(Alignment.Center).background(MaterialTheme.colorScheme.primary, CircleShape))
+            val point = if (moveEnd) RoundedCornerShape(topStart = 0.dp, topEnd = 50.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
+            else RoundedCornerShape(topStart = 50.dp, topEnd = 0.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
+            Box(
+                Modifier.align(Alignment.TopCenter).offset(x = if (moveEnd) 10.dp else (-10).dp).size(20.dp)
+                    .background(MaterialTheme.colorScheme.primary, point),
+            )
         }
     }
     if (controller.activeHighlight == null) {
-        Handle(ends.first.left + left, ends.first.bottom + top, moveEnd = false)
-        Handle(ends.second.right + left, ends.second.bottom + top, moveEnd = true)
+        Handle(ends.first, moveEnd = false)
+        Handle(ends.second, moveEnd = true)
     }
 
     var menuHeight by remember { mutableIntStateOf(0) }
