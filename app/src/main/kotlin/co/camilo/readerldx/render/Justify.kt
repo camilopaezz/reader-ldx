@@ -19,10 +19,10 @@ import androidx.compose.ui.text.font.FontStyle
  */
 object Justify {
     /** Word spaces stretch up to this much (in ems) before letters start to take the rest. */
-    const val MaxWordStretchEm = .5f
+    const val MaxWordStretchEm = .4f
 
     /** Letter gaps never open wider than this (in ems); whatever is left after that goes to spaces. */
-    const val MaxLetterStretchEm = .06f
+    const val MaxLetterStretchEm = .02f
 
     /** Extra width per space and per letter gap on one line. */
     data class Spread(val word: Float, val letter: Float) {

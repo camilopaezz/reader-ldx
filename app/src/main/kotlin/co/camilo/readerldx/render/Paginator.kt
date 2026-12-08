@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlin.math.min
 
+/** Below this measure (in ems of the block's type) lines are set ragged. */
+private const val MinJustifiedMeasureEm = 14f
+
 /** Page area in pixels after margins, plus the density used to convert ems and sps. */
 data class PageGeometry(val size: IntSize, val density: Density) {
     val key get() = "${size.width}x${size.height}@${density.density}/${density.fontScale}"
@@ -53,16 +56,24 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
     val height = geometry.size.height.toFloat()
     val emPx get() = em
 
-    fun indentPx(block: TextBlock) = block.startIndentEm * em
+    /** Block indent in ems, clamped so nested publisher margins never squeeze the measure below 70%. */
+    private fun startEm(block: TextBlock) = block.startIndentEm.coerceAtMost(width * .3f / em)
 
-    fun measure(block: TextBlock): TextLayoutResult = measurer.measure(
-        text = block.text,
-        style = textStyle(block),
-        // Fixed width: centred and right-aligned lines align within the page, not within their own text.
-        constraints = (width - indentPx(block)).toInt().coerceAtLeast(1).let { Constraints(minWidth = it, maxWidth = it) },
-        density = geometry.density,
-        skipCache = true,
-    )
+    /** A negative text-indent under a start margin is a hanging indent: the first line moves left into the margin. */
+    private fun hangingEm(block: TextBlock) = (-(block.textIndentEm ?: 0f)).coerceIn(0f, startEm(block))
+
+    fun indentPx(block: TextBlock) = (startEm(block) - hangingEm(block)) * em
+
+    fun measure(block: TextBlock): TextLayoutResult {
+        return measurer.measure(
+            text = block.text,
+            style = textStyle(block),
+            // Fixed width: centred and right-aligned lines align within the page, not within their own text.
+            constraints = (width - indentPx(block)).toInt().coerceAtLeast(1).let { Constraints(minWidth = it, maxWidth = it) },
+            density = geometry.density,
+            skipCache = true,
+        )
+    }
 
     fun scale(block: TextBlock): Float = block.fontScale ?: when (block.kind) {
         BlockKind.Heading1 -> 1.6f
@@ -73,11 +84,17 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
         else -> 1f
     }
 
-    /** Whether [block] is justified. It is still measured left-aligned; [Justify] spreads the lines when drawing. */
-    fun justified(block: TextBlock): Boolean = when (block.align) {
-        BlockAlign.Justify -> style.justify
-        null -> style.justify && !block.kind.isHeading
-        else -> false
+    /**
+     * Whether [block] is justified. Narrow measures (big type, deep indents) stay ragged: with few words a
+     * line, justification opens rivers wider than any ragged edge.
+     */
+    fun justified(block: TextBlock): Boolean {
+        if ((width - indentPx(block)) / (em * scale(block)) < MinJustifiedMeasureEm) return false
+        return when (block.align) {
+            BlockAlign.Justify -> style.justify
+            null -> style.justify && !block.kind.isHeading
+            else -> false
+        }
     }
 
     private fun textStyle(block: TextBlock): TextStyle {
@@ -87,6 +104,7 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             BlockAlign.End -> TextAlign.End
             else -> TextAlign.Start
         }
+        val hanging = hangingEm(block)
         val indent = block.textIndentEm ?: if (block.conventionalIndent) 1.5f else 0f
         return TextStyle(
             fontFamily = ReaderFonts.family(style.font),
@@ -95,9 +113,19 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             lineHeight = (if (heading) 1.25f else style.lineSpacing.multiplier).em,
             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
             textAlign = align,
-            textIndent = if (indent > 0f) TextIndent(firstLine = indent.coerceAtMost(4f).em) else TextIndent.None,
+            textIndent = when {
+                hanging > 0f -> TextIndent(firstLine = 0.em, restLine = (hanging / scale(block)).em)
+                indent > 0f -> TextIndent(firstLine = indent.coerceAtMost(4f).em)
+                else -> TextIndent.None
+            },
             hyphens = if (style.hyphenate && !heading) Hyphens.Auto else Hyphens.None,
-            lineBreak = if (heading) LineBreak.Heading else LineBreak.Paragraph,
+            // Justified lines are filled as fully as hyphenation allows: balanced breaks shorten lines that justification
+            // would then have to stretch. Ragged text keeps the balanced breaker for an even edge.
+            lineBreak = when {
+                heading -> LineBreak.Heading
+                justified(block) -> LineBreak(LineBreak.Strategy.HighQuality, LineBreak.Strictness.Normal, LineBreak.WordBreak.Default)
+                else -> LineBreak.Paragraph
+            },
             localeList = locale,
             letterSpacing = 0.sp,
         )
