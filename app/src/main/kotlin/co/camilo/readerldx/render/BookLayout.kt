@@ -123,8 +123,7 @@ class BookContent(val publication: Publication) {
 }
 
 /** A chapter with every text block measured, used to draw and hit-test its pages. */
-class MeasuredChapter(val chapter: Chapter, val layouts: Array<TextLayoutResult?>, val justified: BooleanArray) {
-    fun justified(block: Int) = justified.getOrElse(block) { false }
+class MeasuredChapter(val chapter: Chapter, val layouts: Array<TextBox?>) {
 }
 
 /**
@@ -152,7 +151,7 @@ class BookLayout(
         private set
 
     private val drawDispatcher = Dispatchers.Default.limitedParallelism(1)
-    private val drawTypesetter by lazy { Typesetter(context, geometry, style, content.locale) }
+    private val drawTypesetter by lazy { Typesetter(context, geometry, style, content.locale, forDrawing = true) }
 
     /** Justification is on but this size and margin leave too few words a line for it; text is ragged. */
     val justifyFallsBack get() = style.justify && drawTypesetter.bodyTooNarrowToJustify
@@ -215,8 +214,7 @@ class BookLayout(
         measureLock.withLock { measured[chapter] } ?: run {
             val parsed = content.chapter(chapter)
             val layouts = Array(parsed.blocks.size) { i -> (parsed.blocks[i] as? TextBlock)?.let(drawTypesetter::measure) }
-            val justified = BooleanArray(parsed.blocks.size) { i -> (parsed.blocks[i] as? TextBlock)?.let(drawTypesetter::justified) ?: false }
-            MeasuredChapter(parsed, layouts, justified).also { m -> measureLock.withLock { measured.put(chapter, m) } }
+            MeasuredChapter(parsed, layouts).also { m -> measureLock.withLock { measured.put(chapter, m) } }
         }
     }
 

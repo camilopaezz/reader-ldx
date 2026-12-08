@@ -52,47 +52,22 @@ fun PageView(page: Page, layout: BookLayout, textColor: Color, ruleColor: Color,
         val m = measured ?: return@Canvas
         for (item in page.items) when (item) {
             is TextItem -> {
-                val textLayout = m.layouts.getOrNull(item.block) ?: continue
-                val top = textLayout.getLineTop(item.firstLine)
-                val bottom = textLayout.getLineBottom(item.lastLine)
-                val justified = m.justified(item.block)
+                val box = m.layouts.getOrNull(item.block) ?: continue
+                val top = box.lineTop(item.firstLine)
                 translate(item.x, item.y - top) {
                     for (mark in marks) {
                         val (s, e) = PageText.overlap(mark.span, page.chapter, item) ?: continue
-                        drawPath(Justify.path(textLayout, s, e, justified), mark.color)
+                        drawPath(box.path(s, e), mark.color)
                         // A highlight with a note gets a thin rule under it.
                         mark.underline?.let { color ->
                             val stroke = 1.5f * density
-                            Justify.rects(textLayout, s, e, justified).forEach { r ->
+                            box.rects(s, e).forEach { r ->
                                 drawRect(color, Offset(r.left, r.bottom - stroke), androidx.compose.ui.geometry.Size(r.width, stroke))
                             }
                         }
                     }
+                    box.draw(this, item.firstLine, item.lastLine, textColor)
                 }
-                // Lines drawn as measured go in runs; justified lines are drawn word by word.
-                var run = item.firstLine
-                fun flush(until: Int) {
-                    if (until <= run) return
-                    val t = textLayout.getLineTop(run)
-                    val b = textLayout.getLineBottom(until - 1)
-                    clipRect(top = item.y + t - top, bottom = item.y + b - top, left = -size.width, right = size.width * 2) {
-                        translate(item.x, item.y - top) { drawText(textLayout, color = textColor) }
-                    }
-                }
-                for (line in item.firstLine..item.lastLine) {
-                    val spread = Justify.spread(textLayout, line, justified)
-                    if (spread.isNone) continue
-                    flush(line)
-                    run = line + 1
-                    val t = item.y + textLayout.getLineTop(line) - top
-                    val b = item.y + textLayout.getLineBottom(line) - top
-                    Justify.forEachPiece(textLayout, line, spread) { left, right, shift ->
-                        clipRect(left = (item.x + left + shift).coerceAtLeast(-size.width), top = t, right = (item.x + right + shift).coerceAtMost(size.width * 2), bottom = b) {
-                            translate(item.x + shift, item.y - top) { drawText(textLayout, color = textColor) }
-                        }
-                    }
-                }
-                flush(item.lastLine + 1)
             }
             is ImageItem -> bitmaps[item.src]?.let { bitmap ->
                 drawImage(bitmap, dstOffset = IntOffset(item.x.roundToInt(), item.y.roundToInt()), dstSize = IntSize(item.width.roundToInt(), item.height.roundToInt()))
@@ -124,7 +99,7 @@ object PageText {
         if (items.isEmpty()) return null
         val item = items.minBy { item ->
             val l = m.layouts[item.block]!!
-            val bottom = item.y + l.getLineBottom(item.lastLine) - l.getLineTop(item.firstLine)
+            val bottom = item.y + l.lineBottom(item.lastLine) - l.lineTop(item.firstLine)
             when {
                 point.y < item.y -> item.y - point.y
                 point.y > bottom -> point.y - bottom
@@ -132,9 +107,9 @@ object PageText {
             }
         }
         val l = m.layouts[item.block]!!
-        val top = l.getLineTop(item.firstLine)
-        val local = Offset(point.x - item.x, (point.y - item.y + top).coerceIn(top, l.getLineBottom(item.lastLine) - 1f))
-        val offset = Justify.offsetAt(l, local, m.justified(item.block)).coerceIn(item.startChar, item.endChar)
+        val top = l.lineTop(item.firstLine)
+        val local = Offset(point.x - item.x, (point.y - item.y + top).coerceIn(top, l.lineBottom(item.lastLine) - 1f))
+        val offset = l.offsetAt(local).coerceIn(item.startChar, item.endChar)
         return Anchor(page.chapter, item.block, offset)
     }
 
@@ -166,10 +141,9 @@ object PageText {
         for (item in page.items.filterIsInstance<TextItem>()) {
             val (s, e) = overlap(span, page.chapter, item) ?: continue
             val l = m.layouts.getOrNull(item.block) ?: continue
-            val dy = item.y - l.getLineTop(item.firstLine)
-            val justified = m.justified(item.block)
-            if (first == null) first = Justify.box(l, s, justified).translate(item.x, dy)
-            last = Justify.box(l, (e - 1).coerceAtLeast(s), justified).translate(item.x, dy)
+            val dy = item.y - l.lineTop(item.firstLine)
+            if (first == null) first = l.box(s).translate(item.x, dy)
+            last = l.box((e - 1).coerceAtLeast(s)).translate(item.x, dy)
         }
         return if (first != null && last != null) first to last else null
     }
