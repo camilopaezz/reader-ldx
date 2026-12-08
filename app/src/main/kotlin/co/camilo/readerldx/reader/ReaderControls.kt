@@ -23,6 +23,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
@@ -125,6 +126,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import co.camilo.readerldx.render.ReaderFonts
 import co.camilo.readerldx.R
 import co.camilo.readerldx.render.Page
 import co.camilo.readerldx.book.Highlight
@@ -248,7 +250,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
     }
     // Tapping outside keeps what was typed: a changed draft is saved, not thrown away. Cancel discards.
     GlassSheet(controller.sheet == ReaderSheet.Note, { controller.dismissNote() }, stringResource(R.string.close)) {
-        NoteEditor(controller)
+        NoteEditor(controller, theme)
     }
 
     GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
@@ -296,9 +298,9 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                     SliderDefaults.Track(state, colors = colors, enabled = complete)
                     if (complete && chapterStarts != null) Canvas(Modifier.matchParentSize()) {
                         val active = size.width * state.value
-                        val tick = Size(2.dp.toPx(), size.height / 3)
-                        // Books with many short chapters would read as a barcode; keep ticks at least 6 dp apart.
-                        val minGap = 6.dp.toPx()
+                        val tick = Size(1.5.dp.toPx(), size.height / 3)
+                        // Books with many short chapters would read as a barcode; keep ticks at least 8 dp apart.
+                        val minGap = 8.dp.toPx()
                         var previous = -minGap
                         chapterStarts.drop(1).forEach { start ->
                             val x = size.width * start / last
@@ -368,8 +370,9 @@ fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List
     val text = when (mode) {
         ProgressMode.ChapterTime -> chapterChars?.let { minutesLeft(it, speed, R.string.reader_left_in_chapter, R.string.reader_chapter_ends) }
         ProgressMode.BookTime -> bookChars?.let { minutesLeft(it, speed, R.string.reader_left_in_book, R.string.reader_book_ends) }
-        ProgressMode.Page -> flat?.let { stringResource(R.string.reader_page_of, currentPage + 1, it.size) }
-        ProgressMode.Percent -> flat?.let { stringResource(R.string.reader_percent, (currentPage * 100 / (it.size - 1).coerceAtLeast(1))) }
+        // Until the whole book is paginated, say so rather than leave the line blank.
+        ProgressMode.Page -> flat?.let { stringResource(R.string.reader_page_of, currentPage + 1, it.size) } ?: stringResource(R.string.reader_paginating)
+        ProgressMode.Percent -> flat?.let { stringResource(R.string.reader_percent, (currentPage * 100 / (it.size - 1).coerceAtLeast(1))) } ?: stringResource(R.string.reader_paginating)
         ProgressMode.Off -> null
     }.orEmpty()
     // It lives in the page's fixed 40 dp bottom margin, so its scale is capped; TalkBack can cycle it.
@@ -558,7 +561,7 @@ fun colorName(color: HighlightColor) = stringResource(
 )
 
 @Composable
-private fun NoteEditor(controller: ReaderController) {
+private fun NoteEditor(controller: ReaderController, theme: ReaderTheme) {
     val existing = controller.activeHighlight?.note.orEmpty()
     var text by rememberSaveable(controller.activeHighlight?.id, controller.selection) { mutableStateOf(existing) }
     val focus = remember { FocusRequester() }
@@ -566,7 +569,15 @@ private fun NoteEditor(controller: ReaderController) {
     val quote by produceState("", controller.selection) { value = controller.selectedText() }
     Text(stringResource(if (existing.isEmpty()) R.string.add_note else R.string.edit_note), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
     // Same 16 dp text inset as the Aa sheet.
-    if (quote.isNotEmpty()) Text("“${quote.take(240)}”", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
+    // The passage as a block quote: a leading rule in the highlight's color, the book's own face.
+    if (quote.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp).height(IntrinsicSize.Min)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(controller.activeHighlight?.color?.let { theme.swatch(it) } ?: MaterialTheme.colorScheme.outlineVariant, CircleShape))
+        Text(
+            quote.take(240), Modifier.padding(start = 12.dp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = ReaderFonts.family(controller.style.font)),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis,
+        )
+    }
     OutlinedTextField(
         text, { text = it; controller.noteDraft = it },
         Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 120.dp).focusRequester(focus),

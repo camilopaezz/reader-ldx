@@ -1,5 +1,6 @@
 package co.camilo.readerldx.reader
 
+import androidx.compose.ui.semantics.heading
 import co.camilo.readerldx.render.ReaderFonts
 import android.content.Intent
 import android.widget.Toast
@@ -368,28 +369,40 @@ fun SearchPane(controller: ReaderController) {
                         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
                     )
                 }
-                itemsIndexed(results) { index, r ->
-                    Surface(
-                        Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 2.dp),
-                        shape = co.camilo.readerldx.ui.common.segmentedRowShape(index, results.size),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { controller.openSearchResult(index) }
-                                .heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-                        ) {
-                            Text(
-                                listOfNotNull(controller.chapterLabel(r.chapterTitle) ?: stringResource(R.string.untitled_chapter), pageLabel(controller, r.span.start)).joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                buildAnnotatedString {
-                                    append(r.before)
-                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(r.match) }
-                                    append(r.after)
-                                },
-                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
-                            )
+                // Hits grouped by chapter: the chapter is said once, each row gives its page.
+                val groups = results.withIndex().toList().groupConsecutive { it.value.span.start.chapter }
+                groups.forEach { group ->
+                    val first = group.first().value
+                    item(key = "h${group.first().index}") {
+                        Text(
+                            controller.chapterLabel(first.chapterTitle) ?: stringResource(R.string.untitled_chapter),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+                        )
+                    }
+                    group.forEachIndexed { k, (index, r) ->
+                        item(key = index) {
+                            Surface(
+                                Modifier.fillMaxWidth().padding(top = if (k == 0) 0.dp else 2.dp),
+                                shape = co.camilo.readerldx.ui.common.segmentedRowShape(k, group.size),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().clickable(role = Role.Button) { controller.openSearchResult(index) }
+                                        .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                                ) {
+                                    pageLabel(controller, r.span.start)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    Text(
+                                        buildAnnotatedString {
+                                            append(r.before)
+                                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(r.match) }
+                                            append(r.after)
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -406,4 +419,11 @@ private fun copyText(context: android.content.Context, text: String) {
 private fun shareText(context: android.content.Context, text: String, title: String, author: String?) {
     val body = "“$text”\n\n— ${listOfNotNull(author, title).joinToString(", ")}"
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body), null))
+}
+
+/** Splits into runs of consecutive elements sharing a key. */
+private fun <T, K> List<T>.groupConsecutive(key: (T) -> K): List<List<T>> {
+    val out = ArrayList<MutableList<T>>()
+    for (e in this) if (out.isNotEmpty() && key(out.last().last()) == key(e)) out.last() += e else out += mutableListOf(e)
+    return out
 }
