@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -61,6 +62,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
@@ -129,6 +131,8 @@ import co.camilo.readerldx.book.Highlight
 import co.camilo.readerldx.book.HighlightColor
 import co.camilo.readerldx.book.ProgressMode
 import co.camilo.readerldx.render.PageText
+import co.camilo.readerldx.render.ImageItem
+import co.camilo.readerldx.render.TextItem
 import co.camilo.readerldx.ui.common.FloatingActionPanel
 import co.camilo.readerldx.ui.common.FloatingHeader
 import co.camilo.readerldx.ui.common.GlassSheet
@@ -216,7 +220,13 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
                         IconButton(onClick = { controller.stepSearch(1) }, enabled = searchIndex < count - 1) {
                             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(R.string.next_result))
                         }
-                        if (backLabel != null) IconButton(onClick = controller::returnToOrigin) { Icon(Icons.AutoMirrored.Outlined.Undo, backLabel) }
+                        if (origin != null && backLabel != null) TextButton(
+                            onClick = controller::returnToOrigin,
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = backLabel },
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
+                            Text(stringResource(R.string.back_short, origin + 1), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+                        }
                     } else if (backLabel != null) {
                         TextButton(onClick = controller::returnToOrigin, modifier = Modifier.heightIn(min = 48.dp).padding(start = 4.dp)) {
                             Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
@@ -231,7 +241,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
 
     SelectionLayer(controller, theme, pagePadding, snackbar)
 
-    GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f) {
+    GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .57f) {
         TypographySettings(controller)
     }
     // Tapping outside keeps what was typed: a changed draft is saved, not thrown away. Cancel discards.
@@ -307,11 +317,12 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
         // Side by side the labels carry the buttons on their own; stacked, there is room for icons.
         val buttons: @Composable (Modifier) -> Unit = { m ->
             val padding = if (stacked) ButtonDefaults.ContentPadding else PaddingValues(horizontal = 12.dp)
-            FilledTonalButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
+            // Navigation reads lighter than state: outlined, so the panel's one filled control is the bookmark when set.
+            OutlinedButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
                 if (stacked) Icon(Icons.Outlined.FormatListBulleted, null, Modifier.size(18.dp).padding(end = 0.dp))
                 Text(stringResource(R.string.reader_contents), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            FilledTonalButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
+            OutlinedButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
                 if (stacked) Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, Modifier.size(18.dp))
                 Text(stringResource(R.string.reader_notebook), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -342,15 +353,15 @@ fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List
     val mode = controller.settings.progressMode
     // The panel shows position while the chrome is open; the quiet line would only peek out under it.
     if (mode == ProgressMode.Off || controller.chromeVisible || controller.jumpOrigin != null || controller.searchIndex != null) return
-    // Covers, plates and title pages stay clean.
-    val page = pages.getOrNull(currentPage)
-    if (page == null || page.chars < MinFooterChars) return
+    // Covers and plates stay clean; a short text page (a chapter's last lines) keeps its line.
+    val page = pages.getOrNull(currentPage) ?: return
+    if (page.items.none { it is TextItem } || page.items.any { it is ImageItem } && page.chars < MinFooterChars) return
     val (chapterChars, bookChars) = remember(pages, currentPage) { controller.charsLeft(pages, currentPage) }
     val speed = controller.settings.charsPerSecond
     val flat = pages.takeIf { it === controller.layout?.flat }
-    // Until the reading speed is learned, a time would be a guess; show the page instead.
-    val shown = if (!controller.settings.speedLearned && (mode == ProgressMode.ChapterTime || mode == ProgressMode.BookTime) && flat != null) ProgressMode.Page else mode
-    val text = when (shown) {
+    // Until the reading speed is learned a time would be a guess; say so, as the time modes still exist.
+    val learning = !controller.settings.speedLearned && (mode == ProgressMode.ChapterTime || mode == ProgressMode.BookTime)
+    val text = if (learning) stringResource(R.string.learning_speed) else when (mode) {
         ProgressMode.ChapterTime -> chapterChars?.let { minutesLeft(it, speed, R.string.reader_left_in_chapter, R.string.reader_chapter_ends) }
         ProgressMode.BookTime -> bookChars?.let { minutesLeft(it, speed, R.string.reader_left_in_book, R.string.reader_book_ends) }
         ProgressMode.Page -> flat?.let { stringResource(R.string.reader_page_of, currentPage + 1, it.size) }
@@ -370,7 +381,7 @@ fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List
     }
 }
 
-/** Pages with less text than this (a cover, a title page) show no footer. */
+/** Pages with an image and less text than this (a cover, a plate) show no footer. */
 private const val MinFooterChars = 120
 
 @Composable
@@ -467,14 +478,14 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
     // As wide as its actions, not the screen: it reads as a menu attached to the text.
     GlassSurface(Modifier.padding(horizontal = GlassTokens.Gutter), shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.width(IntrinsicSize.Max).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 HighlightColor.entries.forEach { color ->
                     val selected = active?.color == color
                     val label = stringResource(R.string.highlight_color, colorName(color))
                     Box(
                         Modifier.size(44.dp, 48.dp).clip(CircleShape)
-                            .semantics { contentDescription = label }
-                            .selectable(selected, role = Role.RadioButton) { controller.highlight(color) },
+                            .selectable(selected, role = Role.RadioButton) { controller.highlight(color) }
+                            .semantics(mergeDescendants = true) { contentDescription = label },
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(

@@ -194,10 +194,13 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
     }
     PaneList(snackbar = snackbar, header = {
         FloatingHeader(stringResource(R.string.reader_notebook), Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), { controller.pane = ReaderPane.Page }) {
-            IconButton(onClick = {
-                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, book.title).putExtra(Intent.EXTRA_TEXT, markdown()), null))
-            }) { Icon(Icons.Outlined.Share, stringResource(R.string.share_notebook)) }
-            IconButton(onClick = { save.launch("${book.title} – notes.md") }) { Icon(Icons.Outlined.FileDownload, stringResource(R.string.save_notebook)) }
+            // Exporting is one labelled menu: a bare download icon read as "download the book".
+            OverflowMenu(stringResource(R.string.export_notebook), listOf(
+                MenuAction(stringResource(R.string.share_notebook), Icons.Outlined.Share) {
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, book.title).putExtra(Intent.EXTRA_TEXT, markdown()), null))
+                },
+                MenuAction(stringResource(R.string.save_notebook), Icons.Outlined.FileDownload) { save.launch("${book.title} – notes.md") },
+            ))
         }
     }) {
         item {
@@ -315,7 +318,7 @@ private fun LazyItemScope.NotebookCard(
                 Text(listOfNotNull(chapter, page).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
                 body()
             }
-            OverflowMenu(stringResource(R.string.more), extra + MenuAction(stringResource(R.string.delete), Icons.Outlined.Delete, onClick = onDelete))
+            OverflowMenu(stringResource(R.string.more), extra + MenuAction(stringResource(R.string.delete), Icons.Outlined.Delete, destructive = true, onClick = onDelete))
         }
     }
     }

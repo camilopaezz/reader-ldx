@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -131,8 +133,20 @@ fun BoxScope.GlassSheet(
                 Box(Modifier.fillMaxWidth().heightIn(min = SheetHandleArea).then(handle), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(32.dp).size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f), CircleShape))
                 }
-                // The handle stays put; the options scroll under it.
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp), content = content)
+                // The handle stays put; the options scroll under it, fading at an edge where more continues.
+                val scroll = rememberScrollState()
+                Box(Modifier.weight(1f, fill = false)) {
+                    Column(Modifier.verticalScroll(scroll).padding(bottom = 16.dp), content = content)
+                    val fade = MaterialTheme.colorScheme.surfaceContainer
+                    if (scroll.canScrollBackward) Box(
+                        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(20.dp)
+                            .background(Brush.verticalGradient(listOf(fade.copy(alpha = .9f), fade.copy(alpha = 0f)))),
+                    )
+                    if (scroll.canScrollForward) Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+                            .background(Brush.verticalGradient(listOf(fade.copy(alpha = 0f), fade.copy(alpha = .9f)))),
+                    )
+                }
             }
         }
     }

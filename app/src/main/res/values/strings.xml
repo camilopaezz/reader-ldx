@@ -49,6 +49,9 @@
     <string name="color_orange">orange</string>
     <string name="add_note">Add note</string>
     <string name="reset_text_settings">Reset to defaults</string>
+    <string name="export_notebook">Export notebook</string>
+    <string name="learning_speed">Learning reading speed</string>
+    <string name="back_short">p. %1$d</string>
     <string name="change_color">Make %1$s</string>
     <string name="edit_note">Edit note</string>
     <string name="note">Note</string>

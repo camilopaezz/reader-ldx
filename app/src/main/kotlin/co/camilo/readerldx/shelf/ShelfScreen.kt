@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -160,10 +161,11 @@ private fun BookRow(book: StoredBook, index: Int, count: Int, onOpen: () -> Unit
                     Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (progress != null) LinearProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.weight(1f))
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    // A fixed label column keeps every bar ending at the same x.
+                    Text(label, Modifier.widthIn(min = 64.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
             }
-            OverflowMenu(stringResource(R.string.more_for, book.title), listOf(MenuAction(stringResource(R.string.remove), Icons.Outlined.Delete, onClick = onRemove)))
+            OverflowMenu(stringResource(R.string.more_for, book.title), listOf(MenuAction(stringResource(R.string.remove), Icons.Outlined.Delete, destructive = true, onClick = onRemove)))
         }
     }
 }

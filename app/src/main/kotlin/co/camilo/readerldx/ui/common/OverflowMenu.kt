@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /** One menu item: label, leading icon (optionally tinted, e.g. a color swatch), action. */
-data class MenuAction(val label: String, val icon: ImageVector, val tint: Color? = null, val onClick: () -> Unit)
+data class MenuAction(val label: String, val icon: ImageVector, val tint: Color? = null, val destructive: Boolean = false, val onClick: () -> Unit)
 
 /** A quiet "more" button for secondary or destructive row actions, so they don't outweigh the content. */
 @Composable
@@ -29,7 +29,12 @@ fun OverflowMenu(description: String, actions: List<MenuAction>) {
         IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, description, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         DropdownMenu(open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
             actions.forEach { a ->
-                DropdownMenuItem(text = { Text(a.label) }, leadingIcon = { Icon(a.icon, null, tint = a.tint ?: LocalContentColor.current) }, onClick = { open = false; a.onClick() })
+                val error = MaterialTheme.colorScheme.error
+                DropdownMenuItem(
+                    text = { Text(a.label, color = if (a.destructive) error else Color.Unspecified) },
+                    leadingIcon = { Icon(a.icon, null, tint = a.tint ?: if (a.destructive) error else LocalContentColor.current) },
+                    onClick = { open = false; a.onClick() },
+                )
             }
         }
     }

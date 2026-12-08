@@ -204,11 +204,8 @@ class ReaderController(
     private var selectionAnchor: co.camilo.readerldx.render.Anchor? = null
 
     fun cycleProgress() {
-        // Until the reading speed is learned the time modes show the page, so a tap skips them.
-        val timed = setOf(ProgressMode.ChapterTime, ProgressMode.BookTime)
-        val modes = ProgressMode.entries.filter { settings.speedLearned || it !in timed }
-        val current = settings.progressMode.let { if (it in modes) it else ProgressMode.Page }
-        settings.updateProgressMode(modes[(modes.indexOf(current) + 1) % modes.size])
+        val modes = ProgressMode.entries
+        settings.updateProgressMode(modes[(modes.indexOf(settings.progressMode) + 1) % modes.size])
     }
 
     fun selectWordAt(index: Int, point: androidx.compose.ui.geometry.Offset) {

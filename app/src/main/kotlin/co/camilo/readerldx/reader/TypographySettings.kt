@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -110,14 +110,14 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val sizes = ReaderStyle.FontSizes
         val i = sizes.indexOfFirst { it >= style.fontSize }.takeIf { it >= 0 } ?: sizes.lastIndex
-        FilledTonalIconButton(onClick = { update(style.copy(fontSize = sizes[(i - 1).coerceAtLeast(0)])) }, enabled = i > 0, modifier = Modifier.size(48.dp)) {
+        OutlinedIconButton(onClick = { update(style.copy(fontSize = sizes[(i - 1).coerceAtLeast(0)])) }, enabled = i > 0, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Remove, stringResource(R.string.smaller_text))
         }
         Text(
             stringResource(R.string.text_size_value, style.fontSize.toInt()), Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        FilledTonalIconButton(onClick = { update(style.copy(fontSize = sizes[(i + 1).coerceAtMost(sizes.lastIndex)])) }, enabled = i < sizes.lastIndex, modifier = Modifier.size(48.dp)) {
+        OutlinedIconButton(onClick = { update(style.copy(fontSize = sizes[(i + 1).coerceAtMost(sizes.lastIndex)])) }, enabled = i < sizes.lastIndex, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Add, stringResource(R.string.larger_text))
         }
     }
@@ -132,7 +132,8 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
             val selected = style.font == font
             val family = ReaderFonts.family(font)
             Surface(
-                Modifier.width(104.dp).fillMaxHeight().selectable(selected, role = Role.RadioButton) { update(style.copy(font = font)) },
+                // Wider at large font scales so names wrap between words, never inside one.
+                Modifier.width(104.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)).fillMaxHeight().selectable(selected, role = Role.RadioButton) { update(style.copy(font = font)) },
                 shape = MaterialTheme.shapes.large,
                 color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
