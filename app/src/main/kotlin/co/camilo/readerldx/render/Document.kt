@@ -1,5 +1,6 @@
 package co.camilo.readerldx.render
 
+import org.jsoup.select.QueryParser
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -54,14 +55,16 @@ object ChapterParser {
         "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "pre", "figure", "figcaption", "table", "tr", "td", "th",
         "thead", "tbody", "tfoot", "caption", "center", "address", "hgroup",
     ) + headings.keys
+    private val stylesheetLinks = QueryParser.parse("link[rel~=(?i)stylesheet][href]")
+    private val styleElements = QueryParser.parse("style")
     private val skipTags = setOf("head", "script", "style", "noscript", "title", "math", "rt", "rp")
 
     /** [stylesheet] loads a linked stylesheet by its href attribute (relative to the chapter). */
     fun parse(index: Int, href: String, xhtml: String, stylesheet: (String) -> String? = { null }): Chapter {
         val doc = Jsoup.parse(xhtml)
         val rules = mutableListOf<Css.Rule>()
-        doc.select("link[rel~=(?i)stylesheet][href]").forEach { link -> stylesheet(link.attr("href"))?.let { rules += Css.parse(it, rules.size) } }
-        doc.select("style").forEach { rules += Css.parse(it.data(), rules.size) }
+        doc.select(stylesheetLinks).forEach { link -> stylesheet(link.attr("href"))?.let { rules += Css.sheet(it, rules.size) } }
+        doc.select(styleElements).forEach { rules += Css.sheet(it.data(), rules.size) }
         val walker = Walker(Css.compute(doc, rules))
         walker.walk(doc.body(), Context())
         walker.flush()

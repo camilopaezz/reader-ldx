@@ -28,6 +28,15 @@ android {
         debug {
             applicationIdSuffix = ".debug"
         }
+        // The release build signed with the debug key, installable beside the others: for trying and
+        // profiling the app as it really runs (debug builds run Compose several times slower).
+        create("preview") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".preview"
+            matchingFallbacks += "release"
+            isProfileable = true
+        }
     }
 
     compileOptions {
@@ -57,6 +66,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // Applies the libraries' baseline profiles on sideloaded installs too, so Compose starts precompiled.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("dev.chrisbanes.haze:haze:1.6.10")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.jsoup:jsoup:1.24.1")

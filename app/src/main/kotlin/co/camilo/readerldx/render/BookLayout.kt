@@ -32,14 +32,26 @@ import org.readium.r2.shared.util.getOrElse
 data class TocEntry(val title: String, val depth: Int, val anchor: Anchor)
 
 /** Reads chapters, stylesheets and images out of a parsed publication. Readium does the container work. */
+private const val ParsedCharsBudget = 4_000_000
+private const val ImageBytesBudget = 48 * 1024 * 1024
+
+private val linkTag = Regex("<link[^>]+>", RegexOption.IGNORE_CASE)
+private val hrefAttribute = Regex("href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+
 class BookContent(val publication: Publication) {
     val chapterCount get() = publication.readingOrder.size
     val locale: LocaleList? = publication.metadata.languages.firstOrNull()?.let { runCatching { LocaleList(it) }.getOrNull() }
-    private val chapters = LruCache<Int, Chapter>(12)
+    /** Parsed chapters, bounded by text length: a whole novel stays parsed, so a size change only re-sets type. */
+    private val chapters = object : LruCache<Int, Chapter>(ParsedCharsBudget) {
+        override fun sizeOf(key: Int, value: Chapter) = 1 + value.blocks.sumOf { (it as? TextBlock)?.text?.length ?: 0 }
+    }
     private val chapterLock = Mutex()
     private val stylesheets = ConcurrentHashMap<String, String>()
     private val imageSizes = ConcurrentHashMap<String, IntSize>()
-    private val images = LruCache<String, ImageBitmap>(16)
+    /** Decoded images, bounded by memory. */
+    private val images = object : LruCache<String, ImageBitmap>(ImageBytesBudget) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
     private val imageLock = Mutex()
 
     private fun hrefOf(link: Link) = link.url().removeFragment().toString()
@@ -82,15 +94,16 @@ class BookContent(val publication: Publication) {
         val base = link.url()
         val bytes = read(base)
         val parsed = if (bytes == null) Chapter(index, base.toString(), emptyList()) else {
+            val xhtml = bytes.decodeToString()
             val css = mutableMapOf<String, String?>()
             // Stylesheets are prefetched here because the parser runs synchronously.
-            Regex("<link[^>]+>", RegexOption.IGNORE_CASE).findAll(bytes.decodeToString()).forEach { m ->
-                val href = Regex("href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(m.value)?.groupValues?.get(1) ?: return@forEach
+            linkTag.findAll(xhtml).forEach { m ->
+                val href = hrefAttribute.find(m.value)?.groupValues?.get(1) ?: return@forEach
                 if (!m.value.contains("stylesheet", ignoreCase = true)) return@forEach
                 val url = Url(href)?.let { base.resolve(it) } ?: return@forEach
                 css[href] = stylesheets[url.toString()] ?: read(url)?.decodeToString()?.also { stylesheets[url.toString()] = it }
             }
-            val raw = ChapterParser.parse(index, base.toString(), bytes.decodeToString()) { css[it] }
+            val raw = ChapterParser.parse(index, base.toString(), xhtml) { css[it] }
             // Resolve image sources against the chapter so the renderer only sees publication-absolute hrefs.
             Chapter(index, raw.href, raw.blocks.map { block ->
                 if (block is ImageBlock) block.copy(src = Url(block.src)?.let { base.resolve(it).toString() } ?: block.src) else block
@@ -107,8 +120,15 @@ class BookContent(val publication: Publication) {
         if (options.outWidth > 0 && options.outHeight > 0) IntSize(options.outWidth, options.outHeight).also { imageSizes[href] = it } else null
     }
 
-    suspend fun image(href: String): ImageBitmap? = imageLock.withLock { images[href] } ?: withContext(Dispatchers.IO) {
-        read(Url(href) ?: return@withContext null)?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    /** The image decoded at no less than [width] px wide, halving the source as far as that allows. */
+    suspend fun image(href: String, width: Int): ImageBitmap? = imageLock.withLock { images[href] } ?: withContext(Dispatchers.IO) {
+        read(Url(href) ?: return@withContext null)?.let { bytes ->
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= width) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        }
     }?.also { bitmap -> imageLock.withLock { images.put(href, bitmap) } }
 
     private suspend fun read(url: Url): ByteArray? = withContext(Dispatchers.IO) {
@@ -122,8 +142,7 @@ class BookContent(val publication: Publication) {
 }
 
 /** A chapter with every text block measured, used to draw and hit-test its pages. */
-class MeasuredChapter(val chapter: Chapter, val layouts: Array<TextBox?>) {
-}
+class MeasuredChapter(val chapter: Chapter, val layouts: Array<TextBox?>)
 
 /**
  * Every page of the book for one geometry and style. Pages are computed per chapter: the chapter being
@@ -170,9 +189,11 @@ class BookLayout(
             partial = chapters[first]
             Log.i(Tag, "Chapter $first ready in ${System.currentTimeMillis() - started} ms")
         }
+        // One limited view shared by every chapter, so at most four paginate at once.
+        val workers = Dispatchers.Default.limitedParallelism(4)
         coroutineScope {
             (0 until content.chapterCount).filter { chapters[it] == null }.map { index ->
-                async(Dispatchers.Default.limitedParallelism(4)) { chapters[index] = paginate(index) }
+                async(workers) { chapters[index] = paginate(index) }
             }.awaitAll()
         }
         finish()
@@ -209,8 +230,10 @@ class BookLayout(
 
     suspend fun measure(chapter: Int): MeasuredChapter = measureLock.withLock { measured[chapter] } ?: withContext(drawDispatcher) {
         measureLock.withLock { measured[chapter] } ?: run {
+            val started = System.currentTimeMillis()
             val parsed = content.chapter(chapter)
             val layouts = Array(parsed.blocks.size) { i -> (parsed.blocks[i] as? TextBlock)?.let(drawTypesetter::measure) }
+            Log.i(Tag, "Measured chapter $chapter for drawing in ${System.currentTimeMillis() - started} ms")
             MeasuredChapter(parsed, layouts).also { m -> measureLock.withLock { measured.put(chapter, m) } }
         }
     }

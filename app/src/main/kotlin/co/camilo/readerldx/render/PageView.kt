@@ -39,7 +39,7 @@ data class Mark(val span: TextSpan, val color: Color, val underline: Color? = nu
 fun PageView(page: Page, layout: BookLayout, textColor: Color, ruleColor: Color, marks: List<Mark>, modifier: Modifier = Modifier) {
     val measured by produceState<MeasuredChapter?>(null, page.chapter, layout) { value = layout.measure(page.chapter) }
     val bitmaps by produceState<Map<String, ImageBitmap>>(emptyMap(), page) {
-        value = page.items.filterIsInstance<ImageItem>().mapNotNull { item -> layout.content.image(item.src)?.let { item.src to it } }.toMap()
+        value = page.items.filterIsInstance<ImageItem>().mapNotNull { item -> layout.content.image(item.src, item.width.roundToInt())?.let { item.src to it } }.toMap()
     }
     val spoken = remember(page, measured) { measured?.let { PageText.of(page, it) }.orEmpty() }
     // A far jump can land on a chapter that is still being measured; say so instead of a blank page.

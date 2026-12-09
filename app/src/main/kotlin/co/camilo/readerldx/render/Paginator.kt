@@ -51,6 +51,12 @@ private const val MinHyphenatedWord = 5
 /** Line width (in ems) of the measure character positions are read from. */
 private const val PositionChunkEms = 3f
 
+/**
+ * Type size the hyphenation probe runs at. Probe widths are in ems, so the points barely depend on size;
+ * one fixed size makes them exactly the same at every size, so a size change reuses every probed word.
+ */
+private const val HyphenProbePx = 48f
+
 /** Measures (in ems) the hyphenation probe breaks paragraphs at; two catch more of each word's break points. */
 private val HyphenProbeWidths = floatArrayOf(2.6f, 3.4f)
 
@@ -129,7 +135,7 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
         val hyphen = hyphenGlyphs.getOrPut(runStyle) { measurer.measure("-", runStyle, density = geometry.density, skipCache = true) }
         val pos = positions(block, runStyle)
         val fontPx = with(geometry.density) { runStyle.fontSize.toPx() }
-        val hyphens = if (this.style.hyphenate) hyphenationPoints(block, fontPx) else emptySet()
+        val hyphens = if (this.style.hyphenate) hyphenationPoints(block) else emptySet()
         val firstX = with(geometry.density) { style.textIndent?.firstLine?.let { if (it.isEm) it.value * fontPx else it.toPx() } ?: 0f }
         val restX = with(geometry.density) { style.textIndent?.restLine?.let { if (it.isEm) it.value * fontPx else it.toPx() } ?: 0f }
         val lines = ArrayList<SetLine>()
@@ -268,9 +274,9 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
      * Where words may hyphenate, as text offsets. Each distinct word is probed once: the platform sets it
      * alone at a few narrow widths, and any break that draws a hyphen is a hyphenation point.
      */
-    private fun hyphenationPoints(block: TextBlock, fontPx: Float): Set<Int> {
+    private fun hyphenationPoints(block: TextBlock): Set<Int> {
         val text = block.text.text
-        val key = "${locale?.localeList?.joinToString(",") { it.toLanguageTag() }}|${style.font}|$fontPx"
+        val key = "${locale?.localeList?.joinToString(",") { it.toLanguageTag() }}|${style.font}"
         val cache = WordHyphens.getOrPut(key) { ConcurrentHashMap() }
         val words = ArrayList<IntRange>()
         var i = 0
@@ -282,13 +288,14 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             if (i - s >= MinHyphenatedWord && !(text[s].isUpperCase() && (startsSentence(text, s) || text[s + 1].isUpperCase()))) words += s until i
         }
         val missing = words.map { text.substring(it.first, it.last + 1) }.filter { !cache.containsKey(it) }.distinct()
-        if (missing.isNotEmpty()) probe(missing, fontPx).forEachIndexed { k, points -> cache[missing[k]] = points }
+        if (missing.isNotEmpty()) probe(missing).forEachIndexed { k, points -> cache[missing[k]] = points }
         val out = HashSet<Int>()
         for (w in words) cache[text.substring(w.first, w.last + 1)]?.forEach { out += w.first + it }
         return out
     }
 
-    private fun probe(words: List<String>, fontPx: Float): List<IntArray> {
+    private fun probe(words: List<String>): List<IntArray> {
+        val fontPx = HyphenProbePx
         probePaint.typeface = fonts.resolve(ReaderFonts.family(style.font)).value as? Typeface
         probePaint.textSize = fontPx
         val text = words.joinToString("\n")
