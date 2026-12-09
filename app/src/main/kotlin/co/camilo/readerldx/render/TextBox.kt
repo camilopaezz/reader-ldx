@@ -118,20 +118,31 @@ class SetText(
         return n
     }
 
-    /** Drawn x of the left edge of [offset] on [l]. */
-    private fun x(l: SetLine, offset: Int) = l.x + pos[offset] - pos[l.start] + l.word * spacesBefore(l, offset)
+    /**
+     * Drawn x of the left edge of [offset] on [line]: from the line's own measure when drawing (a word
+     * broken inside a ligature or kerning pair is narrower or wider on its own), else from [pos].
+     */
+    private fun x(line: Int, offset: Int): Float {
+        val l = lines[line]
+        val o = offset.coerceIn(l.start, l.end)
+        val natural = lineRuns?.get(line)?.getHorizontalPosition(o - l.start, true) ?: (pos[o] - pos[l.start])
+        return l.x + natural + l.word * spacesBefore(l, o)
+    }
 
     override fun drawnRight(line: Int): Float {
         val l = lines[line]
-        return x(l, l.end) + if (l.hyphen) hyphen.size.width else 0
+        return x(line, l.end) + if (l.hyphen) hyphen.size.width else 0
     }
 
     override fun box(offset: Int): Rect {
         val line = lineForOffset(offset)
         val l = lines[line]
         val o = offset.coerceIn(0, text.length)
-        val left = x(l, o)
-        val width = if (o < text.length) pos[o + 1] - pos[o] + if (text[o] == ' ') l.word else 0f else 0f
+        val left = x(line, o)
+        val width = when {
+            o >= l.end -> 0f
+            else -> x(line, o + 1) - left + if (text[o] == ' ' && o + 1 == l.end) l.word else 0f
+        }
         return Rect(left, lineTop(line), left + width.coerceAtLeast(0f), lineBottom(line))
     }
 
@@ -168,7 +179,7 @@ class SetText(
                     shift += l.word
                 }
             }
-            if (l.hyphen) translate(x(l, l.end), top + (lineHeight - hyphen.size.height) / 2) { drawText(hyphen, color = color) }
+            if (l.hyphen) translate(x(line, l.end), top + (lineHeight - hyphen.size.height) / 2) { drawText(hyphen, color = color) }
         }
     }
 }
@@ -184,11 +195,19 @@ data class SetLine(val start: Int, val end: Int, val next: Int, val x: Float, va
  * [Shrink]; a hyphen costs a little, two in a row cost more, capitalised words are never hyphenated.
  */
 object LineBreaker {
+    private fun lettersBefore(text: String, i: Int, start: Int): Int { var k = i; while (k > start && text[k - 1].isLetter()) k--; return i - k }
+    private fun lettersAfter(text: String, i: Int, stop: Int): Int { var k = i; while (k < stop && text[k].isLetter()) k++; return k - i }
+
     private const val Stretch = .6f
     private const val Shrink = .2f
     private const val HyphenPenalty = 50f
     private const val ExplicitHyphenPenalty = 30f
-    private const val DoubleHyphenDemerits = 3000f
+    private const val DoubleHyphenDemerits = 10000f
+    /** A hyphen on a paragraph's second-to-last line leaves a stub of a word alone on the last. */
+    private const val FinalHyphenDemerits = 8000f
+    /** Letters a hyphenated word keeps before and after the break. */
+    private const val MinHead = 2
+    private const val MinTail = 3
     private const val FitnessDemerits = 3000f
     private const val LinePenalty = 10f
 
@@ -221,7 +240,7 @@ object LineBreaker {
             }
             if ((c == '-' || c == '‐' || c == '–' || c == '—') && i > start && i + 1 < stop && text[i - 1].isLetter() && text[i + 1].isLetter()) {
                 bps += Breakpoint(i + 1, i + 1, Kind.AfterDash)
-            } else if (i in hyphens && i > start) {
+            } else if (i in hyphens && i > start && lettersBefore(text, i, start) >= MinHead && lettersAfter(text, i, stop) >= MinTail) {
                 bps += Breakpoint(i, i, Kind.Hyphen)
             }
             i++
@@ -270,6 +289,7 @@ object LineBreaker {
                     }
                     val prevKind = bps[a.bp].kind
                     if ((bp.kind == Kind.Hyphen || bp.kind == Kind.AfterDash) && (prevKind == Kind.Hyphen || prevKind == Kind.AfterDash) && a.bp != 0) d += DoubleHyphenDemerits
+                    if (last && prevKind == Kind.Hyphen && a.bp != 0) d += FinalHyphenDemerits
                     val fitness = when {
                         ratio < -.5f -> 0
                         ratio <= .5f -> 1

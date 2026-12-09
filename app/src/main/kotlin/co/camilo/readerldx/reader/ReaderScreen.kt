@@ -1,5 +1,6 @@
 package co.camilo.readerldx.reader
 
+import co.camilo.readerldx.render.Page
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
@@ -72,6 +73,9 @@ private val PageMarginBottom = 40.dp
 
 /** Left and right tap zones turn pages; the middle toggles chrome (override 6). */
 const val TapEdgeFraction = .3f
+
+/** Size of the top-end corner that toggles the page's bookmark. */
+private val BookmarkCorner = 56.dp
 
 /**
  * The reader. The page is the content layer and the sole blur source; header, progress panel, sheets and
@@ -211,7 +215,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                     userScrollEnabled = controller.selection == null,
                 ) { index ->
                     val page = pages[index]
-                    Box(Modifier.fillMaxSize().pageGestures(controller, index, pagePadding)) {
+                    Box(Modifier.fillMaxSize().pageGestures(controller, index, page, pagePadding)) {
                         PageView(page, layout, theme.text, theme.rule, marks, Modifier.fillMaxSize().padding(pagePadding))
                         // The ribbon hides while the chrome is open; the panel's bookmark button shows the state then.
                         if (!controller.chromeVisible && controller.bookmarksOn(page, bookmarks).isNotEmpty()) {
@@ -229,8 +233,8 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
  * Taps: edges turn, middle toggles chrome, the footer cycles the progress line, a tap on a highlight opens it.
  * Long press selects a word; dragging afterwards extends the selection.
  */
-private fun Modifier.pageGestures(controller: ReaderController, index: Int, padding: PaddingValues): Modifier = this
-    .pointerInput(index, padding) {
+private fun Modifier.pageGestures(controller: ReaderController, index: Int, page: Page, padding: PaddingValues): Modifier = this
+    .pointerInput(index, page, padding) {
         val left = padding.calculateLeftPadding(LayoutDirection.Ltr).toPx()
         val top = padding.calculateTopPadding().toPx()
         val bottom = padding.calculateBottomPadding().toPx()
@@ -241,6 +245,8 @@ private fun Modifier.pageGestures(controller: ReaderController, index: Int, padd
                     controller.selection != null -> controller.clearSelection()
                     controller.chromeVisible -> controller.chromeVisible = false
                     offset.y > size.height - bottom && fraction in TapEdgeFraction..(1 - TapEdgeFraction) -> controller.cycleProgress()
+                    // The top-end corner, above the text, is where the ribbon hangs: a tap there sets or clears it.
+                    offset.x > size.width - BookmarkCorner.toPx() && offset.y < maxOf(top, BookmarkCorner.toPx()) -> controller.toggleBookmark(page)
                     // A tap on a highlight opens it, even near an edge; elsewhere the edges turn and the middle shows the chrome.
                     controller.openHighlightAt(index, Offset(offset.x - left, offset.y - top)) -> Unit
                     fraction < TapEdgeFraction -> controller.turn(-1)

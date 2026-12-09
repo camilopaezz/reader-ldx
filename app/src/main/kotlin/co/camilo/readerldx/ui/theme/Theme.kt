@@ -41,7 +41,8 @@ internal val LightColors = lightColorScheme(
 /** Chrome for the Sepia page: neutrals pulled from its paper (#F4ECD8) and ink (#4A3B2C), no pink or peach. */
 val SepiaColors = lightColorScheme(
     primary = Color(0xFF6E5530), onPrimary = Color.White,
-    primaryContainer = Color(0xFFEADBB8), onPrimaryContainer = Color(0xFF2A1F0D),
+    // Deep enough to read as "selected" against the paper-toned containers, like the other themes' accents.
+    primaryContainer = Color(0xFFD6BC85), onPrimaryContainer = Color(0xFF2A1F0D),
     secondary = Color(0xFF6A5B44), onSecondary = Color.White,
     secondaryContainer = Color(0xFFD9C79F), onSecondaryContainer = Color(0xFF2A2214),
     tertiary = Color(0xFF55633A), onTertiary = Color.White,

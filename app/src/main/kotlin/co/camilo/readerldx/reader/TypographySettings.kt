@@ -146,10 +146,13 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
                 border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             ) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Aa", style = TextStyle(fontFamily = family, fontSize = 28.sp), modifier = Modifier.clearAndSetSemantics {})
+                    // Fixed slots: each family has its own line metrics, so samples and names would sit at different heights.
+                    Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
+                        Text("Aa", style = TextStyle(fontFamily = family, fontSize = 28.sp, lineHeight = 36.sp), modifier = Modifier.clearAndSetSemantics {})
+                    }
                     Text(
                         // One word a line, never wrapped inside a word: a long word shrinks the label instead.
-                        font.label.replace(' ', '\n'), style = TextStyle(fontFamily = family, fontSize = 13.sp), maxLines = 2, minLines = 2, softWrap = false,
+                        font.label.replace(' ', '\n'), style = TextStyle(fontFamily = family, fontSize = 13.sp, lineHeight = 16.sp), maxLines = 2, minLines = 2, softWrap = false,
                         autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 13.sp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
                     )
@@ -187,9 +190,9 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
     // Reset offers its own undo until the sheet closes.
     var beforeReset by remember { mutableStateOf<ReaderStyle?>(null) }
     val undo = beforeReset
-    if (undo != null) TextButton(onClick = { update(undo); beforeReset = null }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp)) {
+    if (undo != null) TextButton(onClick = { update(undo); beforeReset = null }, Modifier.padding(start = 4.dp, top = 12.dp).heightIn(min = 48.dp)) {
         Text(stringResource(R.string.undo_reset))
-    } else if (style != ReaderStyle()) TextButton(onClick = { beforeReset = style; update(ReaderStyle()) }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp)) {
+    } else if (style != ReaderStyle()) TextButton(onClick = { beforeReset = style; update(ReaderStyle()) }, Modifier.padding(start = 4.dp, top = 12.dp).heightIn(min = 48.dp)) {
         Text(stringResource(R.string.reset_text_settings))
     }
 }

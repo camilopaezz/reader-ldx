@@ -39,7 +39,7 @@ private const val PositionChunkEms = 3f
 private val HyphenProbeWidths = floatArrayOf(2.6f, 3.4f)
 
 /** Below this measure (in ems of the block's type) lines are set ragged. */
-const val MinJustifiedMeasureEm = 12f
+const val MinJustifiedMeasureEm = 14f
 
 /** Page area in pixels after margins, plus the density used to convert ems and sps. */
 data class PageGeometry(val size: IntSize, val density: Density) {
@@ -128,7 +128,15 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
         val lineRuns = if (!forDrawing) null else Array(lines.size) { i ->
             measurer.measure(block.text.subSequence(lines[i].start, lines[i].end), runStyle, constraints = Constraints(), density = geometry.density, skipCache = true)
         }
-        return SetText(text, pos, hyphen, lines, hyphen.getLineBottom(0) - hyphen.getLineTop(0), lineRuns)
+        // Justified lines take their spacing from how wide they really draw, so each meets the margin exactly.
+        val drawn = if (lineRuns == null) lines else lines.mapIndexed { i, l ->
+            if (l.word == 0f) return@mapIndexed l
+            val spaces = (l.start until l.end).count { text[it] == ' ' }
+            if (spaces == 0) return@mapIndexed l
+            val natural = lineRuns[i].getHorizontalPosition(l.end - l.start, true) + if (l.hyphen) hyphen.size.width else 0
+            l.copy(word = (width - l.x - natural) / spaces)
+        }
+        return SetText(text, pos, hyphen, drawn, hyphen.getLineBottom(0) - hyphen.getLineTop(0), lineRuns)
     }
 
     private val spaceAdvances = HashMap<TextStyle, Float>()
@@ -172,8 +180,16 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             run.copyInto(widths, s)
             s = e
         }
+        // A ligature's advance comes on its first character; share it out so a break inside one measures right.
+        var i = 0
+        while (i < text.length) {
+            var j = i + 1
+            while (j < text.length && widths[j] == 0f && text[j].isLetter()) j++
+            if (j - i > 1 && text[i].isLetter()) { val share = widths[i] / (j - i); for (k in i until j) widths[k] = share }
+            i = j
+        }
         val pos = FloatArray(text.length + 1)
-        for (i in text.indices) pos[i + 1] = pos[i] + if (text[i] == '\n') 0f else widths[i]
+        for (k in text.indices) pos[k + 1] = pos[k] + if (text[k] == '\n') 0f else widths[k]
         return pos
     }
 

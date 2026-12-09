@@ -1,5 +1,10 @@
 package co.camilo.readerldx.ui.common
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -135,18 +140,25 @@ fun BoxScope.GlassSheet(
                 }
                 // The handle stays put; the options scroll under it, fading at an edge where more continues.
                 val scroll = rememberScrollState()
-                Box(Modifier.weight(1f, fill = false)) {
-                    Column(Modifier.verticalScroll(scroll).padding(bottom = 16.dp), content = content)
-                    val fade = MaterialTheme.colorScheme.surfaceContainer
-                    if (scroll.canScrollBackward) Box(
-                        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(20.dp)
-                            .background(Brush.verticalGradient(listOf(fade.copy(alpha = .9f), fade.copy(alpha = 0f)))),
-                    )
-                    if (scroll.canScrollForward) Box(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
-                            .background(Brush.verticalGradient(listOf(fade.copy(alpha = 0f), fade.copy(alpha = .9f)))),
-                    )
-                }
+                // The content itself fades (a mask, not a tinted band), so it melts into whatever glass is behind.
+                Column(
+                    Modifier.weight(1f, fill = false)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            val top = if (scroll.canScrollBackward) 20.dp.toPx() / size.height else 0f
+                            val bottom = if (scroll.canScrollForward) 28.dp.toPx() / size.height else 0f
+                            if (top > 0f || bottom > 0f) drawRect(
+                                Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = if (top > 0f) 0f else 1f), top to Color.Black,
+                                    1f - bottom to Color.Black, 1f to Color.Black.copy(alpha = if (bottom > 0f) 0f else 1f),
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                        .verticalScroll(scroll).padding(bottom = 16.dp),
+                    content = content,
+                )
             }
         }
     }

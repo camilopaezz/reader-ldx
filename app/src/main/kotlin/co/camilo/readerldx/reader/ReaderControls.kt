@@ -1,5 +1,9 @@
 package co.camilo.readerldx.reader
 
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.animateFloatAsState
@@ -205,8 +209,9 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         enter = fadeIn(effects), exit = fadeOut(effects),
     ) {
         // The panel's measured height already includes the bottom inset, so sit 12 dp above it; otherwise float above the inset.
-        // Without the chrome it floats above the progress line, which stays readable under it.
-        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.floatingBottomPadding().padding(bottom = 28.dp)
+        // Without the chrome it sits just above the progress line's 40 dp band, measured from the same safe inset.
+        val safeBottom = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateBottomPadding()
+        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.padding(bottom = safeBottom + 40.dp + 4.dp)
         Box(place, contentAlignment = Alignment.Center) {
             GlassSurface {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -299,19 +304,25 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                     if (complete && chapterStarts != null) Canvas(Modifier.matchParentSize()) {
                         val active = size.width * state.value
                         val tick = Size(1.5.dp.toPx(), size.height / 3)
-                        // Books with many short chapters would read as a barcode; keep ticks at least 8 dp apart.
-                        val minGap = 8.dp.toPx()
-                        var previous = -minGap
-                        chapterStarts.drop(1).forEach { start ->
+                        val starts = chapterStarts.drop(1)
+                        // Many short chapters would read as a ruler, not landmarks: ticks only when they stand well apart.
+                        if (starts.isNotEmpty() && size.width / (starts.size + 1) >= 10.dp.toPx()) starts.forEach { start ->
                             val x = size.width * start / last
-                            if (x - previous < minGap) return@forEach
-                            previous = x
                             drawRoundRect(
                                 (if (x < active) colors.activeTickColor else colors.inactiveTickColor).copy(alpha = .6f),
                                 topLeft = Offset(x - tick.width / 2, (size.height - tick.height) / 2), size = tick,
                                 cornerRadius = CornerRadius(tick.width / 2),
                             )
                         }
+                        // The chapter under the thumb, as a bar beneath the track: where it starts and ends.
+                        val from = chapterStarts.getOrNull(chapter) ?: return@Canvas
+                        val to = chapterStarts.getOrNull(chapter + 1) ?: (last + 1)
+                        val bar = 3.dp.toPx()
+                        drawRoundRect(
+                            colors.activeTrackColor,
+                            topLeft = Offset(size.width * from / last, size.height + 3.dp.toPx()),
+                            size = Size((size.width * (to - from) / last).coerceAtLeast(bar), bar), cornerRadius = CornerRadius(bar / 2),
+                        )
                     }
                 }
             },
@@ -323,11 +334,11 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
             val padding = if (stacked) ButtonDefaults.ContentPadding else PaddingValues(horizontal = 12.dp)
             // Navigation reads lighter than state: outlined, so the panel's one filled control is the bookmark when set.
             OutlinedButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
-                if (stacked) Icon(Icons.Outlined.FormatListBulleted, null, Modifier.size(18.dp).padding(end = 0.dp))
+                if (stacked) Icon(Icons.Outlined.FormatListBulleted, null, Modifier.size(24.dp))
                 Text(stringResource(R.string.reader_contents), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
-                if (stacked) Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, Modifier.size(18.dp))
+                if (stacked) Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, Modifier.size(24.dp))
                 Text(stringResource(R.string.reader_notebook), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -336,7 +347,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
             buttons(Modifier.fillMaxWidth())
             val colors = if (bookmarked) ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) else ButtonDefaults.filledTonalButtonColors()
             val content: @Composable RowScope.() -> Unit = {
-                Icon(bookmarkIcon, null, Modifier.size(18.dp))
+                Icon(bookmarkIcon, null, Modifier.size(24.dp))
                 Text(stringResource(if (bookmarked) R.string.bookmark_remove_short else R.string.bookmark_short), Modifier.padding(start = 8.dp))
             }
             if (bookmarked) FilledTonalButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = colors, content = content)
@@ -486,7 +497,8 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
     // As wide as its actions, not the screen: it reads as a menu attached to the text.
     GlassSurface(Modifier.padding(horizontal = GlassTokens.Gutter), shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.width(IntrinsicSize.Max).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            // Swatches spread across the menu; the delete slot is always reserved, so picking a color never shifts the row.
+            Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 HighlightColor.entries.forEach { color ->
                     val selected = active?.color == color
                     val label = stringResource(R.string.highlight_color, colorName(color))
@@ -502,8 +514,7 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                         )
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                if (active != null) IconButton(onClick = {
+                if (active == null) Spacer(Modifier.size(48.dp)) else IconButton(onClick = {
                     controller.book.annotations.removeHighlight(active.id)
                     controller.clearSelection()
                     scope.launch {

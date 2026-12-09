@@ -151,7 +151,7 @@ fun ContentsPane(controller: ReaderController) {
                         .padding(start = 16.dp + 16.dp * entry.depth.coerceAtMost(3), end = 16.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(entry.title, Modifier.weight(1f), style = if (entry.depth == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
+                    Text(controller.chapterLabel(entry.title) ?: entry.title, Modifier.weight(1f), style = if (entry.depth == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
                     if (page != null) Text(page.toString(), style = MaterialTheme.typography.labelMedium, color = LocalContentColor.current.copy(alpha = .75f), modifier = Modifier.padding(start = 12.dp))
                 }
             }
@@ -206,11 +206,10 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
         }
     }) {
         item {
-            // One row of type filters and one of colors; they scroll edge to edge, past the gutter.
-            // One row: type filters, then color filters as dots.
+            // One row: type filters, then color filters; it scrolls edge to edge, past the gutter.
             Row(
                 Modifier.bleed(GlassTokens.Gutter).horizontalScroll(rememberScrollState()).padding(start = GlassTokens.Gutter, end = GlassTokens.Gutter, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 NotebookFilter.entries.forEach { f ->
                     FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) })
