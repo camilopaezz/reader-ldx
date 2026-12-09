@@ -91,6 +91,8 @@ object ChapterParser {
         private var pendingSpace = false
         private var lastChar: Char? = null
         private var pendingBreak = false
+        /** Inline styles still open; a block or image inside them splits the run and the next one reopens them. */
+        private val openStyles = ArrayList<SpanStyle>()
 
         fun flush() {
             val text = builder.toAnnotatedString()
@@ -108,6 +110,7 @@ object ChapterParser {
                 context = context.copy(marginTopEm = null, pageBreakBefore = false)
             }
             builder = AnnotatedString.Builder()
+            openStyles.forEach { builder.pushStyle(it) }
             pendingSpace = false
             lastChar = null
         }
@@ -212,9 +215,9 @@ object ChapterParser {
                 if (props["font-variant"]?.contains("small-caps") == true || props["font-variant-caps"] == "small-caps") add(SpanStyle(fontFeatureSettings = "smcp, c2sc".takeIf { props["text-transform"] == "uppercase" } ?: "smcp"))
                 Css.fontScale(props["font-size"])?.takeIf { it != 1f && tag !in setOf("sup", "sub", "small") }?.let { add(SpanStyle(fontSize = it.em)) }
             }
-            spans.forEach { builder.pushStyle(it) }
+            spans.forEach { builder.pushStyle(it); openStyles += it }
             el.childNodes().forEach { walk(it, ctx) }
-            repeat(spans.size) { builder.pop() }
+            repeat(spans.size) { builder.pop(); openStyles.removeAt(openStyles.lastIndex) }
         }
 
         private fun appendText(raw: String, preformatted: Boolean) {

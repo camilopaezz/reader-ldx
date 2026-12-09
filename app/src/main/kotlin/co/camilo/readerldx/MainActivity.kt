@@ -13,6 +13,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,10 +80,14 @@ class MainActivity : ComponentActivity() {
             ReaderLdxTheme(darkTheme = dark) {
                 val book = open
                 when {
-                    book != null -> ReaderScreen(book, dark, pageKeys) {
-                        open = null
-                        setOpenBook(null)
-                        books = store.recent()
+                    book != null -> {
+                        // The publication holds the EPUB open; it closes when the reader leaves or the activity goes.
+                        DisposableEffect(book) { onDispose { book.content.publication.close() } }
+                        ReaderScreen(book, dark, pageKeys) {
+                            open = null
+                            setOpenBook(null)
+                            books = store.recent()
+                        }
                     }
                     showSettings -> SettingsScreen(settings) { showSettings = false }
                     else -> ShelfScreen(

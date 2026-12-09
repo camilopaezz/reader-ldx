@@ -582,7 +582,7 @@ private fun NoteEditor(controller: ReaderController, theme: ReaderTheme) {
     val existing = controller.activeHighlight?.note.orEmpty()
     var text by rememberSaveable(controller.activeHighlight?.id, controller.selection) { mutableStateOf(existing) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { controller.noteDraft = existing; runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { controller.noteDraft = text; runCatching { focus.requestFocus() } }
     val quote by produceState("", controller.selection) { value = controller.selectedText() }
     Text(stringResource(if (existing.isEmpty()) R.string.add_note else R.string.edit_note), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
     // Same 16 dp text inset as the Aa sheet.

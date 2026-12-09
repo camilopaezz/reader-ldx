@@ -56,10 +56,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import co.camilo.readerldx.App
 import co.camilo.readerldx.book.OpenBook
 import co.camilo.readerldx.book.Orientation
+import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.Mark
 import co.camilo.readerldx.render.Page
 import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageView
+import co.camilo.readerldx.render.TextSpan
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import co.camilo.readerldx.ui.theme.SepiaColors
@@ -95,14 +97,31 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
     var savedPane by rememberSaveable { mutableStateOf(ReaderPane.Page.name) }
     var savedTypography by rememberSaveable { mutableStateOf(false) }
     var savedChrome by rememberSaveable { mutableStateOf(false) }
+    // The note being written: its passage and highlight; the editor keeps the draft text itself.
+    var savedNote by rememberSaveable { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(controller) {
         if (controller.pane == ReaderPane.Page) controller.pane = ReaderPane.valueOf(savedPane).takeIf { it != ReaderPane.Search } ?: ReaderPane.Page
         if (savedTypography) controller.sheet = ReaderSheet.Typography
         if (savedChrome) controller.chromeVisible = true
-        snapshotFlow { Triple(controller.pane, controller.sheet, controller.chromeVisible) }.collect { (pane, sheet, chrome) ->
+        savedNote?.let { note ->
+            val n = note[0].split(',').map(String::toInt)
+            controller.selection = TextSpan(Anchor(n[0], n[1], n[2]), Anchor(n[3], n[4], n[5]))
+            controller.activeHighlight = note.getOrNull(1)?.let { id -> book.annotations.highlights.value.find { it.id == id } }
+            controller.sheet = ReaderSheet.Note
+        }
+        snapshotFlow {
+            val span = controller.selection
+            val note = if (controller.sheet == ReaderSheet.Note && span != null) listOfNotNull(
+                listOf(span.start.chapter, span.start.block, span.start.char, span.end.chapter, span.end.block, span.end.char).joinToString(","),
+                controller.activeHighlight?.id,
+            ) else null
+            Triple(controller.pane, controller.sheet, controller.chromeVisible) to note
+        }.collect { (state, note) ->
+            val (pane, sheet, chrome) = state
             savedPane = pane.name
             savedTypography = sheet == ReaderSheet.Typography
             savedChrome = chrome
+            savedNote = note
         }
     }
 

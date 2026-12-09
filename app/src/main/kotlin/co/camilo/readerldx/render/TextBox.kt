@@ -268,7 +268,7 @@ object LineBreaker {
         // Tracking is added after every character but the last, so a line of n letters gains n - 1 gaps.
         fun letterGaps(a: Int, b: Int) = ((b - a) - spaces(a, b) - 1).coerceAtLeast(0)
 
-        fun solve(tolerance: Float, overfull: Boolean): Node? {
+        fun solve(tolerance: Float): Node? {
             var active = mutableListOf(Node(0, 0, 1, 0f, null, 0f))
             for (b in 1 until bps.size) {
                 val bp = bps[b]
@@ -288,10 +288,10 @@ object LineBreaker {
                         else -> if (sw > 0f) (avail - natural) / (sw * Shrink) else -1e4f
                     }
                     // Too long even fully shrunk: this node can't reach any later breakpoint either.
-                    if (ratio < -1f && !overfull) continue
+                    if (ratio < -1f) continue
                     keep += a
                     if (ratio > tolerance && bp.kind != Kind.End) continue
-                    val badness = if (ratio < -1f) 1e6f else 100f * abs(ratio).let { it * it * it }.coerceAtMost(1e4f)
+                    val badness = 100f * abs(ratio).let { it * it * it }.coerceAtMost(1e4f)
                     var d = (LinePenalty + badness).let { it * it }
                     when (bp.kind) {
                         Kind.Hyphen -> d += HyphenPenalty * HyphenPenalty
@@ -319,7 +319,7 @@ object LineBreaker {
             return active.filter { it.bp == bps.lastIndex }.minByOrNull { it.demerits }
         }
 
-        val end = solve(1f, false) ?: solve(1.5f, false) ?: solve(2.5f, false) ?: solve(Float.POSITIVE_INFINITY, false) ?: solve(Float.POSITIVE_INFINITY, true)
+        val end = solve(1f) ?: solve(1.5f) ?: solve(2.5f) ?: solve(Float.POSITIVE_INFINITY)
             ?: return greedy(text, start, stop, pos, width, firstX, restX)
 
         val chosen = generateSequence(end) { it.prev }.toList().reversed().drop(1)

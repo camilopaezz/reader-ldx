@@ -51,4 +51,10 @@ class ChapterParserTest {
         val blocks = parse("<ol><li>One</li><li>Two</li></ol><ul><li>Dot</li></ul>").blocks.map { (it as TextBlock).text.text }
         assertEquals(listOf("1. One", "2. Two", "• Dot"), blocks)
     }
+
+    @Test fun imageInsideStyledInlineSplitsTheParagraph() {
+        val blocks = parse("<p><em>before<img src='x.png'/>after</em></p>").blocks
+        assertEquals(listOf("before", "x.png", "after"), blocks.map { (it as? TextBlock)?.text?.text ?: (it as ImageBlock).src })
+        assertTrue((blocks[2] as TextBlock).text.spanStyles.isNotEmpty())
+    }
 }

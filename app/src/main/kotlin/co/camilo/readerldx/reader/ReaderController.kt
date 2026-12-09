@@ -138,8 +138,10 @@ class ReaderController(
         lastSettle = now
         // Keep the exact spot while it is still on screen: a reflow opens the page containing it, and
         // re-anchoring to that page's start would drift backwards with every size or margin change.
-        if (anchor < page.anchor || anchor >= page.end) anchor = page.anchor
         val flat = list.takeIf { it === layout?.flat }
+        // Before the whole book is paged only one chapter exists: a jump into another waits for the full list.
+        if (flat == null && anchor.chapter != page.chapter) return
+        if (anchor < page.anchor || anchor >= page.end) anchor = page.anchor
         val progression = if (flat != null) index.toDouble() / (flat.size - 1).coerceAtLeast(1) else book.position?.progression ?: 0.0
         if (!justJumped) store.savePosition(book.book.id, ReadingPosition(anchor, progression))
     }
@@ -329,7 +331,8 @@ class ReaderController(
         clearSelection()
     }
 
-    fun bookmarksOn(page: Page, bookmarks: List<Bookmark>) = bookmarks.filter { it.anchor >= page.anchor && it.anchor <= page.end }
+    // A page's end is the next page's start; an image-only page's range is empty, so its start counts.
+    fun bookmarksOn(page: Page, bookmarks: List<Bookmark>) = bookmarks.filter { it.anchor == page.anchor || it.anchor > page.anchor && it.anchor < page.end }
 
     fun toggleBookmark(page: Page) {
         val existing = bookmarksOn(page, book.annotations.bookmarks.value)
