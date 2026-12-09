@@ -1,11 +1,10 @@
 package co.camilo.readerldx.reader
 
-import co.camilo.readerldx.render.Page
-import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -25,26 +24,23 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import co.camilo.readerldx.ui.theme.SepiaColors
-import androidx.compose.material3.MaterialTheme
-import kotlinx.coroutines.delay
-import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -61,10 +57,13 @@ import co.camilo.readerldx.App
 import co.camilo.readerldx.book.OpenBook
 import co.camilo.readerldx.book.Orientation
 import co.camilo.readerldx.render.Mark
+import co.camilo.readerldx.render.Page
 import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageView
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
+import co.camilo.readerldx.ui.theme.SepiaColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 
 /** Page turns never overshoot (override 4 in docs/android-design.md). */
@@ -155,7 +154,7 @@ private fun WindowEffects(controller: ReaderController, keepScreenOn: Boolean, o
             Orientation.Portrait -> ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
             Orientation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
         }
-        onDispose { (activity as Activity).requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
 }
 

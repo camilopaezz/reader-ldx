@@ -8,20 +8,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.em
+import java.util.IdentityHashMap
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
-import java.util.IdentityHashMap
 
 /**
  * A chapter reduced to the blocks the native renderer understands. Structure comes from tags;
  * presentation from the publisher-CSS subset in [Css] (see docs/mvp.md → Native renderer).
  */
-class Chapter(val index: Int, val href: String, val blocks: List<Block>, val ids: Map<String, Int> = emptyMap()) {
-    /** Plain text of every text block, for search and time-left estimates. */
-    val charCount: Int by lazy { blocks.sumOf { (it as? TextBlock)?.text?.length ?: 0 } }
-}
+class Chapter(val index: Int, val href: String, val blocks: List<Block>, val ids: Map<String, Int> = emptyMap())
 
 sealed interface Block
 

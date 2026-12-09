@@ -1,12 +1,9 @@
 package co.camilo.readerldx.shelf
 
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -44,30 +42,34 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.StoredBook
 import co.camilo.readerldx.ui.common.GlassScaffold
-import co.camilo.readerldx.ui.common.MenuAction
-import co.camilo.readerldx.ui.common.OverflowMenu
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
 import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.LargeFontScale
+import co.camilo.readerldx.ui.common.MenuAction
+import co.camilo.readerldx.ui.common.OverflowMenu
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.floatingBottomPadding
 import co.camilo.readerldx.ui.common.floatingHeaderPadding
 import co.camilo.readerldx.ui.common.segmentedRowShape
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 private val DockClearance = 52.dp + 32.dp
 
@@ -151,18 +153,18 @@ private fun BookRow(book: StoredBook, index: Int, count: Int, onOpen: () -> Unit
                 else Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f)) {
-                Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = if (LocalDensity.current.fontScale >= 1.5f) 3 else 2, overflow = TextOverflow.Ellipsis)
+                Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = if (LocalDensity.current.fontScale >= LargeFontScale) 3 else 2, overflow = TextOverflow.Ellipsis)
                 book.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 val progress = book.progression
                 val label = progress?.let { stringResource(R.string.shelf_progress, (it * 100).roundToInt()) } ?: stringResource(R.string.shelf_not_started)
                 // Bar and label side by side; at large font scales the label goes under a full-width bar.
-                if (LocalDensity.current.fontScale >= 1.5f) Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (LocalDensity.current.fontScale >= LargeFontScale) Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (progress != null) LinearProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
                     Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (progress != null) LinearProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.weight(1f), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
                     // A fixed label column keeps every bar ending at the same x.
-                    Text(label, Modifier.widthIn(min = 64.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    Text(label, Modifier.widthIn(min = 64.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, textAlign = TextAlign.End)
                 }
             }
             OverflowMenu(stringResource(R.string.more_for, book.title), listOf(MenuAction(stringResource(R.string.remove), Icons.Outlined.Delete, destructive = true, onClick = onRemove)))

@@ -2,7 +2,6 @@ package co.camilo.readerldx.ui.theme
 
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -12,14 +11,6 @@ import co.camilo.readerldx.R
 private val InterfaceFont = FontFamily(
     Font(R.font.adwaita_sans_regular, FontWeight.Normal),
     Font(R.font.adwaita_sans_medium, FontWeight.Medium),
-)
-
-val BrandStyle = TextStyle(
-    fontFamily = InterfaceFont,
-    fontWeight = FontWeight.Medium,
-    fontSize = 22.sp,
-    lineHeight = 28.sp,
-    letterSpacing = (-0.6).sp,
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

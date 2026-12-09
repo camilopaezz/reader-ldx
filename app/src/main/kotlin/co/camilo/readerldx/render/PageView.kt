@@ -1,24 +1,23 @@
 package co.camilo.readerldx.render
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
@@ -62,7 +61,7 @@ fun PageView(page: Page, layout: BookLayout, textColor: Color, ruleColor: Color,
                         mark.underline?.let { color ->
                             val stroke = 1.5f * density
                             box.rects(s, e).forEach { r ->
-                                drawRect(color, Offset(r.left, r.bottom - stroke), androidx.compose.ui.geometry.Size(r.width, stroke))
+                                drawRect(color, Offset(r.left, r.bottom - stroke), Size(r.width, stroke))
                             }
                         }
                     }

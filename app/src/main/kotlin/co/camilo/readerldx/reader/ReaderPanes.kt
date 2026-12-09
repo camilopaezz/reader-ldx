@@ -1,12 +1,14 @@
 package co.camilo.readerldx.reader
 
-import androidx.compose.ui.semantics.heading
-import co.camilo.readerldx.render.ReaderFonts
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -25,26 +28,41 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,64 +71,51 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyItemScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
-import co.camilo.readerldx.ui.common.GlassSnackbarHost
-import co.camilo.readerldx.ui.common.bleed
-import co.camilo.readerldx.ui.common.MenuAction
-import androidx.compose.material.icons.filled.Circle
-import androidx.compose.material.icons.outlined.EditNote
-import co.camilo.readerldx.ui.common.OverflowMenu
-import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.border
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.material3.VerticalDivider
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.Bookmark
 import co.camilo.readerldx.book.Highlight
 import co.camilo.readerldx.book.HighlightColor
 import co.camilo.readerldx.render.Anchor
+import co.camilo.readerldx.render.ReaderFonts
+import co.camilo.readerldx.render.TocEntry
 import co.camilo.readerldx.ui.common.FloatingHeader
 import co.camilo.readerldx.ui.common.FloatingSearchHeader
 import co.camilo.readerldx.ui.common.GlassScaffold
+import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.MenuAction
+import co.camilo.readerldx.ui.common.OverflowMenu
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
+import co.camilo.readerldx.ui.common.bleed
+import co.camilo.readerldx.ui.common.segmentedRowShape
+import kotlinx.coroutines.launch
 
 /** Top padding that clears the floating header. */
 @Composable
@@ -135,7 +140,7 @@ private fun PaneList(header: @Composable () -> Unit, initialItem: Int = 0, snack
 
 @Composable
 fun ContentsPane(controller: ReaderController) {
-    val toc by produceState<List<co.camilo.readerldx.render.TocEntry>?>(null) { value = controller.book.content.toc() }
+    val toc by produceState<List<TocEntry>?>(null) { value = controller.book.content.toc() }
     val currentChapter = controller.anchor.chapter
     val entries0 = toc
     if (entries0 == null) return
@@ -151,7 +156,7 @@ fun ContentsPane(controller: ReaderController) {
             val page = controller.layout?.takeIf { it.flat != null }?.pageOf(entry.anchor)?.plus(1)
             Surface(
                 Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 2.dp),
-                shape = co.camilo.readerldx.ui.common.segmentedRowShape(index, entries.size),
+                shape = segmentedRowShape(index, entries.size),
                 color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
             ) {
@@ -220,18 +225,6 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                 Modifier.bleed(GlassTokens.Gutter).horizontalScroll(rememberScrollState()).padding(start = GlassTokens.Gutter, end = GlassTokens.Gutter, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                // A chip tapped at the row's edge scrolls fully into view.
-                @Composable
-                fun Modifier.revealOnPick(selected: Boolean): Modifier {
-                    val requester = remember { BringIntoViewRequester() }
-                    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-                    val margin = with(LocalDensity.current) { GlassTokens.Gutter.toPx() }
-                    // With the gutter around it, so it doesn't land flush against the screen edge.
-                    LaunchedEffect(selected, size) {
-                        if (selected && size.width > 0) requester.bringIntoView(androidx.compose.ui.geometry.Rect(-margin, 0f, size.width + margin, size.height.toFloat()))
-                    }
-                    return bringIntoViewRequester(requester).onSizeChanged { size = it }
-                }
                 NotebookFilter.entries.forEach { f ->
                     FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) }, modifier = Modifier.revealOnPick(filter == f))
                 }
@@ -357,6 +350,18 @@ private fun LazyItemScope.NotebookCard(
 }
 
 
+/** Scrolls a chip fully into view, gutter included, when it becomes [selected] (it may sit at the row's clipped edge). */
+@Composable
+private fun Modifier.revealOnPick(selected: Boolean): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val margin = with(LocalDensity.current) { GlassTokens.Gutter.toPx() }
+    LaunchedEffect(selected, size) {
+        if (selected && size.width > 0) requester.bringIntoView(Rect(-margin, 0f, size.width + margin, size.height.toFloat()))
+    }
+    return bringIntoViewRequester(requester).onSizeChanged { size = it }
+}
+
 /** Highlight colors as tappable dots; the current one is ringed and checked. */
 @Composable
 private fun ColorDots(theme: ReaderTheme, current: HighlightColor, onPick: (HighlightColor) -> Unit) {
@@ -430,7 +435,7 @@ fun SearchPane(controller: ReaderController) {
                         item(key = index) {
                             Surface(
                                 Modifier.fillMaxWidth().padding(top = if (k == 0) 0.dp else 2.dp),
-                                shape = co.camilo.readerldx.ui.common.segmentedRowShape(k, group.size),
+                                shape = segmentedRowShape(k, group.size),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                             ) {
                                 Column(
@@ -457,11 +462,11 @@ fun SearchPane(controller: ReaderController) {
     LaunchedEffect(Unit) { if (controller.searchQuery.isEmpty()) runCatching { focus.requestFocus() } }
 }
 
-private fun copyText(context: android.content.Context, text: String) {
-    context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("quote", text))
+private fun copyText(context: Context, text: String) {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("quote", text))
 }
 
-private fun shareText(context: android.content.Context, text: String, title: String, author: String?) {
+private fun shareText(context: Context, text: String, title: String, author: String?) {
     val body = "“$text”\n\n— ${listOfNotNull(author, title).joinToString(", ")}"
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body), null))
 }

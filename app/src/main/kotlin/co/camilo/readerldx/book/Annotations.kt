@@ -2,13 +2,13 @@ package co.camilo.readerldx.book
 
 import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.TextSpan
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.util.UUID
 
 enum class HighlightColor { Yellow, Blue, Pink, Orange }
 

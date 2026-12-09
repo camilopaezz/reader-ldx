@@ -1,6 +1,5 @@
 package co.camilo.readerldx.ui.common
 
-import androidx.compose.foundation.layout.Spacer
 import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,31 +25,43 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -239,26 +249,37 @@ fun FloatingSearchHeader(
     backLabel: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+    focusRequester: FocusRequester? = null,
     clearLabel: String? = null,
 ) {
     Row(modifier.floatingHeaderPadding()) {
         GlassSurface(Modifier.fillMaxWidth()) {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = if (clearLabel != null && query.isNotEmpty()) 0.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
+                // The field owns what is typed. [query] is pushed back into it only when it changes from outside
+                // (cleared, say), never when it is just catching up with typing, or keystrokes would be lost.
+                val field = rememberTextFieldState(query)
+                val synced = remember { object { var text = query } }
+                val latestOnChange by rememberUpdatedState(onQueryChange)
+                LaunchedEffect(field) {
+                    snapshotFlow { field.text.toString() }.collect { text ->
+                        if (text != synced.text) { synced.text = text; latestOnChange(text) }
+                    }
+                }
+                LaunchedEffect(query) { if (query != synced.text) { synced.text = query; field.setTextAndPlaceCursorAtEnd(query) } }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    androidx.compose.foundation.text.BasicTextField(
-                        query, onQueryChange,
+                    BasicTextField(
+                        field,
                         modifier = Modifier.fillMaxWidth().then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                         textStyle = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        singleLine = true,
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     )
                 }
                 if (clearLabel != null && query.isNotEmpty()) IconButton(onClick = { onQueryChange(""); focusRequester?.requestFocus() }, modifier = Modifier.size(GlassTokens.HeaderHeight)) {
-                    Icon(androidx.compose.material.icons.Icons.Default.Close, clearLabel)
+                    Icon(Icons.Default.Close, clearLabel)
                 }
             }
         }

@@ -1,25 +1,25 @@
 package co.camilo.readerldx.book
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import android.util.Size
 import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.BookContent
 import co.camilo.readerldx.render.ReaderStyle
-import android.graphics.Bitmap
-import android.util.Size
-import org.readium.r2.shared.publication.services.coverFitting
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.readium.r2.shared.publication.services.coverFitting
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.http.DefaultHttpClient
 import org.readium.r2.shared.util.toUrl
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.DefaultPublicationParser
-import java.io.File
-import java.security.MessageDigest
 
 /** A book on disk plus what we remember about it. */
 data class StoredBook(val id: String, val file: File, val title: String, val author: String?, val progression: Double?, val lastOpened: Long, val cover: File?)

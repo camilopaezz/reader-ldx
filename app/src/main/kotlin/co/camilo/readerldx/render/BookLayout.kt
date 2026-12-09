@@ -9,9 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.IntSize
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -26,8 +27,6 @@ import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.getOrElse
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /** A table-of-contents entry resolved to a reading position. */
 data class TocEntry(val title: String, val depth: Int, val anchor: Anchor)
@@ -204,8 +203,6 @@ class BookLayout(
         for (i in start until end) if (pages[i].anchor <= anchor) result = i else break
         return result.coerceAtMost((pages.size - 1).coerceAtLeast(0))
     }
-
-    fun chapterOf(page: Int): Int = chapterStarts.indexOfLast { it <= page }.coerceAtLeast(0)
 
     /** The measured chapter if it is already cached (it is for any page on screen). */
     fun peek(chapter: Int): MeasuredChapter? = measured[chapter]

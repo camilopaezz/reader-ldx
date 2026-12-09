@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
+import kotlin.math.abs
 
 /**
  * A measured paragraph as the pages use it: lines, their character ranges and heights, where each
@@ -290,7 +291,7 @@ object LineBreaker {
                     if (ratio < -1f && !overfull) continue
                     keep += a
                     if (ratio > tolerance && bp.kind != Kind.End) continue
-                    val badness = if (ratio < -1f) 1e6f else 100f * kotlin.math.abs(ratio).let { it * it * it }.coerceAtMost(1e4f)
+                    val badness = if (ratio < -1f) 1e6f else 100f * abs(ratio).let { it * it * it }.coerceAtMost(1e4f)
                     var d = (LinePenalty + badness).let { it * it }
                     when (bp.kind) {
                         Kind.Hyphen -> d += HyphenPenalty * HyphenPenalty
@@ -306,7 +307,7 @@ object LineBreaker {
                         ratio <= 1f -> 2
                         else -> 3
                     }
-                    if (a.bp != 0 && kotlin.math.abs(fitness - a.fitness) > 1) d += FitnessDemerits
+                    if (a.bp != 0 && abs(fitness - a.fitness) > 1) d += FitnessDemerits
                     val total = a.demerits + d
                     val current = best[fitness]
                     if (current == null || total < current.demerits) best[fitness] = Node(b, a.line + 1, fitness, total, a, ratio)

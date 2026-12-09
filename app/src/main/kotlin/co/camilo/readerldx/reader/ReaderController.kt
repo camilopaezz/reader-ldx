@@ -1,11 +1,11 @@
 package co.camilo.readerldx.reader
 
-import co.camilo.readerldx.render.TextItem
 import android.content.Context
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.BookStore
 import co.camilo.readerldx.book.Bookmark
@@ -22,13 +22,14 @@ import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageText
 import co.camilo.readerldx.render.ReaderStyle
 import co.camilo.readerldx.render.TextBlock
+import co.camilo.readerldx.render.TextItem
 import co.camilo.readerldx.render.TextSpan
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 
 enum class ReaderPane { Page, Contents, Notebook, Search }
 
@@ -73,8 +74,7 @@ class ReaderController(
     var searching by mutableStateOf(false)
         private set
 
-    /** The pager currently on screen; set by the composable that owns it. */
-    /** The live pager and the page list it was built for; indices are only meaningful against that list. */
+    /** The live pager on screen and the page list it was built for; indices are only meaningful against that list. */
     var pager: PagerState? by mutableStateOf(null)
         private set
     private var pagerPages: List<Page>? by mutableStateOf(null)
@@ -204,7 +204,7 @@ class ReaderController(
     fun clearSelection() { selection = null; activeHighlight = null; selectionAnchor = null }
 
     /** The fixed end of a selection being extended by dragging. */
-    private var selectionAnchor: co.camilo.readerldx.render.Anchor? = null
+    private var selectionAnchor: Anchor? = null
 
     fun cycleProgress() {
         // Off is a switch in the Aa sheet; tapping an invisible line to bring it back would be a riddle.
@@ -212,7 +212,7 @@ class ReaderController(
         settings.updateProgressMode(modes[(modes.indexOf(settings.progressMode) + 1) % modes.size])
     }
 
-    fun selectWordAt(index: Int, point: androidx.compose.ui.geometry.Offset) {
+    fun selectWordAt(index: Int, point: Offset) {
         val page = pages?.getOrNull(index) ?: return
         val m = layout?.peek(page.chapter) ?: return
         val hit = PageText.anchorAt(page, m, point) ?: return
@@ -224,7 +224,7 @@ class ReaderController(
     }
 
     /** Moves one end of the selection to the text under [point], keeping the other end fixed. */
-    fun extendSelection(index: Int, point: androidx.compose.ui.geometry.Offset, moveEnd: Boolean) {
+    fun extendSelection(index: Int, point: Offset, moveEnd: Boolean) {
         val page = pages?.getOrNull(index) ?: return
         val m = layout?.peek(page.chapter) ?: return
         val current = selection ?: return
@@ -235,7 +235,7 @@ class ReaderController(
     }
 
     /** Opens [h]'s note from the notebook, over its page. */
-    fun editNote(h: co.camilo.readerldx.book.Highlight) {
+    fun editNote(h: Highlight) {
         jumpTo(h.span.start)
         selection = h.span
         activeHighlight = h
@@ -257,7 +257,7 @@ class ReaderController(
     }
 
     /** Opens the highlight under [point], if any. Returns whether one was opened. */
-    fun openHighlightAt(index: Int, point: androidx.compose.ui.geometry.Offset): Boolean {
+    fun openHighlightAt(index: Int, point: Offset): Boolean {
         val page = pages?.getOrNull(index) ?: return false
         val m = layout?.peek(page.chapter) ?: return false
         val hit = PageText.anchorAt(page, m, point) ?: return false

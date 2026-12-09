@@ -27,10 +27,10 @@ import co.camilo.readerldx.reader.ReaderScreen
 import co.camilo.readerldx.settings.SettingsScreen
 import co.camilo.readerldx.shelf.ShelfScreen
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
+import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val incoming = MutableStateFlow<Uri?>(null)

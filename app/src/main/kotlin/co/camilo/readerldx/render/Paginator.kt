@@ -1,12 +1,17 @@
 package co.camilo.readerldx.render
 
 import android.content.Context
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.intl.LocaleList
@@ -21,13 +26,17 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import java.util.Arrays
+import java.util.Locale
+import java.util.TreeSet
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 
 /**
  * Hyphenation points of each word seen so far, as offsets into the word, per locale, font and size:
  * shared by every typesetter, so each chapter and each repagination only probes words it hasn't met.
  */
-private val WordHyphens = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, IntArray>>()
+private val WordHyphens = ConcurrentHashMap<String, ConcurrentHashMap<String, IntArray>>()
 
 /** Whether the word at [s] opens a sentence: nothing but quotes, brackets and spaces since the last full stop. */
 private fun startsSentence(text: String, s: Int): Boolean {
@@ -75,12 +84,12 @@ class Page(val chapter: Int, val items: List<PageItem>, val anchor: Anchor, val 
 
 /**
  * Measures blocks with exactly the same parameters for pagination and drawing, so a page's line window
- * always matches. One instance per thread: [TextMeasurer] is not shared.
+ * always matches. One instance per thread: [TextMeasurer] is not shared. [forDrawing] also measures each
+ * justified line on its own, which only drawing needs.
  */
-/** [forDrawing] also measures each justified line on its own, which only drawing needs. */
 class Typesetter(context: Context, private val geometry: PageGeometry, private val style: ReaderStyle, private val locale: LocaleList?, private val forDrawing: Boolean = false) {
     private val fonts = createFontFamilyResolver(context)
-    private val measurer = TextMeasurer(fonts, geometry.density, LayoutDirection.Ltr, cacheSize = 0)
+    private val measurer = TextMeasurer(fonts, LocaleList(Locale.getDefault().toLanguageTag()), geometry.density, LayoutDirection.Ltr, cacheSize = 0)
     private val em = with(geometry.density) { style.fontSize.sp.toPx() }
     val width = geometry.size.width.toFloat()
     val height = geometry.size.height.toFloat()
@@ -159,10 +168,10 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
         return paintPositions(block, runStyle) ?: composePositions(block, runStyle)
     }
 
-    private val runPaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    private val runPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         locale?.let { list -> textLocales = android.os.LocaleList.forLanguageTags(list.localeList.joinToString(",") { it.toLanguageTag() }) }
     }
-    private val faces = HashMap<Pair<FontWeight, FontStyle>, android.graphics.Typeface?>()
+    private val faces = HashMap<Pair<FontWeight, FontStyle>, Typeface?>()
 
     /**
      * Positions straight from the platform paint, one shaping call per style run: much cheaper than a full
@@ -186,7 +195,7 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             var e = s + 1
             while (e < text.length && weights[e] == weights[s] && slants[e] == slants[s]) e++
             paint.typeface = faces.getOrPut(weights[s] to slants[s]) {
-                fonts.resolve(runStyle.fontFamily, weights[s], slants[s]).value as? android.graphics.Typeface
+                fonts.resolve(runStyle.fontFamily, weights[s], slants[s]).value as? Typeface
             }
             val run = FloatArray(e - s)
             paint.getTextWidths(text, s, e, run)
@@ -244,7 +253,7 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
         return pos
     }
 
-    private val probePaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    private val probePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         locale?.let { list -> textLocales = android.os.LocaleList.forLanguageTags(list.localeList.joinToString(",") { it.toLanguageTag() }) }
     }
 
@@ -262,7 +271,7 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
     private fun hyphenationPoints(block: TextBlock, fontPx: Float): Set<Int> {
         val text = block.text.text
         val key = "${locale?.localeList?.joinToString(",") { it.toLanguageTag() }}|${style.font}|$fontPx"
-        val cache = WordHyphens.getOrPut(key) { java.util.concurrent.ConcurrentHashMap() }
+        val cache = WordHyphens.getOrPut(key) { ConcurrentHashMap() }
         val words = ArrayList<IntRange>()
         var i = 0
         while (i < text.length) {
@@ -280,17 +289,19 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
     }
 
     private fun probe(words: List<String>, fontPx: Float): List<IntArray> {
-        probePaint.typeface = fonts.resolve(ReaderFonts.family(style.font)).value as? android.graphics.Typeface
+        probePaint.typeface = fonts.resolve(ReaderFonts.family(style.font)).value as? Typeface
         probePaint.textSize = fontPx
         val text = words.joinToString("\n")
         val starts = IntArray(words.size)
         var at = 0
         words.forEachIndexed { k, w -> starts[k] = at; at += w.length + 1 }
-        val found = Array(words.size) { java.util.TreeSet<Int>() }
+        val found = Array(words.size) { TreeSet<Int>() }
         for (ems in HyphenProbeWidths) {
-            val l = android.text.StaticLayout.Builder.obtain(text, 0, text.length, probePaint, (ems * fontPx).toInt())
-                .setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY)
-                .setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_FULL)
+            // Layout's constant equals LineBreaker's, which lint expects but needs API 29.
+            @android.annotation.SuppressLint("WrongConstant")
+            val l = StaticLayout.Builder.obtain(text, 0, text.length, probePaint, (ems * fontPx).toInt())
+                .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_FULL)
                 .setIncludePad(false)
                 .build()
             for (line in 0 until l.lineCount - 1) {
@@ -300,7 +311,7 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
                 val drawn = l.getLineWidth(line)
                 val chars = probePaint.measureText(text, l.getLineStart(line), e)
                 if (drawn - chars < fontPx * .15f) continue
-                var k = java.util.Arrays.binarySearch(starts, e)
+                var k = Arrays.binarySearch(starts, e)
                 if (k < 0) k = -k - 2
                 found[k] += e - starts[k]
             }
@@ -317,13 +328,13 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
         else -> 1f
     }
 
+    /** Whether body text is set ragged even with justification on, because the measure is too narrow. */
+    val bodyTooNarrowToJustify get() = width / em < MinJustifiedMeasureEm
+
     /**
      * Whether [block] is justified. Narrow measures (big type, deep indents) stay ragged: with few words a
      * line, justification opens rivers wider than any ragged edge.
      */
-    /** Whether body text is set ragged even with justification on, because the measure is too narrow. */
-    val bodyTooNarrowToJustify get() = width / em < MinJustifiedMeasureEm
-
     fun justified(block: TextBlock): Boolean {
         if ((width - indentPx(block)) / (em * scale(block)) < MinJustifiedMeasureEm) return false
         return when (block.align) {

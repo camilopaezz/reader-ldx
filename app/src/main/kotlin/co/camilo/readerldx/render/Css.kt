@@ -1,8 +1,8 @@
 package co.camilo.readerldx.render
 
+import java.util.IdentityHashMap
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import java.util.IdentityHashMap
 
 /**
  * The publisher-CSS subset the renderer honours. Rules are matched with Jsoup's selector engine and

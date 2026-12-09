@@ -15,8 +15,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
-/** Font scale at which row controls with several actions move beneath the text. */
-const val SegmentedStackFontScale = 1.5f
+/** Font scale at which rows stack their controls beneath the text and swatch rows become lists. */
+const val LargeFontScale = 1.5f
 
 /** Space between rows of one segmented group. */
 val SegmentedRowGap = 2.dp

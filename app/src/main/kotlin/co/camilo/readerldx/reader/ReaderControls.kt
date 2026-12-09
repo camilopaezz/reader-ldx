@@ -1,12 +1,5 @@
 package co.camilo.readerldx.reader
 
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.animation.core.animateFloatAsState
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -14,68 +7,86 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ManageSearch
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextFields
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconToggleButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,60 +95,49 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.unit.Density
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material3.OutlinedIconToggleButton
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.material3.SliderState
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import co.camilo.readerldx.render.ReaderFonts
 import co.camilo.readerldx.R
-import co.camilo.readerldx.render.Page
 import co.camilo.readerldx.book.Highlight
 import co.camilo.readerldx.book.HighlightColor
 import co.camilo.readerldx.book.ProgressMode
-import co.camilo.readerldx.render.PageText
 import co.camilo.readerldx.render.ImageItem
+import co.camilo.readerldx.render.Page
+import co.camilo.readerldx.render.PageText
+import co.camilo.readerldx.render.ReaderFonts
 import co.camilo.readerldx.render.TextItem
 import co.camilo.readerldx.ui.common.FloatingActionPanel
 import co.camilo.readerldx.ui.common.FloatingHeader
@@ -145,10 +145,11 @@ import co.camilo.readerldx.ui.common.GlassSheet
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
 import co.camilo.readerldx.ui.common.GlassTokens
-import co.camilo.readerldx.ui.common.floatingBottomPadding
+import co.camilo.readerldx.ui.common.LargeFontScale
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /** Everything in the reader's control layer. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -268,7 +269,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
     val shown = scrubbing?.let { (it * last).roundToInt() } ?: currentPage
     val complete = controller.pages.let { it != null && it === controller.layout?.flat }
     val chapterStarts = controller.layout?.chapterStarts
-    val stacked = LocalDensity.current.fontScale >= 1.5f
+    val stacked = LocalDensity.current.fontScale >= LargeFontScale
     FloatingActionPanel {
         val chapter = controller.pages?.getOrNull(shown)?.chapter ?: 0
         val chapterLabel: @Composable (Modifier) -> Unit = { m ->
@@ -306,7 +307,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                         val tick = Size(1.5.dp.toPx(), size.height / 3)
                         val starts = chapterStarts.drop(1)
                         // Many short chapters would read as a ruler: then only every nth chapter gets a tick, at least 16 dp apart.
-                        val stride = if (starts.isEmpty()) 1 else kotlin.math.ceil(16.dp.toPx() / (size.width / (starts.size + 1))).toInt().coerceAtLeast(1)
+                        val stride = if (starts.isEmpty()) 1 else ceil(16.dp.toPx() / (size.width / (starts.size + 1))).toInt().coerceAtLeast(1)
                         starts.filterIndexed { i, _ -> (i + 1) % stride == 0 }.forEach { start ->
                             val x = size.width * start / last
                             drawRoundRect(
@@ -335,7 +336,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
             val padding = if (stacked) ButtonDefaults.ContentPadding else PaddingValues(horizontal = 12.dp)
             // Navigation reads lighter than state: outlined, so the panel's one filled control is the bookmark when set.
             OutlinedButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
-                if (stacked) Icon(Icons.Outlined.FormatListBulleted, null, Modifier.size(24.dp))
+                if (stacked) Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, null, Modifier.size(24.dp))
                 Text(stringResource(R.string.reader_contents), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
@@ -362,7 +363,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                     checkedContainerColor = MaterialTheme.colorScheme.primary, checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
                 // Same quiet stroke as the Contents and Notebook buttons beside it.
-                border = if (bookmarked) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = if (bookmarked) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) { Icon(bookmarkIcon, bookmarkLabel) }
         }
     }
@@ -554,7 +555,7 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                 action(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.note)) { controller.sheet = ReaderSheet.Note }
                 action(Icons.Outlined.ContentCopy, stringResource(R.string.copy)) { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } }
                 action(Icons.Outlined.Share, stringResource(R.string.action_share)) { scope.launch { shareQuote(context, controller); controller.clearSelection() } }
-                action(Icons.Outlined.ManageSearch, stringResource(R.string.action_search)) {
+                action(Icons.AutoMirrored.Outlined.ManageSearch, stringResource(R.string.action_search)) {
                     scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) }
                 }
                 action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { scope.launch { lookUp(context, controller.selectedText()); controller.clearSelection() } }
@@ -629,7 +630,7 @@ private fun lookUp(context: Context, text: String) {
 }
 
 /** Opens Wikipedia in the browser, in the book's language. The app itself never goes online. */
-private fun wikipedia(context: Context, text: String, locale: androidx.compose.ui.text.intl.LocaleList?) {
+private fun wikipedia(context: Context, text: String, locale: LocaleList?) {
     val lang = locale?.firstOrNull()?.language?.takeIf { it.length == 2 } ?: "en"
     val uri = Uri.parse("https://$lang.wikipedia.org/w/index.php").buildUpon().appendQueryParameter("search", text.take(200)).build()
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }

@@ -1,76 +1,78 @@
 package co.camilo.readerldx.reader
 
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import co.camilo.readerldx.book.ProgressMode
-import androidx.compose.material3.TextButton
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import co.camilo.readerldx.ui.common.bleed
-import co.camilo.readerldx.ui.common.GlassTokens
-import androidx.compose.material3.Surface
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.Orientation
+import co.camilo.readerldx.book.ProgressMode
 import co.camilo.readerldx.book.ReaderThemeChoice
 import co.camilo.readerldx.render.LineSpacing
 import co.camilo.readerldx.render.PageMargins
 import co.camilo.readerldx.render.ReaderFont
 import co.camilo.readerldx.render.ReaderFonts
 import co.camilo.readerldx.render.ReaderStyle
+import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.SegmentedRow
 import co.camilo.readerldx.ui.common.SegmentedSectionLabel
+import co.camilo.readerldx.ui.common.bleed
 
 /** The Aa panel. Options are segmented groups inside the frosted sheet. */
 @Composable
@@ -86,7 +88,7 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
     Text(stringResource(R.string.reader_typography), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
 
     // Theme swatches spread across the sheet; at large font scales they become radio rows (nothing hides off-screen).
-    if (LocalDensity.current.fontScale >= 1.5f) {
+    if (LocalDensity.current.fontScale >= LargeFontScale) {
         ReaderThemeChoice.entries.forEachIndexed { index, choice ->
             val selected = settings.readerTheme == choice
             val sample = if (choice == ReaderThemeChoice.Auto) null else ReaderTheme.resolve(choice, false)
@@ -136,7 +138,7 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
         }
         Text(
             stringResource(R.string.text_size_value, style.fontSize.toInt()), Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
         )
         OutlinedIconButton(onClick = { update(style.copy(fontSize = sizes[(i + 1).coerceAtMost(sizes.lastIndex)])) }, enabled = i < sizes.lastIndex, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Add, stringResource(R.string.larger_text))
@@ -169,7 +171,7 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
                         // One word a line, never wrapped inside a word: a long word shrinks the label instead.
                         font.label.replace(' ', '\n'), style = TextStyle(fontFamily = family, fontSize = 13.sp, lineHeight = 16.sp), maxLines = 2, minLines = 2, softWrap = false,
                         autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 13.sp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }
@@ -218,7 +220,7 @@ private fun <T> Choice(title: String, options: List<T>, selected: T, label: @Com
         // Quieter than the section headings above it: these name one control each.
         Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
         // Segmented buttons clip their labels at large font scales; radio rows don't.
-        if (LocalDensity.current.fontScale >= 1.5f) {
+        if (LocalDensity.current.fontScale >= LargeFontScale) {
             options.forEachIndexed { i, option ->
                 SegmentedRow(
                     i, options.size, label(option),
