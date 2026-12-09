@@ -17,6 +17,7 @@ import co.camilo.readerldx.book.ReadingPosition
 import co.camilo.readerldx.book.Settings
 import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.BookLayout
+import co.camilo.readerldx.render.ImageItem
 import co.camilo.readerldx.render.Page
 import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageText
@@ -331,8 +332,11 @@ class ReaderController(
         clearSelection()
     }
 
-    // A page's end is the next page's start; an image-only page's range is empty, so its start counts.
-    fun bookmarksOn(page: Page, bookmarks: List<Bookmark>) = bookmarks.filter { it.anchor == page.anchor || it.anchor > page.anchor && it.anchor < page.end }
+    // A page's end is the next page's start, unless the page ends with an image: then the end is that image's anchor.
+    fun bookmarksOn(page: Page, bookmarks: List<Bookmark>): List<Bookmark> {
+        val endsWithImage = page.items.lastOrNull() is ImageItem
+        return bookmarks.filter { it.anchor == page.anchor || it.anchor > page.anchor && (it.anchor < page.end || endsWithImage && it.anchor == page.end) }
+    }
 
     fun toggleBookmark(page: Page) {
         val existing = bookmarksOn(page, book.annotations.bookmarks.value)
