@@ -29,6 +29,9 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -88,6 +91,21 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
     val scope = rememberCoroutineScope()
     val controller = remember(book) { ReaderController(context, book, app.settings, app.store, scope) }
     val theme = ReaderTheme.resolve(app.settings.readerTheme, systemDark)
+
+    // A font-scale or theme change recreates the activity: the Aa sheet and the open pane come back as they were.
+    var savedPane by rememberSaveable { mutableStateOf(ReaderPane.Page.name) }
+    var savedTypography by rememberSaveable { mutableStateOf(false) }
+    var savedChrome by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(controller) {
+        if (controller.pane == ReaderPane.Page) controller.pane = ReaderPane.valueOf(savedPane).takeIf { it != ReaderPane.Search } ?: ReaderPane.Page
+        if (savedTypography) controller.sheet = ReaderSheet.Typography
+        if (savedChrome) controller.chromeVisible = true
+        snapshotFlow { Triple(controller.pane, controller.sheet, controller.chromeVisible) }.collect { (pane, sheet, chrome) ->
+            savedPane = pane.name
+            savedTypography = sheet == ReaderSheet.Typography
+            savedChrome = chrome
+        }
+    }
 
     WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)
     LaunchedEffect(controller) { pageKeys.collect { if (controller.pane == ReaderPane.Page && controller.sheet == ReaderSheet.None) controller.turn(it) } }

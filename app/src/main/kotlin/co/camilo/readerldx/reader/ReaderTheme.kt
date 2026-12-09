@@ -12,6 +12,8 @@ enum class ReaderTheme(val label: String, val background: Color, val text: Color
     White("White", Color(0xFFFFFFFF), Color(0xFF1C1B1A), false),
     Sepia("Sepia", Color(0xFFF4ECD8), Color(0xFF4A3B2C), false),
     Green("Green", Color(0xFFD5E8D4), Color(0xFF1F2E21), false),
+    /** Dark without the glare of white on pure black, for dim rooms that aren't pitch dark. */
+    Gray("Gray", Color(0xFF222222), Color(0xFFD9D6D0), true),
     Black("Black", Color(0xFF000000), Color(0xFFD4D2CE), true);
 
     val rule get() = text.copy(alpha = .3f)
@@ -38,6 +40,7 @@ enum class ReaderTheme(val label: String, val background: Color, val text: Color
             ReaderThemeChoice.White -> White
             ReaderThemeChoice.Sepia -> Sepia
             ReaderThemeChoice.Green -> Green
+            ReaderThemeChoice.Gray -> Gray
             ReaderThemeChoice.Black -> Black
         }
     }

@@ -77,6 +77,15 @@ import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.outlined.EditNote
 import co.camilo.readerldx.ui.common.OverflowMenu
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.ui.Alignment
@@ -211,8 +220,20 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                 Modifier.bleed(GlassTokens.Gutter).horizontalScroll(rememberScrollState()).padding(start = GlassTokens.Gutter, end = GlassTokens.Gutter, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
+                // A chip tapped at the row's edge scrolls fully into view.
+                @Composable
+                fun Modifier.revealOnPick(selected: Boolean): Modifier {
+                    val requester = remember { BringIntoViewRequester() }
+                    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+                    val margin = with(LocalDensity.current) { GlassTokens.Gutter.toPx() }
+                    // With the gutter around it, so it doesn't land flush against the screen edge.
+                    LaunchedEffect(selected, size) {
+                        if (selected && size.width > 0) requester.bringIntoView(androidx.compose.ui.geometry.Rect(-margin, 0f, size.width + margin, size.height.toFloat()))
+                    }
+                    return bringIntoViewRequester(requester).onSizeChanged { size = it }
+                }
                 NotebookFilter.entries.forEach { f ->
-                    FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) })
+                    FilterChip(filter == f, { filter = f }, label = { Text(stringResource(filterLabel(f))) }, modifier = Modifier.revealOnPick(filter == f))
                 }
                 // Only colors in use; one color alone filters nothing the type chips don't.
                 val used = HighlightColor.entries.filter { c -> c == color || highlights.any { it.color == c } }
@@ -220,7 +241,7 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                     VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp))
                     used.forEach { c ->
                         FilterChip(
-                            color == c, { color = if (color == c) null else c },
+                            color == c, { color = if (color == c) null else c }, modifier = Modifier.revealOnPick(color == c),
                             label = { Text(colorName(c).replaceFirstChar { it.uppercase() }, maxLines = 1) },
                             leadingIcon = { Box(Modifier.size(14.dp).background(theme.swatch(c), CircleShape)) },
                         )
@@ -252,9 +273,12 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                         MenuAction(stringResource(if (item.note != null) R.string.edit_note else R.string.add_note), Icons.Outlined.EditNote) { controller.editNote(item) },
                         MenuAction(stringResource(R.string.copy), Icons.Outlined.ContentCopy) { copyText(context, item.text) },
                         MenuAction(stringResource(R.string.action_share), Icons.Outlined.Share) { shareText(context, item.text, book.title, book.author) },
-                    ) + HighlightColor.entries.filter { it != item.color }.map { c ->
-                        MenuAction(stringResource(R.string.change_color, colorName(c)), Icons.Filled.Circle, theme.swatch(c)) {
-                            controller.book.annotations.updateHighlight(item.copy(color = c))
+                    ),
+                    menuTop = { close ->
+                        // The highlight's color as one row of dots, like the selection menu's.
+                        ColorDots(theme, item.color) { c ->
+                            close()
+                            if (c != item.color) controller.book.annotations.updateHighlight(item.copy(color = c))
                         }
                     },
                     onOpen = { controller.flash = item.span; controller.jumpTo(item.span.start) },
@@ -297,6 +321,7 @@ private fun pageLabel(controller: ReaderController, anchor: Anchor): String? =
 @Composable
 private fun LazyItemScope.NotebookCard(
     chapter: String?, page: String?, leading: @Composable () -> Unit, deleteLabel: String, extra: List<MenuAction> = emptyList(),
+    menuTop: (@Composable (close: () -> Unit) -> Unit)? = null,
     onOpen: () -> Unit, onDelete: () -> Unit, body: @Composable () -> Unit,
 ) {
     val dismiss = rememberSwipeToDismissBoxState()
@@ -325,12 +350,33 @@ private fun LazyItemScope.NotebookCard(
                 Text(listOfNotNull(chapter, page).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
                 body()
             }
-            OverflowMenu(stringResource(R.string.more), extra + MenuAction(stringResource(R.string.delete), Icons.Outlined.Delete, destructive = true, onClick = onDelete))
+            OverflowMenu(stringResource(R.string.more), extra + MenuAction(stringResource(R.string.delete), Icons.Outlined.Delete, destructive = true, onClick = onDelete), menuTop)
         }
     }
     }
 }
 
+
+/** Highlight colors as tappable dots; the current one is ringed and checked. */
+@Composable
+private fun ColorDots(theme: ReaderTheme, current: HighlightColor, onPick: (HighlightColor) -> Unit) {
+    Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        HighlightColor.entries.forEach { c ->
+            val selected = c == current
+            val label = colorName(c).replaceFirstChar { it.uppercase() }
+            Box(
+                Modifier.size(48.dp).selectable(selected, role = Role.RadioButton) { onPick(c) }.semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(28.dp).background(theme.swatch(c), CircleShape)
+                        .border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { if (selected) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = if (theme.dark) Color.White else Color.Black) }
+            }
+        }
+    }
+}
 
 private fun filterLabel(f: NotebookFilter) = when (f) {
     NotebookFilter.All -> R.string.filter_all

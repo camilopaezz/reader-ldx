@@ -9,6 +9,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +27,11 @@ data class MenuAction(val label: String, val icon: ImageVector, val tint: Color?
 
 /** A quiet "more" button for secondary or destructive row actions, so they don't outweigh the content. */
 @Composable
-fun OverflowMenu(description: String, actions: List<MenuAction>) {
+fun OverflowMenu(
+    description: String, actions: List<MenuAction>,
+    /** Optional content above the items (e.g. a row of color swatches); it gets a callback that closes the menu. */
+    top: (@Composable (close: () -> Unit) -> Unit)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, description, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -34,6 +41,10 @@ fun OverflowMenu(description: String, actions: List<MenuAction>) {
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 0.dp, shadowElevation = 0.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f)),
         ) {
+            top?.let {
+                it { open = false }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+            }
             actions.forEach { a ->
                 val error = MaterialTheme.colorScheme.error
                 DropdownMenuItem(

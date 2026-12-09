@@ -1,5 +1,12 @@
 package co.camilo.readerldx.reader
 
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -68,6 +75,9 @@ import co.camilo.readerldx.ui.common.SegmentedSectionLabel
 /** The Aa panel. Options are segmented groups inside the frosted sheet. */
 @Composable
 fun ColumnScope.TypographySettings(controller: ReaderController) {
+    val autoSwatch = remember {
+        Brush.horizontalGradient(0f to ReaderTheme.White.background, .5f to ReaderTheme.White.background, .5f to ReaderTheme.Black.background, 1f to ReaderTheme.Black.background)
+    }
     val settings = controller.settings
     val style = controller.style
     fun update(next: ReaderStyle) = controller.updateStyle(next)
@@ -84,7 +94,7 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
                 index, ReaderThemeChoice.entries.size, stringResource(themeLabel(choice)),
                 rowModifier = Modifier.selectable(selected, role = Role.RadioButton) { settings.updateReaderTheme(choice) },
                 leading = {
-                    Box(Modifier.size(28.dp).background(sample?.background ?: MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                    Box(Modifier.size(28.dp).background(sample?.let { SolidColor(it.background) } ?: autoSwatch, CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape))
                 },
                 trailing = { RadioButton(selected, onClick = null) },
@@ -95,17 +105,22 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
             val selected = settings.readerTheme == choice
             val sample = if (choice == ReaderThemeChoice.Auto) null else ReaderTheme.resolve(choice, false)
             Column(
-                Modifier.widthIn(min = 60.dp).selectable(selected, role = Role.RadioButton) { settings.updateReaderTheme(choice) }.padding(4.dp),
+                Modifier.widthIn(min = 52.dp).selectable(selected, role = Role.RadioButton) { settings.updateReaderTheme(choice) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     Modifier.size(44.dp)
-                        .background(sample?.background ?: MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                        // Auto is White by day and Black by night: half of each.
+                        .background(sample?.let { SolidColor(it.background) } ?: autoSwatch, CircleShape)
                         .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     // A visual sample only; the label below names the theme.
-                    Text("Aa", color = sample?.text ?: MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
+                    val aa = if (sample != null) AnnotatedString("Aa") else buildAnnotatedString {
+                        withStyle(SpanStyle(color = ReaderTheme.White.text)) { append("A") }
+                        withStyle(SpanStyle(color = ReaderTheme.Black.text)) { append("a") }
+                    }
+                    Text(aa, color = sample?.text ?: Color.Unspecified, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
                 }
                 Text(stringResource(themeLabel(choice)), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp))
             }
@@ -232,6 +247,7 @@ fun themeLabel(choice: ReaderThemeChoice) = when (choice) {
     ReaderThemeChoice.White -> R.string.theme_white
     ReaderThemeChoice.Sepia -> R.string.theme_sepia
     ReaderThemeChoice.Green -> R.string.theme_green
+    ReaderThemeChoice.Gray -> R.string.theme_gray
     ReaderThemeChoice.Black -> R.string.theme_black
 }
 

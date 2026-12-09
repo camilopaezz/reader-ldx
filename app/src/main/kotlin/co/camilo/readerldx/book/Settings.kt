@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 enum class AppTheme { System, Light, Dark }
 
-enum class ReaderThemeChoice { Auto, White, Sepia, Green, Black }
+enum class ReaderThemeChoice { Auto, White, Sepia, Green, Gray, Black }
 
 enum class Orientation { Auto, Portrait, Landscape }
 

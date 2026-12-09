@@ -184,8 +184,11 @@ class SetText(
     }
 }
 
-/** One set line: characters [start, end) drawn from [x], extra [word] per space, a hyphen after if [hyphen]. */
-data class SetLine(val start: Int, val end: Int, val next: Int, val x: Float, val word: Float, val hyphen: Boolean)
+/**
+ * One set line: characters [start, end) drawn from [x], extra [word] per space, a hyphen after if [hyphen].
+ * [letter] is tracking added to every character (px) when spaces alone would gape.
+ */
+data class SetLine(val start: Int, val end: Int, val next: Int, val x: Float, val word: Float, val hyphen: Boolean, val letter: Float = 0f)
 
 /**
  * Knuth–Plass line breaking: chooses all of a paragraph's breaks together so that its spacing is as even
@@ -210,6 +213,8 @@ object LineBreaker {
     private const val MinTail = 3
     private const val FitnessDemerits = 3000f
     private const val LinePenalty = 10f
+    /** Spaces take a loose line's slack alone up to this share of their width; past it letters share it. */
+    private const val SpacesFirst = .3f
 
     private enum class Kind { Space, Hyphen, AfterDash, End }
 
@@ -225,6 +230,8 @@ object LineBreaker {
     fun breakSegment(
         text: String, start: Int, stop: Int, pos: FloatArray, width: Float, firstX: Float, restX: Float,
         hyphens: Set<Int>, hyphenWidth: Float, lastIsParagraphEnd: Boolean,
+        /** Most tracking (px per character) a loose line may take; 0 keeps letters as drawn. */
+        letterMax: Float = 0f,
     ): List<SetLine> {
         val bps = ArrayList<Breakpoint>()
         bps += Breakpoint(start, start, Kind.Space) // paragraph start
@@ -257,6 +264,8 @@ object LineBreaker {
         }
         fun spaces(a: Int, b: Int) = spaceCount[b - start] - spaceCount[a - start]
         fun spaceW(a: Int, b: Int) = spaceWidth[b - start] - spaceWidth[a - start]
+        // Tracking is added after every character but the last, so a line of n letters gains n - 1 gaps.
+        fun letterGaps(a: Int, b: Int) = ((b - a) - spaces(a, b) - 1).coerceAtLeast(0)
 
         fun solve(tolerance: Float, overfull: Boolean): Node? {
             var active = mutableListOf(Node(0, 0, 1, 0f, null, 0f))
@@ -271,9 +280,10 @@ object LineBreaker {
                     val natural = pos[bp.end] - pos[from] + if (bp.kind == Kind.Hyphen) hyphenWidth else 0f
                     val sw = spaceW(from, bp.end)
                     val last = bp.kind == Kind.End && lastIsParagraphEnd
+                    val stretch = sw * Stretch + letterGaps(from, bp.end) * letterMax
                     val ratio = when {
                         natural <= avail && last -> 0f
-                        natural <= avail -> if (sw > 0f) (avail - natural) / (sw * Stretch) else if (avail - natural < 1f) 0f else 1e4f
+                        natural <= avail -> if (stretch > 0f) (avail - natural) / stretch else if (avail - natural < 1f) 0f else 1e4f
                         else -> if (sw > 0f) (avail - natural) / (sw * Shrink) else -1e4f
                     }
                     // Too long even fully shrunk: this node can't reach any later breakpoint either.
@@ -322,8 +332,13 @@ object LineBreaker {
             val last = bp.kind == Kind.End && lastIsParagraphEnd
             val extra = width - x - natural
             // The last line keeps natural spacing unless it would overrun the measure.
-            val word = if (n == 0 || last && extra >= 0f) 0f else extra / n
-            out += SetLine(from, bp.end, bp.next, x, word, bp.kind == Kind.Hyphen)
+            val loose = extra > 0f && !last
+            val gaps = letterGaps(from, bp.end)
+            val letter = if (!loose || gaps == 0 || letterMax == 0f) 0f
+                else ((extra - spaceW(from, bp.end) * SpacesFirst) / gaps).coerceIn(0f, letterMax)
+            val rest = extra - letter * gaps
+            val word = if (n == 0 || last && extra >= 0f) 0f else rest / n
+            out += SetLine(from, bp.end, bp.next, x, word, bp.kind == Kind.Hyphen, letter)
             from = bp.next
         }
         return out

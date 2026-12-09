@@ -48,6 +48,9 @@ private val HyphenProbeWidths = floatArrayOf(2.6f, 3.4f)
 /** Below this measure (in ems of the block's type) lines are set ragged. */
 const val MinJustifiedMeasureEm = 14f
 
+/** Most tracking (in ems) a loose justified line may take before its spaces open further. */
+private const val MaxTrackingEm = .02f
+
 /** Page area in pixels after margins, plus the density used to convert ems and sps. */
 data class PageGeometry(val size: IntSize, val density: Density) {
     val key get() = "${size.width}x${size.height}@${density.density}/${density.fontScale}"
@@ -126,6 +129,7 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             val stop = text.indexOf('\n', from).let { if (it < 0) text.length else it }
             val segment = LineBreaker.breakSegment(
                 text, from, stop, pos, width, if (from == 0) firstX else restX, restX, hyphens, hyphen.size.width.toFloat(), lastIsParagraphEnd = true,
+                letterMax = MaxTrackingEm * fontPx,
             )
             // A hard break's line continues after the break character.
             lines += if (stop < text.length) segment.dropLast(1) + segment.last().copy(next = stop + 1) else segment
@@ -133,7 +137,9 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             from = stop + 1
         }
         val lineRuns = if (!forDrawing) null else Array(lines.size) { i ->
-            measurer.measure(block.text.subSequence(lines[i].start, lines[i].end), runStyle, constraints = Constraints(), density = geometry.density, skipCache = true)
+            val l = lines[i]
+            val lineStyle = if (l.letter == 0f) runStyle else runStyle.copy(letterSpacing = (l.letter / fontPx).em)
+            measurer.measure(block.text.subSequence(l.start, l.end), lineStyle, constraints = Constraints(), density = geometry.density, skipCache = true)
         }
         // Justified lines take their spacing from how wide they really draw, so each meets the margin exactly.
         val drawn = if (lineRuns == null) lines else lines.mapIndexed { i, l ->

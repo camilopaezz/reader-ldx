@@ -131,6 +131,7 @@
     <string name="theme_white">White</string>
     <string name="theme_sepia">Sepia</string>
     <string name="theme_green">Green</string>
+    <string name="theme_gray">Gray</string>
     <string name="theme_black">Black</string>
 
     <!-- Settings -->
