@@ -1,5 +1,36 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# reader-ldx
+# readerldx
 
-Created in [T3 Code](https://t3.codes).
+An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. No store, no account, no network permission.
+
+## Features
+
+- Native EPUB renderer (no WebView): Readium parses the book; our own Compose typesetter lays out and draws pages, honouring a subset of publisher CSS.
+- Opens instantly on the current chapter and paginates the rest in the background; layouts are cached.
+- Themes: white, sepia, green, black, or follow the system. Fonts: Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic, system serif and sans. Size, line spacing, margins, justification, hyphenation; settings per book if you want.
+- Progress line under the text: time left in chapter or book, page, or percent. Slider with chapter ticks and "back to page N" after any jump.
+- Contents, bookmarks, highlights in four colors, notes, and a notebook you can filter and export as Markdown.
+- Search the whole book. Look up words with any installed dictionary app, or Wikipedia in your browser.
+- Volume-key page turns, orientation lock, keep screen on.
+
+The scope and what comes next are in [docs/mvp.md](docs/mvp.md); the UI system and its overrides in [docs/android-design.md](docs/android-design.md).
+
+## Building
+
+Requires JDK 21 and the Android SDK with platform 37.1.
+
+```sh
+./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest
+```
+
+Minimum Android version: 9 (API 28). Glass blur needs Android 12; older versions get a tinted fallback.
+
+## Where to get books
+
+[Standard Ebooks](https://standardebooks.org), [Project Gutenberg](https://www.gutenberg.org), and any publisher or store that sells DRM-free EPUBs. Files exported from Calibre work too.
+
+## License
+
+GPL-3.0-or-later. Third-party components and fonts: [docs/licenses.md](docs/licenses.md).

@@ -1,0 +1,637 @@
+package co.camilo.readerldx.reader
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ManageSearch
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconToggleButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import co.camilo.readerldx.R
+import co.camilo.readerldx.book.Highlight
+import co.camilo.readerldx.book.HighlightColor
+import co.camilo.readerldx.book.ProgressMode
+import co.camilo.readerldx.render.ImageItem
+import co.camilo.readerldx.render.Page
+import co.camilo.readerldx.render.PageText
+import co.camilo.readerldx.render.ReaderFonts
+import co.camilo.readerldx.render.TextItem
+import co.camilo.readerldx.ui.common.FloatingActionPanel
+import co.camilo.readerldx.ui.common.FloatingHeader
+import co.camilo.readerldx.ui.common.GlassSheet
+import co.camilo.readerldx.ui.common.GlassSnackbarHost
+import co.camilo.readerldx.ui.common.GlassSurface
+import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.LargeFontScale
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/** Everything in the reader's control layer. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, highlights: List<Highlight>, pagePadding: PaddingValues, onClose: () -> Unit) {
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val snackbar = remember { SnackbarHostState() }
+    var panelHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val pager = controller.pager
+    val pages = controller.pages
+    val currentPage = pager?.currentPage ?: 0
+    val page = pages?.getOrNull(currentPage)
+    val bookmarks by controller.book.annotations.bookmarks.collectAsState()
+    val bookmarked = page != null && controller.bookmarksOn(page, bookmarks).isNotEmpty()
+
+    // Behind the header and panel the page fades out, so lines under them aren't cut in half.
+    val statusTop = with(density) { WindowInsets.systemBars.getTop(this).toDp() }
+    val fade by animateFloatAsState(if (controller.chromeVisible) 1f else 0f, effects, label = "chromeFade")
+    if (fade > 0f) {
+        val bg = theme.background
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(statusTop + 120.dp).graphicsLayer { alpha = fade }
+                .background(Brush.verticalGradient(0f to bg, .55f to bg.copy(alpha = .85f), 1f to bg.copy(alpha = 0f))),
+        )
+        if (pages != null) Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(density) { panelHeight.toDp() } + 40.dp).graphicsLayer { alpha = fade }
+                .background(Brush.verticalGradient(0f to bg.copy(alpha = 0f), .3f to bg.copy(alpha = .85f), 1f to bg)),
+        )
+    }
+
+    AnimatedVisibility(
+        controller.chromeVisible, Modifier.align(Alignment.TopCenter),
+        enter = fadeIn(effects) + slideInVertically(spatial) { -it / 3 },
+        exit = fadeOut(effects) + slideOutVertically(spatial) { -it / 3 },
+    ) {
+        FloatingHeader(controller.book.book.title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close_book), onClose, titleMaxLines = 2) {
+            IconButton(onClick = { controller.sheet = ReaderSheet.Typography; controller.chromeVisible = false }) { Icon(Icons.Outlined.TextFields, stringResource(R.string.reader_typography)) }
+            IconButton(onClick = { controller.pane = ReaderPane.Search; controller.chromeVisible = false }) { Icon(Icons.Outlined.Search, stringResource(R.string.reader_search)) }
+        }
+    }
+
+    AnimatedVisibility(
+        controller.chromeVisible && pages != null, Modifier.align(Alignment.BottomCenter).onSizeChanged { panelHeight = it.height },
+        enter = fadeIn(effects) + slideInVertically(spatial) { it / 3 },
+        exit = fadeOut(effects) + slideOutVertically(spatial) { it / 3 },
+    ) {
+        if (pages != null) ProgressPanel(controller, currentPage, pages.size, bookmarked) { page?.let(controller::toggleBookmark) }
+    }
+
+    // "Back to page N" after a jump, until the reader turns a page; after a search jump it also steps through results.
+    val origin = controller.jumpOrigin
+    val searchIndex = controller.searchIndex
+    AnimatedVisibility(
+        (origin != null || searchIndex != null) && controller.selection == null && controller.sheet == ReaderSheet.None,
+        Modifier.align(Alignment.BottomCenter),
+        enter = fadeIn(effects), exit = fadeOut(effects),
+    ) {
+        // The panel's measured height already includes the bottom inset, so sit 12 dp above it; otherwise float above the inset.
+        // Without the chrome it takes the progress line's 40 dp band (the line hides meanwhile), clear of the text.
+        val safeBottom = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateBottomPadding()
+        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.padding(bottom = (safeBottom - 4.dp).coerceAtLeast(0.dp))
+        Box(place, contentAlignment = Alignment.Center) {
+            GlassSurface {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val count = controller.searchResults?.size ?: 0
+                    val backLabel = origin?.let { stringResource(R.string.reader_back_to_page, it + 1) }
+                    if (searchIndex != null) {
+                        // Search mode: step through results, "4 of 53"; going back is an icon to leave room.
+                        IconButton(onClick = { controller.stepSearch(-1) }, enabled = searchIndex > 0) {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(R.string.previous_result))
+                        }
+                        Text(
+                            stringResource(R.string.search_position, searchIndex + 1, count),
+                            style = MaterialTheme.typography.labelLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        IconButton(onClick = { controller.stepSearch(1) }, enabled = searchIndex < count - 1) {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(R.string.next_result))
+                        }
+                        if (origin != null && backLabel != null) TextButton(
+                            onClick = controller::returnToOrigin,
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = backLabel },
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
+                            Text(stringResource(R.string.back_short, origin + 1), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+                        }
+                    } else if (backLabel != null) {
+                        TextButton(onClick = controller::returnToOrigin, modifier = Modifier.heightIn(min = 48.dp).padding(start = 4.dp)) {
+                            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
+                            Text(backLabel, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    IconButton(onClick = controller::clearJump) { Icon(Icons.Outlined.Close, stringResource(R.string.dismiss)) }
+                }
+            }
+        }
+    }
+
+    SelectionLayer(controller, theme, pagePadding, snackbar, rememberCoroutineScope())
+
+    GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .57f) {
+        TypographySettings(controller)
+    }
+    // Tapping outside keeps what was typed: a changed draft is saved, not thrown away. Cancel discards.
+    GlassSheet(controller.sheet == ReaderSheet.Note, { controller.dismissNote() }, stringResource(R.string.close)) {
+        NoteEditor(controller, theme)
+    }
+
+    GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+}
+
+@Composable
+private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCount: Int, bookmarked: Boolean, onToggleBookmark: () -> Unit) {
+    var scrubbing by remember { mutableStateOf<Float?>(null) }
+    val last = (pageCount - 1).coerceAtLeast(1)
+    val shown = scrubbing?.let { (it * last).roundToInt() } ?: currentPage
+    val complete = controller.pages.let { it != null && it === controller.layout?.flat }
+    val chapterStarts = controller.layout?.chapterStarts
+    val stacked = LocalDensity.current.fontScale >= LargeFontScale
+    FloatingActionPanel {
+        val chapter = controller.pages?.getOrNull(shown)?.chapter ?: 0
+        val chapterLabel: @Composable (Modifier) -> Unit = { m ->
+            Text(controller.chapterLabel(controller.chapterTitle(chapter)).orEmpty(), m, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val pageLabel: @Composable () -> Unit = {
+            Text(
+                if (complete) stringResource(R.string.reader_page_of, shown + 1, pageCount) else stringResource(R.string.reader_paginating),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // The chapter name gets the room; at large font scales the two stack.
+        if (stacked) Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) { chapterLabel(Modifier); pageLabel() }
+        else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            chapterLabel(Modifier.weight(1f).padding(end = 12.dp))
+            pageLabel()
+        }
+        val positionLabel = stringResource(R.string.reader_position)
+        // Chapter starts are ticks drawn on the track itself, in the slider's tick colors.
+        val colors = SliderDefaults.colors()
+        val sliderState = remember { SliderState() }
+        if (scrubbing == null) sliderState.value = currentPage.toFloat() / last
+        Slider(
+            state = sliderState,
+            onValueChange = { scrubbing = it; sliderState.value = it },
+            onValueChangeFinished = { scrubbing?.let { controller.jumpToPage((it * last).roundToInt()) }; scrubbing = null },
+            enabled = complete,
+            colors = colors,
+            modifier = Modifier.semantics { contentDescription = positionLabel },
+            track = { state: SliderState ->
+                Box {
+                    SliderDefaults.Track(state, colors = colors, enabled = complete)
+                    if (complete && chapterStarts != null) Canvas(Modifier.matchParentSize()) {
+                        val active = size.width * state.value
+                        val tick = Size(1.5.dp.toPx(), size.height / 3)
+                        val starts = chapterStarts.drop(1)
+                        // Many short chapters would read as a ruler: then only every nth chapter gets a tick, at least 16 dp apart.
+                        val stride = if (starts.isEmpty()) 1 else ceil(16.dp.toPx() / (size.width / (starts.size + 1))).toInt().coerceAtLeast(1)
+                        starts.filterIndexed { i, _ -> (i + 1) % stride == 0 }.forEach { start ->
+                            val x = size.width * start / last
+                            drawRoundRect(
+                                (if (x < active) colors.activeTickColor else colors.inactiveTickColor).copy(alpha = .6f),
+                                topLeft = Offset(x - tick.width / 2, (size.height - tick.height) / 2), size = tick,
+                                cornerRadius = CornerRadius(tick.width / 2),
+                            )
+                        }
+                        // The chapter under the thumb, as a bar beneath the track: where it starts and ends.
+                        val from = chapterStarts.getOrNull(chapter) ?: return@Canvas
+                        val to = chapterStarts.getOrNull(chapter + 1) ?: (last + 1)
+                        val bar = 3.dp.toPx()
+                        drawRoundRect(
+                            colors.activeTrackColor,
+                            topLeft = Offset((size.width * from / last).coerceAtMost(size.width - 12.dp.toPx()), size.height + 3.dp.toPx()),
+                            size = Size((size.width * (to - from) / last).coerceAtLeast(12.dp.toPx()), bar), cornerRadius = CornerRadius(bar / 2),
+                        )
+                    }
+                }
+            },
+        )
+        // Side by side normally; stacked at large font scales so the labels never break mid-word.
+        val bookmarkLabel = stringResource(if (bookmarked) R.string.reader_remove_bookmark else R.string.reader_add_bookmark)
+        // Side by side the labels carry the buttons on their own; stacked, there is room for icons.
+        val buttons: @Composable (Modifier) -> Unit = { m ->
+            val padding = if (stacked) ButtonDefaults.ContentPadding else PaddingValues(horizontal = 12.dp)
+            // Navigation reads lighter than state: outlined, so the panel's one filled control is the bookmark when set.
+            OutlinedButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
+                if (stacked) Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, null, Modifier.size(24.dp))
+                Text(stringResource(R.string.reader_contents), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
+                if (stacked) Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, Modifier.size(24.dp))
+                Text(stringResource(R.string.reader_notebook), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val bookmarkIcon = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
+        if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            buttons(Modifier.fillMaxWidth())
+            val colors = if (bookmarked) ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) else ButtonDefaults.filledTonalButtonColors()
+            val content: @Composable RowScope.() -> Unit = {
+                Icon(bookmarkIcon, null, Modifier.size(24.dp))
+                Text(stringResource(if (bookmarked) R.string.bookmark_remove_short else R.string.bookmark_short), Modifier.padding(start = 8.dp))
+            }
+            if (bookmarked) FilledTonalButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = colors, content = content)
+            else OutlinedButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp), content = content)
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            buttons(Modifier.weight(1f))
+            // Outlined when off, filled primary when set: the fill itself says "this page is bookmarked".
+            OutlinedIconToggleButton(
+                bookmarked, { onToggleBookmark() }, Modifier.size(48.dp),
+                colors = IconButtonDefaults.outlinedIconToggleButtonColors(
+                    checkedContainerColor = MaterialTheme.colorScheme.primary, checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                // Same quiet stroke as the Contents and Notebook buttons beside it.
+                border = if (bookmarked) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) { Icon(bookmarkIcon, bookmarkLabel) }
+        }
+    }
+}
+
+/** The quiet progress line under the text (content layer). A tap cycles what it shows. */
+@Composable
+fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List<Page>, currentPage: Int, modifier: Modifier = Modifier) {
+    val mode = controller.settings.progressMode
+    // The panel shows position while the chrome is open; the quiet line would only peek out under it.
+    if (mode == ProgressMode.Off || controller.chromeVisible) return
+    // The "back to page" chip takes this band while it shows.
+    if ((controller.jumpOrigin != null || controller.searchIndex != null) && controller.selection == null && controller.sheet == ReaderSheet.None) return
+    // Covers and plates stay clean; a short text page (a chapter's last lines) keeps its line.
+    val page = pages.getOrNull(currentPage) ?: return
+    if (page.items.none { it is TextItem } || page.items.any { it is ImageItem } && page.chars < MinFooterChars) return
+    val (chapterChars, bookChars) = remember(pages, currentPage) { controller.charsLeft(pages, currentPage) }
+    val speed = controller.settings.charsPerSecond
+    val flat = pages.takeIf { it === controller.layout?.flat }
+    // Times start from a typical speed (250 wpm) and refine as this reader's pace is learned.
+    val text = when (mode) {
+        ProgressMode.ChapterTime -> chapterChars?.let { minutesLeft(it, speed, R.string.reader_left_in_chapter, R.string.reader_chapter_ends) }
+        ProgressMode.BookTime -> bookChars?.let { minutesLeft(it, speed, R.string.reader_left_in_book, R.string.reader_book_ends) }
+        // Until the whole book is paginated, say so rather than leave the line blank.
+        ProgressMode.Page -> flat?.let { stringResource(R.string.reader_page_of, currentPage + 1, it.size) } ?: stringResource(R.string.reader_paginating)
+        ProgressMode.Percent -> flat?.let { stringResource(R.string.reader_percent, (currentPage * 100 / (it.size - 1).coerceAtLeast(1))) } ?: stringResource(R.string.reader_paginating)
+        ProgressMode.Off -> null
+    }.orEmpty()
+    // It lives in the page's fixed 40 dp bottom margin, so its scale is capped; TalkBack can cycle it.
+    val density = LocalDensity.current
+    val cycleLabel = stringResource(R.string.cycle_progress)
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
+        Box(
+            modifier.fillMaxWidth().height(40.dp).semantics { onClick(cycleLabel) { controller.cycleProgress(); true } },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text, style = MaterialTheme.typography.labelMedium, color = theme.text.copy(alpha = .55f), maxLines = 1)
+        }
+    }
+}
+
+/** Pages with an image and less text than this (a cover, a plate) show no footer. */
+private const val MinFooterChars = 120
+
+@Composable
+private fun minutesLeft(chars: Int, charsPerSecond: Float, leftRes: Int, endsRes: Int): String {
+    val minutes = (chars / charsPerSecond / 60f).roundToInt()
+    return when {
+        minutes < 1 -> stringResource(endsRes)
+        minutes < 60 -> pluralStringResource(R.plurals.minutes, minutes, minutes).let { stringResource(leftRes, it) }
+        else -> stringResource(leftRes, stringResource(R.string.hours_minutes, minutes / 60, minutes % 60))
+    }
+}
+
+@Composable
+fun BookmarkRibbon(modifier: Modifier = Modifier) {
+    Icon(Icons.Filled.Bookmark, stringResource(R.string.reader_bookmarked), modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+}
+
+/** Selection handles and the glass selection menu, positioned over the page. */
+@Composable
+private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderTheme, pagePadding: PaddingValues, snackbar: SnackbarHostState, scope: CoroutineScope) {
+    val span = controller.selection ?: return
+    if (controller.sheet != ReaderSheet.None) return
+    val index = controller.pager?.currentPage ?: return
+    val page = controller.pages?.getOrNull(index) ?: return
+    val m = controller.layout?.peek(page.chapter) ?: return
+    val ends = PageText.ends(page, m, span) ?: return
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val left = with(density) { pagePadding.calculateLeftPadding(direction).toPx() }
+    val top = with(density) { pagePadding.calculateTopPadding().toPx() }
+    val handle = with(density) { 22.dp.toPx() }
+
+    // A teardrop whose point sits on the selection edge, inside a 48 dp touch box. The drag follows the
+    // finger from the middle of the selected line, so the selection tracks the text the finger is on.
+    @Composable
+    fun Handle(edge: Rect, moveEnd: Boolean) {
+        val label = stringResource(if (moveEnd) R.string.selection_end else R.string.selection_start)
+        val x = (if (moveEnd) edge.right else edge.left) + left
+        val y = edge.bottom + top
+        val current by rememberUpdatedState(Offset(x - left, edge.center.y))
+        val pageIndex by rememberUpdatedState(index)
+        val touch = with(density) { 48.dp.toPx() }
+        Box(
+            Modifier.offset { IntOffset((x - touch / 2).roundToInt(), y.roundToInt()) }
+                .size(48.dp)
+                .semantics { contentDescription = label }
+                .pointerInput(moveEnd) {
+                    var origin = Offset.Zero
+                    var moved = Offset.Zero
+                    detectDragGestures(onDragStart = { origin = current; moved = Offset.Zero }, onDragEnd = controller::finishResize) { change, delta ->
+                        change.consume()
+                        moved += delta
+                        controller.extendSelection(pageIndex, origin + moved, moveEnd)
+                    }
+                },
+        ) {
+            val point = if (moveEnd) RoundedCornerShape(topStart = 0.dp, topEnd = 50.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
+            else RoundedCornerShape(topStart = 50.dp, topEnd = 0.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
+            Box(
+                Modifier.align(Alignment.TopCenter).offset(x = if (moveEnd) 8.dp else (-8).dp, y = 2.dp).size(16.dp)
+                    .background(MaterialTheme.colorScheme.primary, point),
+            )
+        }
+    }
+    // An opened highlight keeps its handles too: dragging them resizes it.
+    Handle(ends.first, moveEnd = false)
+    Handle(ends.second, moveEnd = true)
+
+    // Above the selection when it fits, else below the lower handle; never off screen.
+    var menuHeight by remember { mutableIntStateOf(0) }
+    // A line's height of clearance, so the line above the selection stays readable.
+    val gap = ends.first.height + with(density) { 4.dp.toPx() }
+    val screen = LocalWindowInfo.current.containerSize.height.toFloat()
+    val floor = screen - WindowInsets.systemBars.getBottom(density) - with(density) { 8.dp.toPx() } - menuHeight
+    val ceiling = WindowInsets.systemBars.getTop(density) + with(density) { 8.dp.toPx() }
+    val above = ends.first.top + top - menuHeight - gap
+    val below = ends.second.bottom + top + handle + gap
+    val y = when {
+        above >= ceiling -> above
+        below <= floor -> below
+        else -> floor
+    }.coerceAtLeast(ceiling)
+    Box(Modifier.fillMaxWidth().offset { IntOffset(0, y.roundToInt()) }.onSizeChanged { menuHeight = it.height }, contentAlignment = Alignment.TopCenter) {
+        SelectionMenu(controller, theme, snackbar, scope)
+    }
+}
+
+@Composable
+// [scope] outlives the menu: an undo snackbar must survive the selection closing.
+private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snackbar: SnackbarHostState, scope: CoroutineScope) {
+    val context = LocalContext.current
+    val active = controller.activeHighlight
+    val deletedLabel = stringResource(R.string.highlight_deleted)
+    val undoLabel = stringResource(R.string.undo)
+    // As wide as its actions, not the screen: it reads as a menu attached to the text.
+    GlassSurface(Modifier.padding(horizontal = GlassTokens.Gutter), shape = MaterialTheme.shapes.extraLarge) {
+        Column(Modifier.width(IntrinsicSize.Max).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            // Swatches spread across the menu; the delete slot is always reserved, so picking a color never shifts the row.
+            Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                HighlightColor.entries.forEach { color ->
+                    val selected = active?.color == color
+                    val label = stringResource(R.string.highlight_color, colorName(color))
+                    Box(
+                        Modifier.size(44.dp, 48.dp).clip(CircleShape)
+                            .selectable(selected, role = Role.RadioButton) { controller.highlight(color) }
+                            .semantics(mergeDescendants = true) { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.size(26.dp).background(theme.swatch(color), CircleShape)
+                                .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                        )
+                    }
+                }
+                if (active == null) Spacer(Modifier.size(48.dp)) else IconButton(onClick = {
+                    controller.book.annotations.removeHighlight(active.id)
+                    controller.clearSelection()
+                    scope.launch {
+                        if (snackbar.showSnackbar(deletedLabel, undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) controller.book.annotations.restoreHighlight(active)
+                    }
+                }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight)) }
+            }
+            // An opened highlight's note reads right here; tapping it edits.
+            active?.note?.let { note ->
+                Text(
+                    note, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.edit_note)) { controller.sheet = ReaderSheet.Note }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                )
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+            // Labeled actions in one even row; icons only when labels would not fit (large text, six actions).
+            val labeled = LocalDensity.current.fontScale < 1.3f && !controller.settings.wikipedia
+            Row(Modifier.padding(vertical = 4.dp)) {
+                val action: @Composable RowScope.(ImageVector, String, () -> Unit) -> Unit = { icon, label, onClick ->
+                    Column(
+                        Modifier.width(if (labeled) 64.dp else 48.dp).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick)
+                            .then(if (labeled) Modifier else Modifier.semantics { contentDescription = label })
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(icon, null, Modifier.size(22.dp))
+                        if (labeled) Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                action(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.note)) { controller.sheet = ReaderSheet.Note }
+                action(Icons.Outlined.ContentCopy, stringResource(R.string.copy)) { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } }
+                action(Icons.Outlined.Share, stringResource(R.string.action_share)) { scope.launch { shareQuote(context, controller); controller.clearSelection() } }
+                action(Icons.AutoMirrored.Outlined.ManageSearch, stringResource(R.string.action_search)) {
+                    scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) }
+                }
+                action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { scope.launch { lookUp(context, controller.selectedText()); controller.clearSelection() } }
+                if (controller.settings.wikipedia) action(Icons.Outlined.Language, stringResource(R.string.wikipedia)) {
+                    scope.launch { wikipedia(context, controller.selectedText(), controller.book.content.locale); controller.clearSelection() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun colorName(color: HighlightColor) = stringResource(
+    when (color) {
+        HighlightColor.Yellow -> R.string.color_yellow
+        HighlightColor.Blue -> R.string.color_blue
+        HighlightColor.Pink -> R.string.color_pink
+        HighlightColor.Orange -> R.string.color_orange
+    },
+)
+
+@Composable
+private fun NoteEditor(controller: ReaderController, theme: ReaderTheme) {
+    val existing = controller.activeHighlight?.note.orEmpty()
+    var text by rememberSaveable(controller.activeHighlight?.id, controller.selection) { mutableStateOf(existing) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { controller.noteDraft = text; runCatching { focus.requestFocus() } }
+    val quote by produceState("", controller.selection) { value = controller.selectedText() }
+    Text(stringResource(if (existing.isEmpty()) R.string.add_note else R.string.edit_note), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
+    // Same 16 dp text inset as the Aa sheet.
+    // The passage as a block quote: a leading rule in the highlight's color, the book's own face.
+    if (quote.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp).height(IntrinsicSize.Min)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(controller.activeHighlight?.color?.let { theme.swatch(it) } ?: MaterialTheme.colorScheme.outlineVariant, CircleShape))
+        Text(
+            quote.take(240), Modifier.padding(start = 12.dp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = ReaderFonts.family(controller.style.font)),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis,
+        )
+    }
+    OutlinedTextField(
+        text, { text = it; controller.noteDraft = it },
+        Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 120.dp).focusRequester(focus),
+        label = { Text(stringResource(R.string.note)) },
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        TextButton(onClick = { controller.sheet = ReaderSheet.None }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) }
+        Button(onClick = { controller.saveNote(text) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.save)) }
+    }
+    LaunchedEffect(Unit) { controller.chromeVisible = false }
+}
+
+private fun copy(context: Context, text: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    clipboard.setPrimaryClip(ClipData.newPlainText("quote", text))
+}
+
+private suspend fun shareQuote(context: Context, controller: ReaderController) {
+    val book = controller.book.book
+    val text = "“${controller.selectedText()}”\n\n— ${listOfNotNull(book.author, book.title).joinToString(", ")}"
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+}
+
+/** Hands the word to an installed dictionary through Android's process-text intent. */
+private fun lookUp(context: Context, text: String) {
+    val intent = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
+        .putExtra(Intent.EXTRA_PROCESS_TEXT, text).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+    if (context.packageManager.queryIntentActivities(intent, 0).isEmpty()) {
+        Toast.makeText(context, R.string.no_dictionary, Toast.LENGTH_LONG).show()
+        return
+    }
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.look_up)))
+}
+
+/** Opens Wikipedia in the browser, in the book's language. The app itself never goes online. */
+private fun wikipedia(context: Context, text: String, locale: LocaleList?) {
+    val lang = locale?.firstOrNull()?.language?.takeIf { it.length == 2 } ?: "en"
+    val uri = Uri.parse("https://$lang.wikipedia.org/w/index.php").buildUpon().appendQueryParameter("search", text.take(200)).build()
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+}

@@ -1,0 +1,1 @@
+First release: native EPUB reader with themes, fonts, time left, bookmarks, highlights, notes, notebook export, search and look-up.

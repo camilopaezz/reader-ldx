@@ -1,0 +1,302 @@
+package co.camilo.readerldx.reader
+
+import android.content.pm.ActivityInfo
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import co.camilo.readerldx.App
+import co.camilo.readerldx.book.OpenBook
+import co.camilo.readerldx.book.Orientation
+import co.camilo.readerldx.render.Anchor
+import co.camilo.readerldx.render.Mark
+import co.camilo.readerldx.render.Page
+import co.camilo.readerldx.render.PageGeometry
+import co.camilo.readerldx.render.PageView
+import co.camilo.readerldx.render.TextSpan
+import co.camilo.readerldx.ui.common.GlassScaffold
+import co.camilo.readerldx.ui.theme.ReaderLdxTheme
+import co.camilo.readerldx.ui.theme.SepiaColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+
+/** Page turns never overshoot (override 4 in docs/android-design.md). */
+val PageTurnSpec = MotionScheme.standard().fastSpatialSpec<Float>()
+
+/** Space inside the safe area (override 5). The horizontal margin comes from the reader's style. */
+private val PageMarginTop = 24.dp
+private val PageMarginBottom = 40.dp
+
+/** Left and right tap zones turn pages; the middle toggles chrome (override 6). */
+const val TapEdgeFraction = .3f
+
+/** Size of the top-end corner that toggles the page's bookmark. */
+private val BookmarkCorner = 56.dp
+
+/**
+ * The reader. The page is the content layer and the sole blur source; header, progress panel, sheets and
+ * the selection menu are glass controls above it. See docs/android-design.md → Reader.
+ */
+@Composable
+fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext as App
+    val scope = rememberCoroutineScope()
+    val controller = remember(book) { ReaderController(context, book, app.settings, app.store, scope) }
+    val theme = ReaderTheme.resolve(app.settings.readerTheme, systemDark)
+
+    // A font-scale or theme change recreates the activity: the Aa sheet and the open pane come back as they were.
+    var savedPane by rememberSaveable { mutableStateOf(ReaderPane.Page.name) }
+    var savedTypography by rememberSaveable { mutableStateOf(false) }
+    var savedChrome by rememberSaveable { mutableStateOf(false) }
+    // The note being written: its passage and highlight; the editor keeps the draft text itself.
+    var savedNote by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(controller) {
+        if (controller.pane == ReaderPane.Page) controller.pane = ReaderPane.valueOf(savedPane).takeIf { it != ReaderPane.Search } ?: ReaderPane.Page
+        if (savedTypography) controller.sheet = ReaderSheet.Typography
+        if (savedChrome) controller.chromeVisible = true
+        savedNote?.let { note ->
+            val n = note[0].split(',').map(String::toInt)
+            controller.selection = TextSpan(Anchor(n[0], n[1], n[2]), Anchor(n[3], n[4], n[5]))
+            controller.activeHighlight = note.getOrNull(1)?.let { id -> book.annotations.highlights.value.find { it.id == id } }
+            controller.sheet = ReaderSheet.Note
+        }
+        snapshotFlow {
+            val span = controller.selection
+            val note = if (controller.sheet == ReaderSheet.Note && span != null) listOfNotNull(
+                listOf(span.start.chapter, span.start.block, span.start.char, span.end.chapter, span.end.block, span.end.char).joinToString(","),
+                controller.activeHighlight?.id,
+            ) else null
+            Triple(controller.pane, controller.sheet, controller.chromeVisible) to note
+        }.collect { (state, note) ->
+            val (pane, sheet, chrome) = state
+            savedPane = pane.name
+            savedTypography = sheet == ReaderSheet.Typography
+            savedChrome = chrome
+            savedNote = note
+        }
+    }
+
+    WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)
+    LaunchedEffect(controller) { pageKeys.collect { if (controller.pane == ReaderPane.Page && controller.sheet == ReaderSheet.None) controller.turn(it) } }
+
+    BackHandler {
+        when {
+            controller.sheet != ReaderSheet.None -> controller.sheet = ReaderSheet.None
+            controller.selection != null -> controller.clearSelection()
+            controller.pane != ReaderPane.Page -> controller.pane = ReaderPane.Page
+            // After a jump, Back undoes it before it leaves the book: to the results after a search jump,
+            // otherwise to the page the reader came from.
+            controller.searchIndex != null -> controller.pane = ReaderPane.Search
+            controller.jumpOrigin != null -> controller.returnToOrigin()
+            else -> onClose()
+        }
+    }
+
+    // Chrome follows the page: light scheme on light pages, dark on black (override 1). Sepia has its own
+    // scheme built from the paper, so cool wallpaper colors don't sit on a warm page.
+    ReaderLdxTheme(darkTheme = theme.dark, colorScheme = if (theme == ReaderTheme.Sepia) SepiaColors else null) {
+        when (controller.pane) {
+            ReaderPane.Page -> ReadingPage(controller, theme, onClose)
+            ReaderPane.Contents -> ContentsPane(controller)
+            ReaderPane.Notebook -> NotebookPane(controller, theme)
+            ReaderPane.Search -> SearchPane(controller)
+        }
+    }
+}
+
+@Composable
+private fun WindowEffects(controller: ReaderController, keepScreenOn: Boolean, orientation: Orientation) {
+    val activity = LocalActivity.current ?: return
+    val immersive = controller.pane == ReaderPane.Page && !controller.chromeVisible && controller.sheet == ReaderSheet.None
+    DisposableEffect(immersive) {
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (immersive) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    DisposableEffect(keepScreenOn) {
+        if (keepScreenOn) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    DisposableEffect(orientation) {
+        activity.requestedOrientation = when (orientation) {
+            Orientation.Auto -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            Orientation.Portrait -> ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+            Orientation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+        }
+        onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClose: () -> Unit) {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val highlights by controller.book.annotations.highlights.collectAsState()
+    val bookmarks by controller.book.annotations.bookmarks.collectAsState()
+    // Geometry ignores bar visibility so showing the chrome never re-paginates.
+    val safe = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues()
+    val style = controller.style
+    val margin = style.margins.dp.dp
+    val pagePadding = PaddingValues(
+        start = safe.calculateStartPadding(direction) + margin,
+        end = safe.calculateEndPadding(direction) + margin,
+        top = safe.calculateTopPadding() + PageMarginTop,
+        bottom = safe.calculateBottomPadding() + PageMarginBottom,
+    )
+
+    GlassScaffold(
+        background = theme.background,
+        controls = { ReaderControls(controller, theme, highlights, pagePadding, onClose) },
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val geometry = with(density) {
+                val left = pagePadding.calculateLeftPadding(direction).roundToPx()
+                val right = pagePadding.calculateRightPadding(direction).roundToPx()
+                val top = pagePadding.calculateTopPadding().roundToPx()
+                val bottom = pagePadding.calculateBottomPadding().roundToPx()
+                // Book text follows the reader's own size setting, not the system font scale (that one is for the chrome).
+                PageGeometry(IntSize(constraints.maxWidth - left - right, constraints.maxHeight - top - bottom), Density(density.density, 1f))
+            }
+            LaunchedEffect(geometry, style) { controller.relayout(geometry) }
+
+            val layout = controller.layout
+            val pages = layout?.flat ?: layout?.partial
+            if (layout == null || pages == null) {
+                LoadingIndicator(Modifier.align(Alignment.Center))
+                return@BoxWithConstraints
+            }
+            // The pager is rebuilt when the full book replaces the first chapter, at the same page.
+            key(layout, layout.flat != null) {
+                val pagerState = rememberPagerState(initialPage = controller.indexOf(controller.anchor)) { pages.size }
+                SideEffect { controller.attach(pagerState, pages) }
+                LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { controller.onSettled(it, pages) } }
+                // A jump target (search hit, notebook entry) flashes, then fades so it can't pass for a selection.
+                val flash = controller.flash
+                val flashAlpha = remember { Animatable(0f) }
+                val effects = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+                LaunchedEffect(flash) {
+                    if (flash == null) { flashAlpha.snapTo(0f); return@LaunchedEffect }
+                    flashAlpha.snapTo(1f)
+                    delay(1500)
+                    flashAlpha.animateTo(0f, effects)
+                }
+                // An opened highlight shows in its own color; only a fresh selection gets the selection tint.
+                // In search mode every match is tinted lightly and the current one fully.
+                val searchIndex = controller.searchIndex
+                val results = controller.searchResults
+                val marks = remember(highlights, controller.selection, controller.activeHighlight, flash, flashAlpha.value, theme, searchIndex, results) {
+                    highlights.map { Mark(it.span, theme.highlight(it.color), underline = if (it.note != null) theme.text.copy(alpha = .6f) else null) } +
+                        (if (searchIndex != null && results != null) results.mapIndexed { i, r ->
+                            // Search hits are a neutral ink tint (the current one with a rule), unlike any highlight color or the selection.
+                            if (i == searchIndex) Mark(r.span, theme.text.copy(alpha = .22f), underline = theme.text) else Mark(r.span, theme.text.copy(alpha = .1f))
+                        } else emptyList()) +
+                        listOfNotNull(
+                            flash?.takeIf { flashAlpha.value > 0f }?.let { Mark(it, theme.selection.copy(alpha = theme.selection.alpha * flashAlpha.value)) },
+                            controller.selection?.takeIf { controller.activeHighlight == null }?.let { Mark(it, theme.selection) },
+                        )
+                }
+                HorizontalPager(
+                    pagerState, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it },
+                    userScrollEnabled = controller.selection == null,
+                ) { index ->
+                    val page = pages[index]
+                    Box(Modifier.fillMaxSize().pageGestures(controller, index, page, pagePadding)) {
+                        PageView(page, layout, theme.text, theme.rule, marks, Modifier.fillMaxSize().padding(pagePadding))
+                        // The ribbon hides while the chrome is open; the panel's bookmark button shows the state then.
+                        if (!controller.chromeVisible && controller.bookmarksOn(page, bookmarks).isNotEmpty()) {
+                            BookmarkRibbon(Modifier.align(Alignment.TopEnd).padding(top = safe.calculateTopPadding(), end = 12.dp))
+                        }
+                    }
+                }
+                ProgressFooter(controller, theme, pages, pagerState.currentPage, Modifier.align(Alignment.BottomCenter).padding(bottom = safe.calculateBottomPadding()))
+            }
+        }
+    }
+}
+
+/**
+ * Taps: edges turn, middle toggles chrome, the footer cycles the progress line, a tap on a highlight opens it.
+ * Long press selects a word; dragging afterwards extends the selection.
+ */
+private fun Modifier.pageGestures(controller: ReaderController, index: Int, page: Page, padding: PaddingValues): Modifier = this
+    .pointerInput(index, page, padding) {
+        val left = padding.calculateLeftPadding(LayoutDirection.Ltr).toPx()
+        val top = padding.calculateTopPadding().toPx()
+        val bottom = padding.calculateBottomPadding().toPx()
+        detectTapGestures(
+            onTap = { offset ->
+                val fraction = offset.x / size.width
+                when {
+                    controller.selection != null -> controller.clearSelection()
+                    controller.chromeVisible -> controller.chromeVisible = false
+                    offset.y > size.height - bottom && fraction in TapEdgeFraction..(1 - TapEdgeFraction) -> controller.cycleProgress()
+                    // The top-end corner, above the text, is where the ribbon hangs: a tap there sets or clears it.
+                    offset.x > size.width - BookmarkCorner.toPx() && offset.y < maxOf(top, BookmarkCorner.toPx()) -> controller.toggleBookmark(page)
+                    // A tap on a highlight opens it, even near an edge; elsewhere the edges turn and the middle shows the chrome.
+                    controller.openHighlightAt(index, Offset(offset.x - left, offset.y - top)) -> Unit
+                    fraction < TapEdgeFraction -> controller.turn(-1)
+                    fraction > 1 - TapEdgeFraction -> controller.turn(1)
+                    else -> controller.chromeVisible = true
+                }
+            },
+        )
+    }
+    .pointerInput(index, padding) {
+        val left = padding.calculateLeftPadding(LayoutDirection.Ltr).toPx()
+        val top = padding.calculateTopPadding().toPx()
+        detectDragGesturesAfterLongPress(
+            onDragStart = { offset -> controller.selectWordAt(index, Offset(offset.x - left, offset.y - top)) },
+            onDrag = { change, _ -> controller.extendSelection(index, Offset(change.position.x - left, change.position.y - top), moveEnd = true) },
+        )
+    }

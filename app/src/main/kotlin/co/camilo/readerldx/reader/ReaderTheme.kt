@@ -1,0 +1,47 @@
+package co.camilo.readerldx.reader
+
+import androidx.compose.ui.graphics.Color
+import co.camilo.readerldx.book.HighlightColor
+import co.camilo.readerldx.book.ReaderThemeChoice
+
+/**
+ * Page colors (override 1 in docs/android-design.md): data colors defined once here. The chrome uses the
+ * app color scheme in light or dark to match [dark].
+ */
+enum class ReaderTheme(val label: String, val background: Color, val text: Color, val dark: Boolean) {
+    White("White", Color(0xFFFFFFFF), Color(0xFF1C1B1A), false),
+    Sepia("Sepia", Color(0xFFF4ECD8), Color(0xFF4A3B2C), false),
+    Green("Green", Color(0xFFD5E8D4), Color(0xFF1F2E21), false),
+    /** Dark without the glare of white on pure black, for dim rooms that aren't pitch dark. */
+    Gray("Gray", Color(0xFF222222), Color(0xFFD9D6D0), true),
+    Black("Black", Color(0xFF000000), Color(0xFFD4D2CE), true);
+
+    val rule get() = text.copy(alpha = .3f)
+    val selection get() = if (dark) Color(0x995B8FE8) else Color(0x553A78E0)
+
+    fun highlight(color: HighlightColor): Color = if (dark) when (color) {
+        HighlightColor.Yellow -> Color(0x66B39B1A)
+        HighlightColor.Blue -> Color(0x663C6FB0)
+        HighlightColor.Pink -> Color(0x66B0446F)
+        HighlightColor.Orange -> Color(0x66B8641E)
+    } else when (color) {
+        HighlightColor.Yellow -> Color(0x99FFD54F)
+        HighlightColor.Blue -> Color(0x6699C4FF)
+        HighlightColor.Pink -> Color(0x66FF9EC4)
+        HighlightColor.Orange -> Color(0x80FFC285)
+    }
+
+    /** Solid swatch for pickers. */
+    fun swatch(color: HighlightColor): Color = highlight(color).copy(alpha = 1f)
+
+    companion object {
+        fun resolve(choice: ReaderThemeChoice, systemDark: Boolean): ReaderTheme = when (choice) {
+            ReaderThemeChoice.Auto -> if (systemDark) Black else White
+            ReaderThemeChoice.White -> White
+            ReaderThemeChoice.Sepia -> Sepia
+            ReaderThemeChoice.Green -> Green
+            ReaderThemeChoice.Gray -> Gray
+            ReaderThemeChoice.Black -> Black
+        }
+    }
+}

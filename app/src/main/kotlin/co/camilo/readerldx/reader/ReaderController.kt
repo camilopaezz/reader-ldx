@@ -1,0 +1,410 @@
+package co.camilo.readerldx.reader
+
+import android.content.Context
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import co.camilo.readerldx.R
+import co.camilo.readerldx.book.BookStore
+import co.camilo.readerldx.book.Bookmark
+import co.camilo.readerldx.book.Highlight
+import co.camilo.readerldx.book.HighlightColor
+import co.camilo.readerldx.book.OpenBook
+import co.camilo.readerldx.book.ProgressMode
+import co.camilo.readerldx.book.ReadingPosition
+import co.camilo.readerldx.book.Settings
+import co.camilo.readerldx.render.Anchor
+import co.camilo.readerldx.render.BookLayout
+import co.camilo.readerldx.render.ImageItem
+import co.camilo.readerldx.render.Page
+import co.camilo.readerldx.render.PageGeometry
+import co.camilo.readerldx.render.PageText
+import co.camilo.readerldx.render.ReaderStyle
+import co.camilo.readerldx.render.TextBlock
+import co.camilo.readerldx.render.TextItem
+import co.camilo.readerldx.render.TextSpan
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class ReaderPane { Page, Contents, Notebook, Search }
+
+enum class ReaderSheet { None, Typography, Note }
+
+data class SearchResult(val span: TextSpan, val chapterTitle: String?, val before: String, val match: String, val after: String)
+
+/** Reader state that outlives recomposition: layout, position, chrome, selection, search. */
+class ReaderController(
+    private val context: Context,
+    val book: OpenBook,
+    val settings: Settings,
+    private val store: BookStore,
+    private val scope: CoroutineScope,
+) {
+    var bookStyle by mutableStateOf(store.bookStyle(book.book.id))
+        private set
+    val style: ReaderStyle get() = bookStyle ?: settings.style
+    val styleForBookOnly get() = bookStyle != null
+
+    var layout by mutableStateOf<BookLayout?>(null)
+        private set
+    var anchor by mutableStateOf(book.position?.anchor ?: Anchor(0, 0, 0))
+        private set
+    var chromeVisible by mutableStateOf(false)
+    var pane by mutableStateOf(ReaderPane.Page)
+    var sheet by mutableStateOf(ReaderSheet.None)
+    var selection by mutableStateOf<TextSpan?>(null)
+    /** The highlight being edited when the selection came from tapping one. */
+    var activeHighlight by mutableStateOf<Highlight?>(null)
+    var jumpOrigin by mutableStateOf<Int?>(null)
+    private var jumpLanding = 0
+
+    fun clearJump() {
+        jumpOrigin = null
+        searchIndex = null
+    }
+    var flash by mutableStateOf<TextSpan?>(null)
+    var searchQuery by mutableStateOf("")
+    var searchResults by mutableStateOf<List<SearchResult>?>(null)
+        private set
+    var searching by mutableStateOf(false)
+        private set
+
+    /** The live pager on screen and the page list it was built for; indices are only meaningful against that list. */
+    var pager: PagerState? by mutableStateOf(null)
+        private set
+    private var pagerPages: List<Page>? by mutableStateOf(null)
+
+    fun attach(state: PagerState, list: List<Page>) {
+        pager = state
+        pagerPages = list
+    }
+    private var pendingJump: Anchor? = null
+    private var lastSettle = 0L
+    private var lastPage = -1
+    private var buildJob: Job? = null
+    private var searchJob: Job? = null
+
+    val pages: List<Page>? get() = pagerPages ?: layout?.flat ?: layout?.partial
+
+    fun relayout(geometry: PageGeometry) {
+        val current = layout
+        if (current != null && current.geometry == geometry && current.style == style) return
+        buildJob?.cancel()
+        pager = null
+        pagerPages = null
+        val next = BookLayout(context, book.content, geometry, style, book.layoutCache)
+        layout = next
+        buildJob = scope.launch { next.build(anchor.chapter) }
+    }
+
+    fun updateStyle(next: ReaderStyle, bookOnly: Boolean = styleForBookOnly) {
+        if (bookOnly) { bookStyle = next; store.setBookStyle(book.book.id, next) }
+        else { bookStyle = null; store.setBookStyle(book.book.id, null); settings.updateStyle(next) }
+    }
+
+    fun setBookOnly(bookOnly: Boolean) = updateStyle(style, bookOnly)
+
+    /** Index of the page showing [anchor] in the current page list. */
+    fun indexOf(anchor: Anchor): Int {
+        val l = layout ?: return 0
+        if (l.flat != null) return l.pageOf(anchor)
+        val partial = l.partial ?: return 0
+        return partial.indexOfLast { it.anchor <= anchor }.coerceAtLeast(0)
+    }
+
+    fun onSettled(index: Int, list: List<Page>) {
+        // A pager that is being replaced may still report; only the attached one counts.
+        if (list !== pagerPages) return
+        val page = list.getOrNull(index) ?: return
+        val now = System.currentTimeMillis()
+        if (lastPage >= 0 && index == lastPage + 1) list.getOrNull(lastPage)?.let { settings.recordPage(it.chars, now - lastSettle) }
+        // "Back to page N" (and search stepping) survive reading on a little from where a jump landed; they
+        // go when the reader returns to the origin, wanders more than a few pages away, or dismisses them.
+        // A page reached by a jump isn't the reading position until the reader reads on from it.
+        val justJumped = pendingJump != null && jumpOrigin != null
+        if (pendingJump != null) jumpLanding = index
+        else if (jumpOrigin != null || searchIndex != null) {
+            if (index == jumpOrigin || abs(index - jumpLanding) > JumpKeepPages) clearJump()
+        }
+        // A search or notebook flash lasts until the reader moves on.
+        if (pendingJump == null && lastPage >= 0 && index != lastPage) flash = null
+        pendingJump = null
+        lastPage = index
+        lastSettle = now
+        // Keep the exact spot while it is still on screen: a reflow opens the page containing it, and
+        // re-anchoring to that page's start would drift backwards with every size or margin change.
+        val flat = list.takeIf { it === layout?.flat }
+        // Before the whole book is paged only one chapter exists: a jump into another waits for the full list.
+        if (flat == null && anchor.chapter != page.chapter) return
+        if (anchor < page.anchor || anchor >= page.end) anchor = page.anchor
+        val progression = if (flat != null) index.toDouble() / (flat.size - 1).coerceAtLeast(1) else book.position?.progression ?: 0.0
+        if (!justJumped) store.savePosition(book.book.id, ReadingPosition(anchor, progression))
+    }
+
+    /** Moves to [target], remembering where we were so "back to page N" can return. */
+    fun jumpTo(target: Anchor, rememberOrigin: Boolean = true) {
+        searchIndex = null
+        val from = pager?.currentPage ?: indexOf(anchor)
+        if (rememberOrigin && jumpOrigin == null && indexOf(target) != from) jumpOrigin = from
+        // Already on that page: nothing to scroll, and no pending jump left to misread the next turn.
+        if (pane == ReaderPane.Page && indexOf(target) == from) { jumpLanding = from; return }
+        pendingJump = target
+        if (pane != ReaderPane.Page) {
+            // The page pager is rebuilt when the pane returns, opening at the reading position.
+            anchor = target
+            pane = ReaderPane.Page
+        } else {
+            scope.launch { pager?.scrollToPage(indexOf(target)) }
+        }
+    }
+
+    /** Index of the search result the reader jumped to; the back chip then offers previous and next. */
+    var searchIndex by mutableStateOf<Int?>(null)
+        private set
+
+    fun openSearchResult(index: Int) {
+        val r = searchResults?.getOrNull(index) ?: return
+        flash = r.span
+        jumpTo(r.span.start)
+        searchIndex = index
+    }
+
+    fun stepSearch(delta: Int) {
+        val i = searchIndex ?: return
+        val count = searchResults?.size ?: return
+        openSearchResult((i + delta).coerceIn(0, count - 1))
+    }
+
+    fun jumpToPage(index: Int) {
+        val pager = pager ?: return
+        if (jumpOrigin == null && index != pager.currentPage) jumpOrigin = pager.currentPage
+        pendingJump = Anchor(0, 0, 0)
+        scope.launch { pager.scrollToPage(index) }
+    }
+
+    fun returnToOrigin() {
+        val origin = jumpOrigin ?: return
+        clearJump()
+        pendingJump = Anchor(0, 0, 0)
+        scope.launch { pager?.scrollToPage(origin) }
+    }
+
+    fun turn(delta: Int) {
+        val pager = pager ?: return
+        val target = (pager.currentPage + delta).coerceIn(0, (pages?.size ?: 1) - 1)
+        if (target == pager.currentPage) return
+        scope.launch {
+            if (settings.animatePageTurns) pager.animateScrollToPage(target, animationSpec = PageTurnSpec) else pager.scrollToPage(target)
+        }
+    }
+
+    fun clearSelection() { selection = null; activeHighlight = null; selectionAnchor = null }
+
+    /** The fixed end of a selection being extended by dragging. */
+    private var selectionAnchor: Anchor? = null
+
+    fun cycleProgress() {
+        // Off is a switch in the Aa sheet; tapping an invisible line to bring it back would be a riddle.
+        val modes = ProgressMode.entries - ProgressMode.Off
+        settings.updateProgressMode(modes[(modes.indexOf(settings.progressMode) + 1) % modes.size])
+    }
+
+    fun selectWordAt(index: Int, point: Offset) {
+        val page = pages?.getOrNull(index) ?: return
+        val m = layout?.peek(page.chapter) ?: return
+        val hit = PageText.anchorAt(page, m, point) ?: return
+        val word = PageText.wordAt(m, hit)
+        activeHighlight = null
+        chromeVisible = false
+        selection = word
+        selectionAnchor = word.start
+    }
+
+    /** Moves one end of the selection to the text under [point], keeping the other end fixed. */
+    fun extendSelection(index: Int, point: Offset, moveEnd: Boolean) {
+        val page = pages?.getOrNull(index) ?: return
+        val m = layout?.peek(page.chapter) ?: return
+        val current = selection ?: return
+        val hit = PageText.anchorAt(page, m, point) ?: return
+        val fixed = if (moveEnd) current.start else current.end
+        val word = PageText.wordAt(m, hit)
+        selection = if (hit >= fixed) TextSpan(fixed, maxOf(word.end, fixed)) else TextSpan(word.start, fixed)
+    }
+
+    /** Opens [h]'s note from the notebook, over its page. */
+    fun editNote(h: Highlight) {
+        jumpTo(h.span.start)
+        selection = h.span
+        activeHighlight = h
+        sheet = ReaderSheet.Note
+    }
+
+    /** After a handle drag on an opened highlight, the highlight takes the new extent. */
+    fun finishResize() {
+        val active = activeHighlight ?: return
+        val span = selection ?: return
+        if (span == active.span || span.isEmpty) return
+        val l = layout ?: return
+        scope.launch {
+            val m = l.measure(span.start.chapter)
+            val updated = active.copy(span = span, text = PageText.text(m, span))
+            book.annotations.updateHighlight(updated)
+            activeHighlight = updated
+        }
+    }
+
+    /** Opens the highlight under [point], if any. Returns whether one was opened. */
+    fun openHighlightAt(index: Int, point: Offset): Boolean {
+        val page = pages?.getOrNull(index) ?: return false
+        val m = layout?.peek(page.chapter) ?: return false
+        val hit = PageText.anchorAt(page, m, point) ?: return false
+        val h = book.annotations.highlights.value.firstOrNull { hit in it.span } ?: return false
+        // anchorAt snaps to the nearest line; only accept hits actually over text.
+        val ends = PageText.ends(page, m, TextSpan(hit, hit.copy(char = hit.char + 1))) ?: return false
+        if (point.y < ends.first.top - 8f || point.y > ends.first.bottom + 8f) return false
+        selection = h.span
+        activeHighlight = h
+        return true
+    }
+
+    suspend fun selectedText(): String {
+        val span = selection ?: return ""
+        val l = layout ?: return ""
+        return PageText.text(l.measure(span.start.chapter), span)
+    }
+
+    fun chapterTitle(chapter: Int): String? = book.content.chapterTitles.getOrNull(chapter)
+
+    /** A chapter title for display: bare numerals ("XV", "12.") read as "Chapter XV". */
+    fun chapterLabel(title: String?): String? {
+        val t = title?.trim() ?: return null
+        return if (Regex("^([IVXLCDM]+|\\d+)\\.?$", RegexOption.IGNORE_CASE).matches(t)) context.getString(R.string.chapter_numbered, t.trimEnd('.')) else t
+    }
+
+    fun highlight(color: HighlightColor) {
+        val span = selection ?: return
+        val active = activeHighlight
+        // The menu stays open on the new highlight, so a note can follow straight away.
+        if (active != null) {
+            val updated = active.copy(color = color)
+            book.annotations.updateHighlight(updated)
+            activeHighlight = updated
+            return
+        }
+        val l = layout ?: return
+        scope.launch {
+            val m = l.measure(span.start.chapter)
+            val h = book.annotations.addHighlight(span, color, chapterTitle(span.start.chapter)) { PageText.text(m, it) }
+            activeHighlight = h
+            selection = h.span
+        }
+    }
+
+    /** What the note field holds right now; saved if the sheet is dismissed by tapping outside. */
+    var noteDraft by mutableStateOf("")
+
+    fun dismissNote() {
+        val existing = activeHighlight?.note.orEmpty()
+        if (noteDraft.trim() != existing.trim() && noteDraft.isNotBlank()) saveNote(noteDraft) else sheet = ReaderSheet.None
+    }
+
+    fun saveNote(text: String) {
+        val note = text.trim().ifEmpty { null }
+        val active = activeHighlight
+        if (active != null) {
+            book.annotations.updateHighlight(active.copy(note = note))
+        } else {
+            val span = selection
+            val l = layout
+            if (span != null && l != null) scope.launch {
+                val m = l.measure(span.start.chapter)
+                val h = book.annotations.addHighlight(span, HighlightColor.Yellow, chapterTitle(span.start.chapter)) { PageText.text(m, it) }
+                book.annotations.updateHighlight(h.copy(note = note))
+            }
+        }
+        sheet = ReaderSheet.None
+        clearSelection()
+    }
+
+    // A page's end is the next page's start, unless the page ends with an image: then the end is that image's anchor.
+    fun bookmarksOn(page: Page, bookmarks: List<Bookmark>): List<Bookmark> {
+        val endsWithImage = page.items.lastOrNull() is ImageItem
+        return bookmarks.filter { it.anchor == page.anchor || it.anchor > page.anchor && (it.anchor < page.end || endsWithImage && it.anchor == page.end) }
+    }
+
+    fun toggleBookmark(page: Page) {
+        val existing = bookmarksOn(page, book.annotations.bookmarks.value)
+        if (existing.isNotEmpty()) existing.forEach { book.annotations.removeBookmark(it.id) }
+        else scope.launch {
+            val l = layout ?: return@launch
+            val m = l.measure(page.chapter)
+            // The excerpt is the page's prose: a chapter heading ("LIV") would only repeat the card's chapter label.
+            val body = page.items.filter { item -> item !is TextItem || (m.chapter.blocks.getOrNull(item.block) as? TextBlock)?.kind?.name?.startsWith("Heading") != true }
+            val snippet = PageText.of(Page(page.chapter, body, page.anchor, page.end, page.chars), m).take(120).trim()
+            book.annotations.addBookmark(page.anchor, snippet, chapterTitle(page.chapter))
+        }
+    }
+
+    fun search(query: String) {
+        searchQuery = query
+        searchJob?.cancel()
+        if (query.trim().length < 2) { searchResults = null; searching = false; return }
+        searching = true
+        searchJob = scope.launch {
+            val needle = query.trim()
+            val results = withContext(Dispatchers.Default) {
+                val out = mutableListOf<SearchResult>()
+                for (c in 0 until book.content.chapterCount) {
+                    val chapter = book.content.chapter(c)
+                    chapter.blocks.forEachIndexed { b, block ->
+                        val text = (block as? TextBlock)?.text?.text ?: return@forEachIndexed
+                        var i = text.indexOf(needle, ignoreCase = true)
+                        while (i >= 0 && out.size < MaxSearchResults) {
+                            // Snippets start and end on word boundaries.
+                            var s = (i - 50).coerceAtLeast(0)
+                            if (s > 0) text.indexOf(' ', s).let { sp -> if (sp in s until i) s = sp + 1 }
+                            var e = (i + needle.length + 70).coerceAtMost(text.length)
+                            if (e < text.length) text.lastIndexOf(' ', e).let { sp -> if (sp > i + needle.length) e = sp }
+                            out += SearchResult(
+                                TextSpan(Anchor(c, b, i), Anchor(c, b, i + needle.length)), chapterTitle(c),
+                                (if (s > 0) "…" else "") + text.substring(s, i), text.substring(i, i + needle.length),
+                                text.substring(i + needle.length, e) + if (e < text.length) "…" else "",
+                            )
+                            i = text.indexOf(needle, i + needle.length, ignoreCase = true)
+                        }
+                    }
+                    if (out.size >= MaxSearchResults) break
+                }
+                out
+            }
+            searchResults = results
+            searching = false
+        }
+    }
+
+    /** Characters left after the current page: in its chapter, and in the book (null until fully paginated). */
+    fun charsLeft(list: List<Page>, index: Int): Pair<Int?, Int?> {
+        val page = list.getOrNull(index) ?: return null to null
+        var inChapter = page.chars / 2
+        var i = index + 1
+        while (i < list.size && list[i].chapter == page.chapter) inChapter += list[i++].chars
+        var inBook: Int? = null
+        if (list === layout?.flat) {
+            var total = inChapter
+            while (i < list.size) total += list[i++].chars
+            inBook = total
+        }
+        return inChapter to inBook
+    }
+
+    companion object {
+        const val MaxSearchResults = 500
+        const val JumpKeepPages = 5
+    }
+}

@@ -1,0 +1,297 @@
+package co.camilo.readerldx.render
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.util.Log
+import android.util.LruCache
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.unit.IntSize
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.readium.r2.shared.publication.Link
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.util.Url
+import org.readium.r2.shared.util.getOrElse
+
+/** A table-of-contents entry resolved to a reading position. */
+data class TocEntry(val title: String, val depth: Int, val anchor: Anchor)
+
+/** Reads chapters, stylesheets and images out of a parsed publication. Readium does the container work. */
+private const val ParsedCharsBudget = 4_000_000
+private const val ImageBytesBudget = 48 * 1024 * 1024
+
+private val linkTag = Regex("<link[^>]+>", RegexOption.IGNORE_CASE)
+private val hrefAttribute = Regex("href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+
+class BookContent(val publication: Publication) {
+    val chapterCount get() = publication.readingOrder.size
+    val locale: LocaleList? = publication.metadata.languages.firstOrNull()?.let { runCatching { LocaleList(it) }.getOrNull() }
+    /** Parsed chapters, bounded by text length: a whole novel stays parsed, so a size change only re-sets type. */
+    private val chapters = object : LruCache<Int, Chapter>(ParsedCharsBudget) {
+        override fun sizeOf(key: Int, value: Chapter) = 1 + value.blocks.sumOf { (it as? TextBlock)?.text?.length ?: 0 }
+    }
+    private val chapterLock = Mutex()
+    private val stylesheets = ConcurrentHashMap<String, String>()
+    private val imageSizes = ConcurrentHashMap<String, IntSize>()
+    /** Decoded images, bounded by memory. */
+    private val images = object : LruCache<String, ImageBitmap>(ImageBytesBudget) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
+    private val imageLock = Mutex()
+
+    private fun hrefOf(link: Link) = link.url().removeFragment().toString()
+
+    /** Title of the TOC entry that covers each chapter, falling back to the previous one. */
+    val chapterTitles: List<String?> by lazy {
+        val byHref = mutableMapOf<String, String>()
+        fun visit(links: List<Link>): Unit = links.forEach { link ->
+            link.title?.let { byHref.putIfAbsent(hrefOf(link), it.trim()) }
+            visit(link.children)
+        }
+        visit(publication.tableOfContents)
+        var last: String? = null
+        publication.readingOrder.map { link -> byHref[hrefOf(link)]?.also { last = it } ?: last }
+    }
+
+    fun chapterIndex(href: String): Int? = publication.readingOrder.indexOfFirst { hrefOf(it) == href }.takeIf { it >= 0 }
+
+    /** The TOC flattened with depth; fragment targets resolve to the block that carries the id. */
+    suspend fun toc(): List<TocEntry> {
+        val out = mutableListOf<TocEntry>()
+        suspend fun visit(links: List<Link>, depth: Int) {
+            for (link in links) {
+                val url = link.url()
+                val chapter = chapterIndex(url.removeFragment().toString())
+                if (chapter != null) {
+                    val block = url.fragment?.let { chapter(chapter).ids[it] } ?: 0
+                    out += TocEntry(link.title?.trim().orEmpty().ifEmpty { "—" }, depth, Anchor(chapter, block, 0))
+                }
+                visit(link.children, depth + 1)
+            }
+        }
+        visit(publication.tableOfContents, 0)
+        if (out.isEmpty()) chapterTitles.forEachIndexed { i, t -> if (t != null && (i == 0 || chapterTitles[i - 1] != t)) out += TocEntry(t, 0, Anchor(i, 0, 0)) }
+        return out
+    }
+
+    suspend fun chapter(index: Int): Chapter = chapterLock.withLock { chapters[index] } ?: run {
+        val link = publication.readingOrder[index]
+        val base = link.url()
+        val bytes = read(base)
+        val parsed = if (bytes == null) Chapter(index, base.toString(), emptyList()) else {
+            val xhtml = bytes.decodeToString()
+            val css = mutableMapOf<String, String?>()
+            // Stylesheets are prefetched here because the parser runs synchronously.
+            linkTag.findAll(xhtml).forEach { m ->
+                val href = hrefAttribute.find(m.value)?.groupValues?.get(1) ?: return@forEach
+                if (!m.value.contains("stylesheet", ignoreCase = true)) return@forEach
+                val url = Url(href)?.let { base.resolve(it) } ?: return@forEach
+                css[href] = stylesheets[url.toString()] ?: read(url)?.decodeToString()?.also { stylesheets[url.toString()] = it }
+            }
+            val raw = ChapterParser.parse(index, base.toString(), xhtml) { css[it] }
+            // Resolve image sources against the chapter so the renderer only sees publication-absolute hrefs.
+            Chapter(index, raw.href, raw.blocks.map { block ->
+                if (block is ImageBlock) block.copy(src = Url(block.src)?.let { base.resolve(it).toString() } ?: block.src) else block
+            }, raw.ids)
+        }
+        chapterLock.withLock { chapters.put(index, parsed) }
+        parsed
+    }
+
+    suspend fun imageSize(href: String): IntSize? = imageSizes[href] ?: run {
+        val bytes = read(Url(href) ?: return null) ?: return null
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (options.outWidth > 0 && options.outHeight > 0) IntSize(options.outWidth, options.outHeight).also { imageSizes[href] = it } else null
+    }
+
+    /** The image decoded at no less than [width] px wide, halving the source as far as that allows. */
+    suspend fun image(href: String, width: Int): ImageBitmap? = imageLock.withLock { images[href] } ?: withContext(Dispatchers.IO) {
+        read(Url(href) ?: return@withContext null)?.let { bytes ->
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= width) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        }
+    }?.also { bitmap -> imageLock.withLock { images.put(href, bitmap) } }
+
+    private suspend fun read(url: Url): ByteArray? = withContext(Dispatchers.IO) {
+        val resource = publication.get(url) ?: return@withContext null
+        try {
+            resource.read().getOrElse { null }
+        } finally {
+            resource.close()
+        }
+    }
+}
+
+/** A chapter with every text block measured, used to draw and hit-test its pages. */
+class MeasuredChapter(val chapter: Chapter, val layouts: Array<TextBox?>)
+
+/**
+ * Every page of the book for one geometry and style. Pages are computed per chapter: the chapter being
+ * read first, then the rest in parallel, then cached on disk so the next open is instant.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class BookLayout(
+    private val context: Context,
+    val content: BookContent,
+    val geometry: PageGeometry,
+    val style: ReaderStyle,
+    private val cacheFile: File,
+) {
+    private val chapters = arrayOfNulls<List<Page>>(content.chapterCount)
+
+    /** Null until every chapter is paginated. */
+    var flat by mutableStateOf<List<Page>?>(null)
+        private set
+    var chapterStarts: IntArray = IntArray(0)
+        private set
+
+    /** Pages of the first chapter to finish, available before [flat]. */
+    var partial by mutableStateOf<List<Page>?>(null)
+        private set
+
+    private val drawDispatcher = Dispatchers.Default.limitedParallelism(1)
+    private val drawTypesetter by lazy { Typesetter(context, geometry, style, content.locale, forDrawing = true) }
+
+    /** Justification is on but this size and margin leave too few words a line for it; text is ragged. */
+    val justifyFallsBack get() = style.justify && drawTypesetter.bodyTooNarrowToJustify
+    private val measured = LruCache<Int, MeasuredChapter>(4)
+    private val measureLock = Mutex()
+
+    suspend fun build(startChapter: Int) = withContext(Dispatchers.Default) {
+        val started = System.currentTimeMillis()
+        if (loadCache()) {
+            finish()
+            Log.i(Tag, "Loaded ${flat?.size} pages from cache in ${System.currentTimeMillis() - started} ms")
+            return@withContext
+        }
+        val first = startChapter.coerceIn(0, (content.chapterCount - 1).coerceAtLeast(0))
+        if (content.chapterCount > 0) {
+            chapters[first] = paginate(first)
+            partial = chapters[first]
+            Log.i(Tag, "Chapter $first ready in ${System.currentTimeMillis() - started} ms")
+        }
+        // One limited view shared by every chapter, so at most four paginate at once.
+        val workers = Dispatchers.Default.limitedParallelism(4)
+        coroutineScope {
+            (0 until content.chapterCount).filter { chapters[it] == null }.map { index ->
+                async(workers) { chapters[index] = paginate(index) }
+            }.awaitAll()
+        }
+        finish()
+        Log.i(Tag, "Paginated ${content.chapterCount} chapters into ${flat?.size} pages in ${System.currentTimeMillis() - started} ms")
+        withContext(Dispatchers.IO) { runCatching { saveCache() }.onFailure { Log.w(Tag, "Cannot cache layout", it) } }
+    }
+
+    private suspend fun paginate(index: Int): List<Page> {
+        val chapter = content.chapter(index)
+        val sizes = chapter.blocks.filterIsInstance<ImageBlock>().associate { it.src to content.imageSize(it.src) }
+        val typesetter = Typesetter(context, geometry, style, content.locale)
+        return Paginator(typesetter, { sizes[it] }, geometry.density.density).paginate(chapter)
+    }
+
+    private fun finish() {
+        val starts = IntArray(chapters.size)
+        var total = 0
+        chapters.forEachIndexed { i, pages -> starts[i] = total; total += pages?.size ?: 0 }
+        chapterStarts = starts
+        flat = chapters.flatMap { it.orEmpty() }
+    }
+
+    fun pageOf(anchor: Anchor): Int {
+        val pages = flat ?: return 0
+        val start = chapterStarts.getOrElse(anchor.chapter) { return 0 }
+        val end = chapterStarts.getOrElse(anchor.chapter + 1) { pages.size }
+        var result = start
+        for (i in start until end) if (pages[i].anchor <= anchor) result = i else break
+        return result.coerceAtMost((pages.size - 1).coerceAtLeast(0))
+    }
+
+    /** The measured chapter if it is already cached (it is for any page on screen). */
+    fun peek(chapter: Int): MeasuredChapter? = measured[chapter]
+
+    suspend fun measure(chapter: Int): MeasuredChapter = measureLock.withLock { measured[chapter] } ?: withContext(drawDispatcher) {
+        measureLock.withLock { measured[chapter] } ?: run {
+            val started = System.currentTimeMillis()
+            val parsed = content.chapter(chapter)
+            val layouts = Array(parsed.blocks.size) { i -> (parsed.blocks[i] as? TextBlock)?.let(drawTypesetter::measure) }
+            Log.i(Tag, "Measured chapter $chapter for drawing in ${System.currentTimeMillis() - started} ms")
+            MeasuredChapter(parsed, layouts).also { m -> measureLock.withLock { measured.put(chapter, m) } }
+        }
+    }
+
+    private val cacheKey get() = "${geometry.key}|${style.key}"
+
+    private fun loadCache(): Boolean = runCatching {
+        if (!cacheFile.exists()) return false
+        val root = JSONObject(cacheFile.readText())
+        if (root.getString("key") != cacheKey) return false
+        val list = root.getJSONArray("chapters")
+        if (list.length() != chapters.size) return false
+        for (c in 0 until list.length()) {
+            val pages = list.getJSONArray(c)
+            chapters[c] = (0 until pages.length()).map { p ->
+                val a = pages.getJSONArray(p)
+                val items = a.getJSONArray(5)
+                Page(
+                    c,
+                    (0 until items.length()).map { i ->
+                        val it = items.getJSONArray(i)
+                        when (it.getString(0)) {
+                            "t" -> TextItem(it.getInt(1), it.getInt(2), it.getInt(3), it.getInt(4), it.getInt(5), it.getDouble(6).toFloat(), it.getDouble(7).toFloat())
+                            "i" -> ImageItem(it.getInt(1), it.getString(2), it.getDouble(3).toFloat(), it.getDouble(4).toFloat(), it.getDouble(5).toFloat(), it.getDouble(6).toFloat())
+                            else -> RuleItem(it.getDouble(1).toFloat())
+                        }
+                    },
+                    Anchor(c, a.getInt(0), a.getInt(1)), Anchor(c, a.getInt(2), a.getInt(3)), a.getInt(4),
+                )
+            }
+        }
+        true
+    }.getOrElse { Log.w(Tag, "Ignoring layout cache", it); false }
+
+    private fun saveCache() {
+        val list = JSONArray()
+        for (pages in chapters) {
+            val ps = JSONArray()
+            pages.orEmpty().forEach { page ->
+                val items = JSONArray()
+                page.items.forEach { item ->
+                    items.put(when (item) {
+                        is TextItem -> JSONArray().put("t").put(item.block).put(item.firstLine).put(item.lastLine).put(item.startChar).put(item.endChar).put(item.x.toDouble()).put(item.y.toDouble())
+                        is ImageItem -> JSONArray().put("i").put(item.block).put(item.src).put(item.x.toDouble()).put(item.y.toDouble()).put(item.width.toDouble()).put(item.height.toDouble())
+                        is RuleItem -> JSONArray().put("r").put(item.y.toDouble())
+                    })
+                }
+                ps.put(JSONArray().put(page.anchor.block).put(page.anchor.char).put(page.end.block).put(page.end.char).put(page.chars).put(items))
+            }
+            list.put(ps)
+        }
+        cacheFile.parentFile?.mkdirs()
+        val tmp = File(cacheFile.path + ".tmp")
+        tmp.writeText(JSONObject().put("key", cacheKey).put("chapters", list).toString())
+        tmp.renameTo(cacheFile)
+    }
+
+    private companion object {
+        const val Tag = "BookLayout"
+    }
+}
