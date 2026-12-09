@@ -209,9 +209,9 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         enter = fadeIn(effects), exit = fadeOut(effects),
     ) {
         // The panel's measured height already includes the bottom inset, so sit 12 dp above it; otherwise float above the inset.
-        // Without the chrome it sits just above the progress line's 40 dp band, measured from the same safe inset.
+        // Without the chrome it takes the progress line's 40 dp band (the line hides meanwhile), clear of the text.
         val safeBottom = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateBottomPadding()
-        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.padding(bottom = safeBottom + 40.dp + 4.dp)
+        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.padding(bottom = (safeBottom - 4.dp).coerceAtLeast(0.dp))
         Box(place, contentAlignment = Alignment.Center) {
             GlassSurface {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -305,8 +305,9 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                         val active = size.width * state.value
                         val tick = Size(1.5.dp.toPx(), size.height / 3)
                         val starts = chapterStarts.drop(1)
-                        // Many short chapters would read as a ruler, not landmarks: ticks only when they stand well apart.
-                        if (starts.isNotEmpty() && size.width / (starts.size + 1) >= 10.dp.toPx()) starts.forEach { start ->
+                        // Many short chapters would read as a ruler: then only every nth chapter gets a tick, at least 16 dp apart.
+                        val stride = if (starts.isEmpty()) 1 else kotlin.math.ceil(16.dp.toPx() / (size.width / (starts.size + 1))).toInt().coerceAtLeast(1)
+                        starts.filterIndexed { i, _ -> (i + 1) % stride == 0 }.forEach { start ->
                             val x = size.width * start / last
                             drawRoundRect(
                                 (if (x < active) colors.activeTickColor else colors.inactiveTickColor).copy(alpha = .6f),
@@ -320,8 +321,8 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                         val bar = 3.dp.toPx()
                         drawRoundRect(
                             colors.activeTrackColor,
-                            topLeft = Offset(size.width * from / last, size.height + 3.dp.toPx()),
-                            size = Size((size.width * (to - from) / last).coerceAtLeast(bar), bar), cornerRadius = CornerRadius(bar / 2),
+                            topLeft = Offset((size.width * from / last).coerceAtMost(size.width - 12.dp.toPx()), size.height + 3.dp.toPx()),
+                            size = Size((size.width * (to - from) / last).coerceAtLeast(12.dp.toPx()), bar), cornerRadius = CornerRadius(bar / 2),
                         )
                     }
                 }
@@ -360,6 +361,8 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                 colors = IconButtonDefaults.outlinedIconToggleButtonColors(
                     checkedContainerColor = MaterialTheme.colorScheme.primary, checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
+                // Same quiet stroke as the Contents and Notebook buttons beside it.
+                border = if (bookmarked) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) { Icon(bookmarkIcon, bookmarkLabel) }
         }
     }
@@ -371,6 +374,8 @@ fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List
     val mode = controller.settings.progressMode
     // The panel shows position while the chrome is open; the quiet line would only peek out under it.
     if (mode == ProgressMode.Off || controller.chromeVisible) return
+    // The "back to page" chip takes this band while it shows.
+    if ((controller.jumpOrigin != null || controller.searchIndex != null) && controller.selection == null && controller.sheet == ReaderSheet.None) return
     // Covers and plates stay clean; a short text page (a chapter's last lines) keeps its line.
     val page = pages.getOrNull(currentPage) ?: return
     if (page.items.none { it is TextItem } || page.items.any { it is ImageItem } && page.chars < MinFooterChars) return

@@ -199,7 +199,7 @@ object LineBreaker {
     private fun lettersAfter(text: String, i: Int, stop: Int): Int { var k = i; while (k < stop && text[k].isLetter()) k++; return k - i }
 
     private const val Stretch = .6f
-    private const val Shrink = .2f
+    private const val Shrink = .15f
     private const val HyphenPenalty = 50f
     private const val ExplicitHyphenPenalty = 30f
     private const val DoubleHyphenDemerits = 10000f
@@ -308,7 +308,7 @@ object LineBreaker {
             return active.filter { it.bp == bps.lastIndex }.minByOrNull { it.demerits }
         }
 
-        val end = solve(2f, false) ?: solve(Float.POSITIVE_INFINITY, false) ?: solve(Float.POSITIVE_INFINITY, true)
+        val end = solve(1f, false) ?: solve(1.5f, false) ?: solve(2.5f, false) ?: solve(Float.POSITIVE_INFINITY, false) ?: solve(Float.POSITIVE_INFINITY, true)
             ?: return greedy(text, start, stop, pos, width, firstX, restX)
 
         val chosen = generateSequence(end) { it.prev }.toList().reversed().drop(1)

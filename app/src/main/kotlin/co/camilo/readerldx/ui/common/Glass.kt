@@ -156,11 +156,6 @@ fun ScrollEdgeBand(top: Boolean, visible: Boolean, height: Dp, modifier: Modifie
     val backdrop = LocalBackdrop.current
     if (alpha <= 0f) return
     val surface = MaterialTheme.colorScheme.surface
-    val scrim = Brush.verticalGradient(*if (top) arrayOf(
-        0f to surface.copy(alpha = alpha), .35f to surface.copy(alpha = .6f * alpha), 1f to Color.Transparent,
-    ) else arrayOf(
-        0f to Color.Transparent, .65f to surface.copy(alpha = .6f * alpha), 1f to surface.copy(alpha = alpha),
-    ))
     // Unblurred where the band sits inside the backdrop it would blur (the reader overlay).
     val effect = if (blurred && backdrop != null && Build.VERSION.SDK_INT >= 31) Modifier.hazeEffect(backdrop, HazeStyle(
         backgroundColor = surface, tint = HazeTint(Color.Transparent), blurRadius = GlassTokens.BlurRadius, noiseFactor = 0f,
@@ -169,6 +164,13 @@ fun ScrollEdgeBand(top: Boolean, visible: Boolean, height: Dp, modifier: Modifie
         mask = Brush.verticalGradient(*if (top) arrayOf(0f to Color.Black, .5f to Color.Transparent)
             else arrayOf(.5f to Color.Transparent, 1f to Color.Black))
     } else Modifier
+    // Without blur the scrim alone has to turn passing text into soft color, so it holds longer and stronger.
+    val mid = if (effect === Modifier) .9f else .6f
+    val scrim = Brush.verticalGradient(*if (top) arrayOf(
+        0f to surface.copy(alpha = alpha), .5f to surface.copy(alpha = mid * alpha), 1f to Color.Transparent,
+    ) else arrayOf(
+        0f to Color.Transparent, .5f to surface.copy(alpha = mid * alpha), 1f to surface.copy(alpha = alpha),
+    ))
     Box(modifier.fillMaxWidth().height(height).clip(RectangleShape).then(effect).background(scrim))
 }
 

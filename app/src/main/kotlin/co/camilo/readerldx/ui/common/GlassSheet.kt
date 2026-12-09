@@ -139,7 +139,8 @@ fun BoxScope.GlassSheet(
                     Box(Modifier.width(32.dp).size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f), CircleShape))
                 }
                 // The handle stays put; the options scroll under it, fading at an edge where more continues.
-                val scroll = rememberScrollState()
+                // Not saveable: a reopened sheet always starts at its top (themes, size), never mid-list.
+                val scroll = remember { androidx.compose.foundation.ScrollState(0) }
                 // The content itself fades (a mask, not a tinted band), so it melts into whatever glass is behind.
                 Column(
                     Modifier.weight(1f, fill = false)

@@ -1,5 +1,6 @@
 package co.camilo.readerldx.reader
 
+import co.camilo.readerldx.render.TextItem
 import android.content.Context
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.getValue
@@ -335,7 +336,10 @@ class ReaderController(
         if (existing.isNotEmpty()) existing.forEach { book.annotations.removeBookmark(it.id) }
         else scope.launch {
             val l = layout ?: return@launch
-            val snippet = PageText.of(page, l.measure(page.chapter)).take(120).trim()
+            val m = l.measure(page.chapter)
+            // The excerpt is the page's prose: a chapter heading ("LIV") would only repeat the card's chapter label.
+            val body = page.items.filter { item -> item !is TextItem || (m.chapter.blocks.getOrNull(item.block) as? TextBlock)?.kind?.name?.startsWith("Heading") != true }
+            val snippet = PageText.of(Page(page.chapter, body, page.anchor, page.end, page.chars), m).take(120).trim()
             book.annotations.addBookmark(page.anchor, snippet, chapterTitle(page.chapter))
         }
     }

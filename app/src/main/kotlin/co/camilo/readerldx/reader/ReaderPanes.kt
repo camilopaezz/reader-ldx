@@ -282,7 +282,7 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                         offerUndo(bookmarkDeleted) { controller.book.annotations.restoreBookmark(item) }
                     },
                 ) {
-                    Text(item.snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(item.snippet, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = ReaderFonts.family(controller.style.font)), maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

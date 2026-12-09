@@ -29,6 +29,13 @@ import kotlin.math.min
  */
 private val WordHyphens = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, IntArray>>()
 
+/** Whether the word at [s] opens a sentence: nothing but quotes, brackets and spaces since the last full stop. */
+private fun startsSentence(text: String, s: Int): Boolean {
+    var k = s - 1
+    while (k >= 0 && (text[k].isWhitespace() || text[k] in "“‘\"'([—")) k--
+    return k < 0 || text[k] in ".!?:"
+}
+
 /** Words shorter than this are never hyphenated. */
 private const val MinHyphenatedWord = 5
 
@@ -256,8 +263,8 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             if (!text[i].isLetter()) { i++; continue }
             val s = i
             while (i < text.length && text[i].isLetter()) i++
-            // Short words and capitalised ones (names, sentence starts) are left whole.
-            if (i - s >= MinHyphenatedWord && !text[s].isUpperCase()) words += s until i
+            // Short words, sentence-opening words, and all-caps words are left whole; names mid-sentence may break.
+            if (i - s >= MinHyphenatedWord && !(text[s].isUpperCase() && (startsSentence(text, s) || text[s + 1].isUpperCase()))) words += s until i
         }
         val missing = words.map { text.substring(it.first, it.last + 1) }.filter { !cache.containsKey(it) }.distinct()
         if (missing.isNotEmpty()) probe(missing, fontPx).forEachIndexed { k, points -> cache[missing[k]] = points }
