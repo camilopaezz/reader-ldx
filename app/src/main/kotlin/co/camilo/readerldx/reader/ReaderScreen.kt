@@ -78,6 +78,9 @@ private val PageMarginBottom = 40.dp
 /** Left and right tap zones turn pages; the middle toggles chrome (override 6). */
 const val TapEdgeFraction = .3f
 
+/** How far from a link a tap still follows it: a note call is a superscript digit or two. */
+private val LinkSlop = 12.dp
+
 /** Size of the top-end corner that toggles the page's bookmark. */
 private val BookmarkCorner = 56.dp
 
@@ -99,6 +102,8 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
     var savedChrome by rememberSaveable { mutableStateOf(false) }
     // The note being written: its passage and highlight; the editor keeps the draft text itself.
     var savedNote by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    // The open footnote, as its call: where it is, its href, its label, whether it is a note call.
+    var savedFootnote by rememberSaveable { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(controller) {
         if (controller.pane == ReaderPane.Page) controller.pane = ReaderPane.valueOf(savedPane).takeIf { it != ReaderPane.Search } ?: ReaderPane.Page
         if (savedTypography) controller.sheet = ReaderSheet.Typography
@@ -109,19 +114,28 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
             controller.activeHighlight = note.getOrNull(1)?.let { id -> book.annotations.highlights.value.find { it.id == id } }
             controller.sheet = ReaderSheet.Note
         }
+        savedFootnote?.let { f ->
+            val a = f[0].split(',').map(String::toInt)
+            controller.followLink(Anchor(a[0], a[1], a[2]), f[1], f[2], noteRef = true)
+        }
         snapshotFlow {
             val span = controller.selection
             val note = if (controller.sheet == ReaderSheet.Note && span != null) listOfNotNull(
                 listOf(span.start.chapter, span.start.block, span.start.char, span.end.chapter, span.end.block, span.end.char).joinToString(","),
                 controller.activeHighlight?.id,
             ) else null
-            Triple(controller.pane, controller.sheet, controller.chromeVisible) to note
-        }.collect { (state, note) ->
+            val footnote = controller.footnote?.takeIf { controller.sheet == ReaderSheet.Footnote }?.let {
+                listOf(listOf(it.from.chapter, it.from.block, it.from.char).joinToString(","), it.href, it.label)
+            }
+            Triple(controller.pane, controller.sheet, controller.chromeVisible) to (note to footnote)
+        }.collect { (state, notes) ->
+            val (note, footnote) = notes
             val (pane, sheet, chrome) = state
             savedPane = pane.name
             savedTypography = sheet == ReaderSheet.Typography
             savedChrome = chrome
             savedNote = note
+            savedFootnote = footnote
         }
     }
 
@@ -252,7 +266,10 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 ) { index ->
                     val page = pages[index]
                     Box(Modifier.fillMaxSize().pageGestures(controller, index, page, pagePadding)) {
-                        PageView(page, layout, theme.text, theme.rule, marks, Modifier.fillMaxSize().padding(pagePadding))
+                        PageView(
+                            page, layout, theme.text, theme.rule, theme.link, marks, Modifier.fillMaxSize().padding(pagePadding),
+                            onLink = { controller.followLink(it.span.start, it.href, it.text, it.noteRef) },
+                        )
                         // The ribbon hides while the chrome is open; the panel's bookmark button shows the state then.
                         if (!controller.chromeVisible && controller.bookmarksOn(page, bookmarks).isNotEmpty()) {
                             BookmarkRibbon(Modifier.align(Alignment.TopEnd).padding(top = safe.calculateTopPadding(), end = 12.dp))
@@ -283,6 +300,8 @@ private fun Modifier.pageGestures(controller: ReaderController, index: Int, page
                     offset.y > size.height - bottom && fraction in TapEdgeFraction..(1 - TapEdgeFraction) -> controller.cycleProgress()
                     // The top-end corner, above the text, is where the ribbon hangs: a tap there sets or clears it.
                     offset.x > size.width - BookmarkCorner.toPx() && offset.y < maxOf(top, BookmarkCorner.toPx()) -> controller.toggleBookmark(page)
+                    // A link (a note call above all) wins over the highlight it may sit in, and over the edges.
+                    controller.openLinkAt(index, Offset(offset.x - left, offset.y - top), LinkSlop.toPx()) -> Unit
                     // A tap on a highlight opens it, even near an edge; elsewhere the edges turn and the middle shows the chrome.
                     controller.openHighlightAt(index, Offset(offset.x - left, offset.y - top)) -> Unit
                     fraction < TapEdgeFraction -> controller.turn(-1)

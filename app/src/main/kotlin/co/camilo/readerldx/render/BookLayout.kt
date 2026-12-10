@@ -25,8 +25,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.getOrElse
+
+/** Where a link in the book goes. */
+sealed interface LinkTarget {
+    /** A place in the book; [id] is the fragment, if the link had one. */
+    data class Internal(val chapter: Int, val id: String?) : LinkTarget
+    data class External(val uri: String) : LinkTarget
+}
 
 /** A table-of-contents entry resolved to a reading position. */
 data class TocEntry(val title: String, val depth: Int, val anchor: Anchor)
@@ -70,6 +78,18 @@ class BookContent(val publication: Publication) {
 
     fun chapterIndex(href: String): Int? = publication.readingOrder.indexOfFirst { hrefOf(it) == href }.takeIf { it >= 0 }
 
+    /** Resolves a link's raw [href] as written in [fromChapter]; null when it points nowhere this app can go. */
+    fun resolveLink(fromChapter: Int, href: String): LinkTarget? {
+        val url = Url(href) ?: return null
+        if (url is AbsoluteUrl) {
+            if (url.isHttp || url.toString().startsWith("mailto:", ignoreCase = true)) return LinkTarget.External(url.toString())
+        }
+        val base = publication.readingOrder.getOrNull(fromChapter)?.url() ?: return null
+        val resolved = base.resolve(url)
+        val chapter = chapterIndex(resolved.removeFragment().toString()) ?: return null
+        return LinkTarget.Internal(chapter, resolved.fragment?.takeIf { it.isNotEmpty() })
+    }
+
     /** The TOC flattened with depth; fragment targets resolve to the block that carries the id. */
     suspend fun toc(): List<TocEntry> {
         val out = mutableListOf<TocEntry>()
@@ -107,7 +127,7 @@ class BookContent(val publication: Publication) {
             // Resolve image sources against the chapter so the renderer only sees publication-absolute hrefs.
             Chapter(index, raw.href, raw.blocks.map { block ->
                 if (block is ImageBlock) block.copy(src = Url(block.src)?.let { base.resolve(it).toString() } ?: block.src) else block
-            }, raw.ids)
+            }, raw.ids, raw.idEnds, raw.noteIds)
         }
         chapterLock.withLock { chapters.put(index, parsed) }
         parsed

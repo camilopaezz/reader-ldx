@@ -50,6 +50,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.animate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +86,9 @@ private val SheetHandleArea = 24.dp
  *
  * With [peekFraction] the sheet opens at that fraction of the screen so what it changes stays in view;
  * dragging the handle up expands it, dragging down collapses it and then dismisses it.
+ *
+ * Every sheet follows a downward drag, on the handle or on content already scrolled to its top, and
+ * closes when let go far or fast enough; otherwise it settles back.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -98,6 +109,51 @@ fun BoxScope.GlassSheet(
     )
     var drag by remember { mutableFloatStateOf(0f) }
     val threshold = with(density) { 48.dp.toPx() }
+    // How far the sheet has been pulled down; it moves with the finger only when letting go would close it.
+    var pull by remember(visible) { mutableFloatStateOf(0f) }
+    val dismissDistance = with(density) { 96.dp.toPx() }
+    val dismissVelocity = with(density) { 1000.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val closesOnPull = peekFraction == null || !expanded
+    fun release(velocity: Float) {
+        if (pull > dismissDistance || (pull > 0f && velocity > dismissVelocity)) onDismiss()
+        else scope.launch { animate(pull, 0f, animationSpec = settleSpec) { v, _ -> pull = v } }
+    }
+    val pullToClose = remember(visible) {
+        object : NestedScrollConnection {
+            // Downward travel while expanded, and whether this gesture already collapsed the sheet: one step per drag.
+            var collapseTravel = 0f
+            var collapsed = false
+            // Content scrolls back up before the sheet does.
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (pull <= 0f || available.y >= 0f) return Offset.Zero
+                val used = maxOf(available.y, -pull)
+                pull += used
+                return Offset(0f, used)
+            }
+            // A downward drag the content can't use (it is at its top) pulls the sheet.
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                // An expanded sheet collapses first, as it does from the handle.
+                if (collapsed) return Offset(0f, available.y)
+                if (peekFraction != null && expanded) {
+                    collapseTravel += available.y
+                    if (collapseTravel > threshold) { expanded = false; collapsed = true }
+                    return Offset(0f, available.y)
+                }
+                pull += available.y
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                collapseTravel = 0f
+                collapsed = false
+                if (pull <= 0f) return Velocity.Zero
+                release(available.y)
+                return available
+            }
+        }
+    }
     val expandLabel = stringResource(R.string.expand)
     val collapseLabel = stringResource(R.string.collapse)
     AnimatedVisibility(visible, Modifier.matchParentSize(), enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
@@ -114,27 +170,33 @@ fun BoxScope.GlassSheet(
         exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
     ) {
         val shape = MaterialTheme.shapes.extraLarge.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
-        GlassSurface(Modifier.fillMaxWidth().heightIn(max = maxHeight), shape = shape, blurred = !keyboardOpen, tintAlpha = GlassTokens.SheetTintAlpha) {
+        GlassSurface(
+            Modifier.fillMaxWidth().heightIn(max = maxHeight).graphicsLayer { translationY = pull }.nestedScroll(pullToClose),
+            shape = shape, blurred = !keyboardOpen, tintAlpha = GlassTokens.SheetTintAlpha) {
             Column(
                 Modifier.windowInsetsPadding(LocalFloatingInsets.current.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
                     .padding(start = GlassTokens.Gutter, end = GlassTokens.Gutter),
             ) {
-                val handle = if (peekFraction == null) Modifier else Modifier
+                val handle = Modifier
                     .draggable(
-                        rememberDraggableState { drag += it }, Orientation.Vertical,
+                        rememberDraggableState { delta ->
+                            drag += delta
+                            if (closesOnPull) pull = (pull + delta).coerceAtLeast(0f)
+                        },
+                        Orientation.Vertical,
                         onDragStarted = { drag = 0f },
-                        onDragStopped = {
+                        onDragStopped = { velocity ->
                             when {
-                                drag < -threshold -> expanded = true
-                                drag > threshold && expanded -> expanded = false
-                                drag > threshold -> onDismiss()
+                                peekFraction != null && drag < -threshold -> expanded = true
+                                peekFraction != null && drag > threshold && expanded -> expanded = false
+                                else -> release(velocity)
                             }
                         },
                     )
-                    .semantics {
+                    .then(if (peekFraction == null) Modifier else Modifier.semantics {
                         customActions = listOf(CustomAccessibilityAction(if (expanded) collapseLabel else expandLabel) { expanded = !expanded; true })
-                    }
+                    })
                 Box(Modifier.fillMaxWidth().heightIn(min = SheetHandleArea).then(handle), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(32.dp).size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f), CircleShape))
                 }

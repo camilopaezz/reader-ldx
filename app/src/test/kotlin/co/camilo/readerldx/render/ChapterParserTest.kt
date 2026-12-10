@@ -57,4 +57,24 @@ class ChapterParserTest {
         assertEquals(listOf("before", "x.png", "after"), blocks.map { (it as? TextBlock)?.text?.text ?: (it as ImageBlock).src })
         assertTrue((blocks[2] as TextBlock).text.spanStyles.isNotEmpty())
     }
+
+    @Test fun linksAreAnnotatedAndNoteCallsMarked() {
+        val block = parse(
+            "<p>Text<a id='r1' href='notes.xhtml#n1'><sup>[1]</sup></a> and <a href='ch2.xhtml'>the next chapter</a>, <a href='#x' epub:type='noteref'>see</a>, <a href='#y'>mix</a>.</p>",
+        ).blocks.single() as TextBlock
+        val links = block.text.getStringAnnotations(LinkTags.Link, 0, block.text.length).map { block.text.text.substring(it.start, it.end) to it.item }
+        assertEquals(listOf("[1]" to "notes.xhtml#n1", "the next chapter" to "ch2.xhtml", "see" to "#x", "mix" to "#y"), links)
+        val notes = block.text.getStringAnnotations(LinkTags.NoteRef, 0, block.text.length).map { block.text.text.substring(it.start, it.end) }
+        assertEquals(listOf("[1]", "see"), notes)
+    }
+
+    @Test fun noteTargetsCoverTheirBlocks() {
+        val chapter = parse(
+            "<p>Body.</p><aside id='fn1' epub:type='footnote'><p>First.</p><p>Second.</p></aside><p><a id='n2' href='#r2'>2</a> Inline target.</p>",
+        )
+        assertEquals(1..2, chapter.blocksOf("fn1"))
+        assertTrue("fn1" in chapter.noteIds)
+        assertEquals(3..3, chapter.blocksOf("n2"))
+        assertFalse("n2" in chapter.noteIds)
+    }
 }

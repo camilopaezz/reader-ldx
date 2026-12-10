@@ -92,11 +92,11 @@ Never: a store, DRM removal, accounts, X-Ray/Word Wise clones that depend on pro
 
 Each chapter's XHTML becomes a list of blocks (paragraphs, headings, quotes, list items, images, rules). Each paragraph is measured once at the page width; a page shows a window of its lines, so justification, indents and hyphenation stay exactly as measured. Positions are stored as chapter + block + character, so they survive font and size changes.
 
-**Supported now:** p/div/section, h1–h6, blockquote, ul/ol/li, dl, pre, figure/figcaption, hr, br, img and SVG-wrapped cover images; em/i, strong/b, u, s, sup/sub, small, code; hyphenation in the book's language; orphan control; headings kept with the next lines.
+**Supported now:** p/div/section, h1–h6, blockquote, ul/ol/li, dl, pre, figure/figcaption, hr, br, img and SVG-wrapped cover images; em/i, strong/b, u, s, sup/sub, small, code; hyphenation in the book's language; orphan control; headings kept with the next lines; links (note calls open the note in a sheet over the page, other book links jump with "back to page N", web and mail links go to their app).
 
 **Publisher CSS subset** (`render/Css.kt`): linked and embedded stylesheets plus inline `style`, matched with Jsoup selectors in specificity order (`@media` blocks other than print are read; other at-rules are skipped). Honoured properties: `display: none`, `text-align`, `text-indent`, `margin` / `margin-*` (top, bottom, left as indent), `font-size` (clamped 0.6–2.5 em), `font-style`, `font-weight`, `font-variant: small-caps`, `page-break-before` / `break-before`. Colors, fonts, line height and floats are ignored on purpose: the reader's own settings win. Paragraphs without a CSS indent get the conventional first-line indent after another paragraph.
 
-**Not yet:** tables as grids, floats, SVG drawings, MathML, vertical and right-to-left text, footnote pop-ups, publisher fonts.
+**Not yet:** tables as grids, floats, SVG drawings, MathML, vertical and right-to-left text, hiding EPUB 3 footnote asides from the reading flow, publisher fonts.
 
 ## Risks (from M0)
 

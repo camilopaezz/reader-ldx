@@ -19,7 +19,31 @@ import org.jsoup.nodes.TextNode
  * A chapter reduced to the blocks the native renderer understands. Structure comes from tags;
  * presentation from the publisher-CSS subset in [Css] (see docs/mvp.md → Native renderer).
  */
-class Chapter(val index: Int, val href: String, val blocks: List<Block>, val ids: Map<String, Int> = emptyMap())
+class Chapter(
+    val index: Int,
+    val href: String,
+    val blocks: List<Block>,
+    /** Element id → first block it produced (or the block it sits in, for an inline element). */
+    val ids: Map<String, Int> = emptyMap(),
+    /** Element id → block after the last one a block-level element produced. */
+    val idEnds: Map<String, Int> = emptyMap(),
+    /** Ids of elements marked as notes (epub:type footnote, endnote, rearnote; role doc-footnote, doc-endnote). */
+    val noteIds: Set<String> = emptySet(),
+) {
+    /** Blocks produced by the element with [id]; an inline target covers the block it sits in. */
+    fun blocksOf(id: String): IntRange? {
+        val start = ids[id] ?: return null
+        val end = idEnds[id]?.takeIf { it > start } ?: (start + 1)
+        return start until end.coerceAtMost(blocks.size)
+    }
+}
+
+/** String annotation tags on [TextBlock.text]: the raw `href` of an `<a>`, as written in the chapter. */
+object LinkTags {
+    const val Link = "href"
+    /** A link that calls a note: marked as a noteref, or a short marker like "12", "[3]" or "*". */
+    const val NoteRef = "noteref"
+}
 
 sealed interface Block
 
@@ -57,6 +81,9 @@ object ChapterParser {
     ) + headings.keys
     private val stylesheetLinks = QueryParser.parse("link[rel~=(?i)stylesheet][href]")
     private val styleElements = QueryParser.parse("style")
+    private val noteTypes = setOf("footnote", "endnote", "rearnote", "note")
+    /** "12", "[3]", "(iv)", "*", "†", "a": what a note call looks like. */
+    private val noteMarker = Regex("""^[\[(]?\s*(\d{1,4}|[ivxlcdm]{1,6}|[a-z]|[*†‡§¶#]{1,3})\s*[\])]?$""", RegexOption.IGNORE_CASE)
     private val skipTags = setOf("head", "script", "style", "noscript", "title", "math", "rt", "rp")
 
     /** [stylesheet] loads a linked stylesheet by its href attribute (relative to the chapter). */
@@ -68,7 +95,7 @@ object ChapterParser {
         val walker = Walker(Css.compute(doc, rules))
         walker.walk(doc.body(), Context())
         walker.flush()
-        return Chapter(index, href, walker.blocks, walker.ids)
+        return Chapter(index, href, walker.blocks, walker.ids, walker.idEnds, walker.noteIds)
     }
 
     private data class Context(
@@ -86,6 +113,8 @@ object ChapterParser {
     private class Walker(private val css: IdentityHashMap<Element, MutableMap<String, String>>) {
         val blocks = mutableListOf<Block>()
         val ids = mutableMapOf<String, Int>()
+        val idEnds = mutableMapOf<String, Int>()
+        val noteIds = mutableSetOf<String>()
         private var builder = AnnotatedString.Builder()
         private var context = Context()
         private var pendingSpace = false
@@ -128,7 +157,9 @@ object ChapterParser {
             val props = css[el].orEmpty()
             if (props["display"] == "none" || el.hasAttr("hidden")) return
             if (el.attr("epub:type").contains("pagebreak") || el.attr("role") == "doc-pagebreak") return
-            el.id().takeIf { it.isNotEmpty() }?.let { ids.putIfAbsent(it, blocks.size) }
+            val id = el.id().takeIf { it.isNotEmpty() && it !in ids }
+            id?.let { ids[it] = blocks.size }
+            if (id != null && isNote(el)) noteIds += id
             when (tag) {
                 "br" -> { builder.append('\n'); lastChar = '\n'; pendingSpace = false; return }
                 "hr" -> { flush(); blocks += RuleBlock; return }
@@ -147,7 +178,23 @@ object ChapterParser {
                     return
                 }
             }
-            if (tag in blockTags || props["display"] == "block") block(el, tag, props, ctx) else inline(el, tag, props, ctx)
+            if (tag in blockTags || props["display"] == "block") {
+                block(el, tag, props, ctx)
+                id?.let { idEnds[it] = blocks.size }
+            } else inline(el, tag, props, ctx)
+        }
+
+        private fun isNote(el: Element): Boolean {
+            val types = el.attr("epub:type").split(' ')
+            return types.any { it in noteTypes } || el.attr("role") in setOf("doc-footnote", "doc-endnote")
+        }
+
+        private fun isNoteRef(el: Element): Boolean {
+            if ("noteref" in el.attr("epub:type").split(' ') || el.attr("role") == "doc-noteref") return true
+            val text = el.text().trim()
+            if (!noteMarker.matches(text)) return false
+            // Letters alone ("a", "iv") only count as a call when raised or bracketed; "mix" or "civil" is a word.
+            return text.first().isDigit() || !text.first().isLetter() || el.selectFirst("sup") != null || el.parents().any { it.normalName() == "sup" }
         }
 
         private fun breakBefore(props: Map<String, String>) =
@@ -216,7 +263,19 @@ object ChapterParser {
                 Css.fontScale(props["font-size"])?.takeIf { it != 1f && tag !in setOf("sup", "sub", "small") }?.let { add(SpanStyle(fontSize = it.em)) }
             }
             spans.forEach { builder.pushStyle(it); openStyles += it }
+            // A link is annotated once its text is in; one that a block or image split keeps only its last run.
+            val target = el.attr("href").takeIf { tag == "a" && it.isNotBlank() }
+            // The space before a link belongs outside it, or its underline would start one space early.
+            if (target != null && pendingSpace && lastChar != null && lastChar != '\n' && lastChar != ' ') {
+                builder.append(' '); lastChar = ' '; pendingSpace = false
+            }
+            val start = builder.length
+            val runBuilder = builder
             el.childNodes().forEach { walk(it, ctx) }
+            if (target != null && builder === runBuilder && builder.length > start) {
+                builder.addStringAnnotation(LinkTags.Link, target.trim(), start, builder.length)
+                if (isNoteRef(el)) builder.addStringAnnotation(LinkTags.NoteRef, target.trim(), start, builder.length)
+            }
             repeat(spans.size) { builder.pop(); openStyles.removeAt(openStyles.lastIndex) }
         }
 

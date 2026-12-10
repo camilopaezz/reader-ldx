@@ -259,7 +259,34 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         NoteEditor(controller, theme)
     }
 
+    GlassSheet(controller.sheet == ReaderSheet.Footnote, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close)) {
+        controller.footnote?.let { FootnoteCard(controller, it) }
+    }
+
     GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+}
+
+/** A note read over its page, in the book's face; "Go to note" opens it in place, with the way back. */
+@Composable
+private fun FootnoteCard(controller: ReaderController, note: Footnote) {
+    // Like the other reader sheets it closes by dragging down or tapping the page, so no close button.
+    Text(
+        stringResource(R.string.footnote_title, note.label), Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Text(
+        note.text, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = ReaderFonts.family(controller.style.font)),
+    )
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    TextButton(
+        onClick = {
+            controller.sheet = ReaderSheet.None
+            controller.flash = note.target
+            controller.jumpTo(note.target.start)
+        },
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp),
+    ) { Text(stringResource(R.string.footnote_go_to)) }
 }
 
 @Composable
