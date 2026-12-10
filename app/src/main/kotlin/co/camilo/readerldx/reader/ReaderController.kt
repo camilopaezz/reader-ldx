@@ -5,7 +5,12 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.BookStore
 import co.camilo.readerldx.book.Bookmark
@@ -17,7 +22,10 @@ import co.camilo.readerldx.book.ReadingPosition
 import co.camilo.readerldx.book.Settings
 import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.BookLayout
+import co.camilo.readerldx.render.Chapter
 import co.camilo.readerldx.render.ImageItem
+import co.camilo.readerldx.render.LinkTags
+import co.camilo.readerldx.render.LinkTarget
 import co.camilo.readerldx.render.Page
 import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageText
@@ -34,7 +42,14 @@ import kotlinx.coroutines.withContext
 
 enum class ReaderPane { Page, Contents, Notebook, Search }
 
-enum class ReaderSheet { None, Typography, Note }
+enum class ReaderSheet { None, Typography, Note, Footnote }
+
+/**
+ * A note opened from its call: [label] is the call as printed ("[276]"), [text] the note's own blocks with
+ * its link back to the call removed, [target] where the note sits in the book. [from] and [href] are the
+ * call, kept so the sheet can be reopened after the activity is recreated.
+ */
+data class Footnote(val from: Anchor, val href: String, val label: String, val text: AnnotatedString, val target: TextSpan)
 
 data class SearchResult(val span: TextSpan, val chapterTitle: String?, val before: String, val match: String, val after: String)
 
@@ -273,6 +288,71 @@ class ReaderController(
         return true
     }
 
+    /** The footnote shown in the footnote sheet. */
+    var footnote by mutableStateOf<Footnote?>(null)
+        private set
+
+    /** Follows the link under [point], if any, within [slop] px. Returns whether there was one to follow. */
+    fun openLinkAt(index: Int, point: Offset, slop: Float): Boolean {
+        val page = pages?.getOrNull(index) ?: return false
+        val m = layout?.peek(page.chapter) ?: return false
+        val link = PageText.linkAt(page, m, point, slop) ?: return false
+        return followLink(link.span.start, link.href, link.text, link.noteRef)
+    }
+
+    /**
+     * A link from [from]: a note call opens the note in a sheet over the page, another place in the book
+     * is a jump ("back to page N" returns), a web or mail address goes to the app that handles it.
+     */
+    fun followLink(from: Anchor, href: String, label: String, noteRef: Boolean): Boolean {
+        when (val target = book.content.resolveLink(from.chapter, href) ?: return false) {
+            is LinkTarget.External -> try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target.uri)))
+            } catch (_: ActivityNotFoundException) {
+                return false
+            }
+            is LinkTarget.Internal -> scope.launch {
+                val chapter = book.content.chapter(target.chapter)
+                val blocks = target.id?.let(chapter::blocksOf)
+                val start = Anchor(target.chapter, blocks?.first ?: 0, 0)
+                val isNote = noteRef || target.id in chapter.noteIds
+                val text = if (isNote && blocks != null && blocks.count() <= MaxNoteBlocks) noteText(chapter, blocks, from) else null
+                if (text == null || text.isBlank() || text.length > MaxNoteChars) { jumpTo(start); return@launch }
+                val lastText = (chapter.blocks.getOrNull(blocks!!.last) as? TextBlock)?.text?.length ?: 0
+                footnote = Footnote(from, href, label, text, TextSpan(start, Anchor(target.chapter, blocks.last, lastText)))
+                chromeVisible = false
+                sheet = ReaderSheet.Footnote
+            }
+        }
+        return true
+    }
+
+    /** The note's text blocks, without links that lead back to the call at [from] (the "↩" or "<<"). */
+    private suspend fun noteText(chapter: Chapter, blocks: IntRange, from: Anchor): AnnotatedString = buildAnnotatedString {
+        for (b in blocks) {
+            val text = (chapter.blocks.getOrNull(b) as? TextBlock)?.text ?: continue
+            val back = text.getStringAnnotations(LinkTags.Link, 0, text.length).filter { a ->
+                val t = book.content.resolveLink(chapter.index, a.item) as? LinkTarget.Internal ?: return@filter false
+                if (t.chapter != from.chapter) return@filter false
+                // Without a fragment it points at the chapter, not the call; only exact returns are dropped.
+                val id = t.id ?: return@filter false
+                book.content.chapter(t.chapter).ids[id] == from.block
+            }
+            var kept = AnnotatedString("")
+            var at = 0
+            for (a in back.sortedBy { it.start }) {
+                if (a.start > at) kept += text.subSequence(at, a.start)
+                at = maxOf(at, a.end)
+            }
+            if (at < text.length) kept += text.subSequence(at, text.length)
+            val trimmed = kept.text.trim()
+            if (trimmed.isEmpty()) continue
+            val lead = kept.text.indexOf(trimmed)
+            if (length > 0) append("\n\n")
+            append(kept.subSequence(lead, lead + trimmed.length))
+        }
+    }
+
     suspend fun selectedText(): String {
         val span = selection ?: return ""
         val l = layout ?: return ""
@@ -406,5 +486,8 @@ class ReaderController(
     companion object {
         const val MaxSearchResults = 500
         const val JumpKeepPages = 5
+        /** A note longer than this is a section, not a note: the link jumps there instead. */
+        const val MaxNoteBlocks = 12
+        const val MaxNoteChars = 6000
     }
 }

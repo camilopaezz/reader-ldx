@@ -150,6 +150,10 @@
     <!-- Common -->
     <string name="back">Back</string>
     <string name="close">Close</string>
+    <string name="footnote_title">Footnote %1$s</string>
+    <string name="footnote_go_to">Go to note</string>
+    <string name="footnote_action">Footnote %1$s</string>
+    <string name="link_action">Link: %1$s</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
     <string name="delete">Delete</string>

@@ -17,6 +17,13 @@ enum class ReaderTheme(val label: String, val background: Color, val text: Color
     Black("Black", Color(0xFF000000), Color(0xFFD4D2CE), true);
 
     val rule get() = text.copy(alpha = .3f)
+    /** Link text, note calls above all: a quiet blue that keeps its contrast on every page color. */
+    val link get() = when (this) {
+        White -> Color(0xFF1F5AA8)
+        Sepia -> Color(0xFF2E5A8C)
+        Green -> Color(0xFF1D5287)
+        Gray, Black -> Color(0xFF8AB4F0)
+    }
     val selection get() = if (dark) Color(0x995B8FE8) else Color(0x553A78E0)
 
     fun highlight(color: HighlightColor): Color = if (dark) when (color) {

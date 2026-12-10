@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -14,12 +15,17 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import co.camilo.readerldx.R
 import kotlin.math.roundToInt
 
 /** A range of book text between two anchors (end exclusive). */
@@ -36,18 +42,37 @@ data class Mark(val span: TextSpan, val color: Color, val underline: Color? = nu
  * window. Colors come from the reader theme at draw time, so a theme switch never re-paginates.
  */
 @Composable
-fun PageView(page: Page, layout: BookLayout, textColor: Color, ruleColor: Color, marks: List<Mark>, modifier: Modifier = Modifier) {
+fun PageView(
+    page: Page,
+    layout: BookLayout,
+    textColor: Color,
+    ruleColor: Color,
+    linkColor: Color,
+    marks: List<Mark>,
+    modifier: Modifier = Modifier,
+    onLink: (PageText.PageLink) -> Unit = {},
+) {
     val measured by produceState<MeasuredChapter?>(null, page.chapter, layout) { value = layout.measure(page.chapter) }
     val bitmaps by produceState<Map<String, ImageBitmap>>(emptyMap(), page) {
         value = page.items.filterIsInstance<ImageItem>().mapNotNull { item -> layout.content.image(item.src, item.width.roundToInt())?.let { item.src to it } }.toMap()
     }
     val spoken = remember(page, measured) { measured?.let { PageText.of(page, it) }.orEmpty() }
+    val links = remember(page, measured) { measured?.let { PageText.links(page, it) }.orEmpty() }
+    // TalkBack reads the page as one text; its links are actions on it ("Footnote [12]").
+    val resources = LocalContext.current.resources
+    val currentOnLink by rememberUpdatedState(onLink)
+    val linkActions = remember(links, resources) {
+        links.map { link ->
+            val label = resources.getString(if (link.noteRef) R.string.footnote_action else R.string.link_action, link.text)
+            CustomAccessibilityAction(label) { currentOnLink(link); true }
+        }
+    }
     // A far jump can land on a chapter that is still being measured; say so instead of a blank page.
     if (measured == null) {
         Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator(color = textColor.copy(alpha = .5f)) }
         return
     }
-    Canvas(modifier.semantics { text = AnnotatedString(spoken) }) {
+    Canvas(modifier.semantics { text = AnnotatedString(spoken); if (linkActions.isNotEmpty()) customActions = linkActions }) {
         val m = measured ?: return@Canvas
         for (item in page.items) when (item) {
             is TextItem -> {
@@ -66,6 +91,13 @@ fun PageView(page: Page, layout: BookLayout, textColor: Color, ruleColor: Color,
                         }
                     }
                     box.draw(this, item.firstLine, item.lastLine, textColor)
+                    // Links are drawn again in the link color, clipped to their own characters.
+                    for (link in links) {
+                        val (s, e) = PageText.overlap(link.span, page.chapter, item) ?: continue
+                        box.rects(s, e).forEach { r ->
+                            clipRect(r.left, r.top, r.right, r.bottom) { box.draw(this, item.firstLine, item.lastLine, linkColor) }
+                        }
+                    }
                 }
             }
             is ImageItem -> bitmaps[item.src]?.let { bitmap ->
@@ -131,6 +163,41 @@ object PageText {
             val e = if (b == span.end.block) span.end.char else text.length
             if (s < e) { if (isNotEmpty()) append("\n\n"); append(text, s.coerceIn(0, text.length), e.coerceIn(0, text.length)) }
         }
+    }
+
+    /** A link on the page: where it sits in the text, its raw href, and whether it calls a note. */
+    data class PageLink(val span: TextSpan, val href: String, val noteRef: Boolean, val text: String)
+
+    /** Every link on the page, in reading order. */
+    fun links(page: Page, m: MeasuredChapter): List<PageLink> = page.items.filterIsInstance<TextItem>().flatMap { item ->
+        val text = (m.chapter.blocks.getOrNull(item.block) as? TextBlock)?.text ?: return@flatMap emptyList()
+        val notes = text.getStringAnnotations(LinkTags.NoteRef, item.startChar, item.endChar).map { it.start }.toSet()
+        text.getStringAnnotations(LinkTags.Link, item.startChar, item.endChar).map { a ->
+            val span = TextSpan(Anchor(page.chapter, item.block, a.start), Anchor(page.chapter, item.block, a.end))
+            PageLink(span, a.item, a.start in notes, text.text.substring(a.start, a.end).trim())
+        }
+    }.distinctBy { it.span }
+
+    /**
+     * The link under [point], or within [slop] px of it: note calls are a superscript digit or two, too
+     * small to hit exactly. The nearest wins when several are in reach.
+     */
+    fun linkAt(page: Page, m: MeasuredChapter, point: Offset, slop: Float): PageLink? {
+        var best: PageLink? = null
+        var bestDistance = Float.MAX_VALUE
+        for (link in links(page, m)) for (item in page.items.filterIsInstance<TextItem>()) {
+            val (s, e) = overlap(link.span, page.chapter, item) ?: continue
+            val l = m.layouts.getOrNull(item.block) ?: continue
+            val dy = item.y - l.lineTop(item.firstLine)
+            for (r in l.rects(s, e)) {
+                val rect = r.translate(item.x, dy)
+                val dx = maxOf(rect.left - point.x, 0f, point.x - rect.right)
+                val dyy = maxOf(rect.top - point.y, 0f, point.y - rect.bottom)
+                val d = maxOf(dx, dyy)
+                if (d <= slop && d < bestDistance) { best = link; bestDistance = d }
+            }
+        }
+        return best
     }
 
     /** Bounding boxes (page coordinates) of the span's first and last characters on this page. */
