@@ -219,7 +219,10 @@ class ReaderController(
         }
     }
 
-    fun clearSelection() { selection = null; activeHighlight = null; selectionAnchor = null }
+    fun clearSelection() { selection = null; activeHighlight = null; selectionAnchor = null; selecting = false }
+
+    /** A finger is moving one end of the selection: the menu waits until it lifts. */
+    var selecting by mutableStateOf(false)
 
     /** The fixed end of a selection being extended by dragging. */
     private var selectionAnchor: Anchor? = null
@@ -230,15 +233,18 @@ class ReaderController(
         settings.updateProgressMode(modes[(modes.indexOf(settings.progressMode) + 1) % modes.size])
     }
 
-    fun selectWordAt(index: Int, point: Offset) {
-        val page = pages?.getOrNull(index) ?: return
-        val m = layout?.peek(page.chapter) ?: return
-        val hit = PageText.anchorAt(page, m, point) ?: return
+    /** Selects the word under [point] and starts a drag that extends it. Returns whether a word was hit. */
+    fun selectWordAt(index: Int, point: Offset): Boolean {
+        val page = pages?.getOrNull(index) ?: return false
+        val m = layout?.peek(page.chapter) ?: return false
+        val hit = PageText.anchorAt(page, m, point) ?: return false
         val word = PageText.wordAt(m, hit)
         activeHighlight = null
         chromeVisible = false
         selection = word
         selectionAnchor = word.start
+        selecting = true
+        return true
     }
 
     /** Moves one end of the selection to the text under [point], keeping the other end fixed. */

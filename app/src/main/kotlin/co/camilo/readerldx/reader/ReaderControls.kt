@@ -10,6 +10,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -88,6 +91,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,9 +112,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -127,6 +133,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -450,20 +457,31 @@ fun BookmarkRibbon(modifier: Modifier = Modifier) {
     Icon(Icons.Filled.Bookmark, stringResource(R.string.reader_bookmarked), modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
 }
 
-/** Selection handles and the glass selection menu, positioned over the page. */
+/**
+ * Selection handles and the glass selection menu, positioned over the page. Both fade in and out, holding
+ * the last extent while they leave. The menu waits until the finger lifts, so it never chases a drag.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderTheme, pagePadding: PaddingValues, snackbar: SnackbarHostState, scope: CoroutineScope) {
-    val span = controller.selection ?: return
-    if (controller.sheet != ReaderSheet.None) return
-    val index = controller.pager?.currentPage ?: return
-    val page = controller.pages?.getOrNull(index) ?: return
-    val m = controller.layout?.peek(page.chapter) ?: return
-    val ends = PageText.ends(page, m, span) ?: return
+    val index = controller.pager?.currentPage
+    val live = run {
+        val span = controller.selection ?: return@run null
+        if (controller.sheet != ReaderSheet.None) return@run null
+        val page = controller.pages?.getOrNull(index ?: return@run null) ?: return@run null
+        val m = controller.layout?.peek(page.chapter) ?: return@run null
+        PageText.ends(page, m, span)
+    }
+    val held = remember { mutableStateOf<Pair<Rect, Rect>?>(null) }
+    SideEffect { if (live != null) held.value = live }
+    val ends = live ?: held.value ?: return
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val left = with(density) { pagePadding.calculateLeftPadding(direction).toPx() }
     val top = with(density) { pagePadding.calculateTopPadding().toPx() }
     val handle = with(density) { 22.dp.toPx() }
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     // A teardrop whose point sits on the selection edge, inside a 48 dp touch box. The drag follows the
     // finger from the middle of the selected line, so the selection tracks the text the finger is on.
@@ -473,7 +491,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         val x = (if (moveEnd) edge.right else edge.left) + left
         val y = edge.bottom + top
         val current by rememberUpdatedState(Offset(x - left, edge.center.y))
-        val pageIndex by rememberUpdatedState(index)
+        val pageIndex by rememberUpdatedState(index ?: 0)
         val touch = with(density) { 48.dp.toPx() }
         Box(
             Modifier.offset { IntOffset((x - touch / 2).roundToInt(), y.roundToInt()) }
@@ -482,7 +500,11 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
                 .pointerInput(moveEnd) {
                     var origin = Offset.Zero
                     var moved = Offset.Zero
-                    detectDragGestures(onDragStart = { origin = current; moved = Offset.Zero }, onDragEnd = controller::finishResize) { change, delta ->
+                    detectDragGestures(
+                        onDragStart = { origin = current; moved = Offset.Zero; controller.selecting = true },
+                        onDragEnd = { controller.selecting = false; controller.finishResize() },
+                        onDragCancel = { controller.selecting = false },
+                    ) { change, delta ->
                         change.consume()
                         moved += delta
                         controller.extendSelection(pageIndex, origin + moved, moveEnd)
@@ -498,25 +520,44 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         }
     }
     // An opened highlight keeps its handles too: dragging them resizes it.
-    Handle(ends.first, moveEnd = false)
-    Handle(ends.second, moveEnd = true)
+    AnimatedVisibility(live != null, Modifier.matchParentSize(), enter = fadeIn(effects), exit = fadeOut(effects)) {
+        Box(Modifier.fillMaxSize()) {
+            Handle(ends.first, moveEnd = false)
+            Handle(ends.second, moveEnd = true)
+        }
+    }
 
-    // Above the selection when it fits, else below the lower handle; never off screen.
-    var menuHeight by remember { mutableIntStateOf(0) }
+    // Above the selection when it fits, else below the lower handle; never off screen. Placed from its own
+    // measured height in the same frame, so it never lands somewhere first and jumps.
     // A line's height of clearance, so the line above the selection stays readable.
     val gap = ends.first.height + with(density) { 4.dp.toPx() }
     val screen = LocalWindowInfo.current.containerSize.height.toFloat()
-    val floor = screen - WindowInsets.systemBars.getBottom(density) - with(density) { 8.dp.toPx() } - menuHeight
+    val bottomLimit = screen - WindowInsets.systemBars.getBottom(density) - with(density) { 8.dp.toPx() }
     val ceiling = WindowInsets.systemBars.getTop(density) + with(density) { 8.dp.toPx() }
-    val above = ends.first.top + top - menuHeight - gap
+    val selectionTop = ends.first.top + top
     val below = ends.second.bottom + top + handle + gap
-    val y = when {
-        above >= ceiling -> above
-        below <= floor -> below
-        else -> floor
-    }.coerceAtLeast(ceiling)
-    Box(Modifier.fillMaxWidth().offset { IntOffset(0, y.roundToInt()) }.onSizeChanged { menuHeight = it.height }, contentAlignment = Alignment.TopCenter) {
-        SelectionMenu(controller, theme, snackbar, scope)
+    // Grows out of the side that faces the selection.
+    val placedAbove = remember { mutableStateOf(true) }
+    AnimatedVisibility(
+        live != null && !controller.selecting,
+        Modifier.fillMaxWidth().layout { measurable, constraints ->
+            val p = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            val above = selectionTop - p.height - gap
+            val floor = bottomLimit - p.height
+            placedAbove.value = above >= ceiling
+            val y = when {
+                above >= ceiling -> above
+                below <= floor -> below
+                else -> floor
+            }.coerceAtLeast(ceiling)
+            layout(p.width, p.height) { p.place(0, y.roundToInt()) }
+        },
+        enter = fadeIn(effects) + scaleIn(spatial, initialScale = .9f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)),
+        exit = fadeOut(effects) + scaleOut(spatial, targetScale = .95f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)),
+    ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            SelectionMenu(controller, theme, snackbar, scope)
+        }
     }
 }
 

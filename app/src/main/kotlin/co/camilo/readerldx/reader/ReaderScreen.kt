@@ -42,9 +42,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -196,6 +199,7 @@ private fun WindowEffects(controller: ReaderController, keepScreenOn: Boolean, o
 private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClose: () -> Unit) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
+    val haptics = LocalHapticFeedback.current
     val highlights by controller.book.annotations.highlights.collectAsState()
     val bookmarks by controller.book.annotations.bookmarks.collectAsState()
     // Geometry ignores bar visibility so showing the chrome never re-paginates.
@@ -265,7 +269,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                     userScrollEnabled = controller.selection == null,
                 ) { index ->
                     val page = pages[index]
-                    Box(Modifier.fillMaxSize().pageGestures(controller, index, page, pagePadding)) {
+                    Box(Modifier.fillMaxSize().pageGestures(controller, index, page, pagePadding, haptics)) {
                         PageView(
                             page, layout, theme.text, theme.rule, theme.link, marks, Modifier.fillMaxSize().padding(pagePadding),
                             onLink = { controller.followLink(it.span.start, it.href, it.text, it.noteRef) },
@@ -286,7 +290,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
  * Taps: edges turn, middle toggles chrome, the footer cycles the progress line, a tap on a highlight opens it.
  * Long press selects a word; dragging afterwards extends the selection.
  */
-private fun Modifier.pageGestures(controller: ReaderController, index: Int, page: Page, padding: PaddingValues): Modifier = this
+private fun Modifier.pageGestures(controller: ReaderController, index: Int, page: Page, padding: PaddingValues, haptics: HapticFeedback): Modifier = this
     .pointerInput(index, page, padding) {
         val left = padding.calculateLeftPadding(LayoutDirection.Ltr).toPx()
         val top = padding.calculateTopPadding().toPx()
@@ -315,7 +319,11 @@ private fun Modifier.pageGestures(controller: ReaderController, index: Int, page
         val left = padding.calculateLeftPadding(LayoutDirection.Ltr).toPx()
         val top = padding.calculateTopPadding().toPx()
         detectDragGesturesAfterLongPress(
-            onDragStart = { offset -> controller.selectWordAt(index, Offset(offset.x - left, offset.y - top)) },
+            onDragStart = { offset ->
+                if (controller.selectWordAt(index, Offset(offset.x - left, offset.y - top))) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            },
+            onDragEnd = { controller.selecting = false },
+            onDragCancel = { controller.selecting = false },
             onDrag = { change, _ -> controller.extendSelection(index, Offset(change.position.x - left, change.position.y - top), moveEnd = true) },
         )
     }

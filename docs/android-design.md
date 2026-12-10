@@ -35,7 +35,7 @@ Header shape: **Joined** (one capsule holding back icon and title).
 | Bottom chrome (chapter, page, slider with chapter ticks on the track, Contents, Notebook, bookmark) | control | Action panel; buttons and labels stack at font scale ≥ 1.5 |
 | "Back to page N" | control | Glass chip 12 dp above the bottom chrome; after a search jump it adds previous/next result |
 | Aa panel | control | Glass sheet opening at half height (drag the handle to expand); theme swatches, size stepper, font cards in their own faces, segmented buttons for layout (radio rows at large scale), toggles |
-| Selection menu | control | Glass panel above the selection with teardrop handles: color swatches and delete on top, labeled actions below; stays open after a color is picked |
+| Selection menu | control | Glass panel above the selection with teardrop handles: color swatches and delete on top, labeled actions below; stays open after a color is picked; appears once the finger lifts (fade + scale from the selection side), hidden while a handle or long-press drag is moving |
 | Note editor | control | Glass sheet, solid while typing |
 | Footnote | control | Glass sheet opened by tapping a note call: title "Footnote [n]", the note in the book's face, "Go to note" below a divider (jumps there with "Back to page N") |
 | Look up | — | Hands off to installed dictionary apps (process text); Wikipedia opens the browser |
