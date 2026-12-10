@@ -103,7 +103,8 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
     var savedPane by rememberSaveable { mutableStateOf(ReaderPane.Page.name) }
     var savedTypography by rememberSaveable { mutableStateOf(false) }
     var savedChrome by rememberSaveable { mutableStateOf(false) }
-    // The note being written: its passage and highlight; the editor keeps the draft text itself.
+    // The note being written or the word being looked up: the sheet, its passage and highlight. The note
+    // editor keeps the draft text itself.
     var savedNote by rememberSaveable { mutableStateOf<List<String>?>(null) }
     // The open footnote, as its call: where it is, its href, its label, whether it is a note call.
     var savedFootnote by rememberSaveable { mutableStateOf<List<String>?>(null) }
@@ -112,10 +113,10 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
         if (savedTypography) controller.sheet = ReaderSheet.Typography
         if (savedChrome) controller.chromeVisible = true
         savedNote?.let { note ->
-            val n = note[0].split(',').map(String::toInt)
+            val n = note[1].split(',').map(String::toInt)
             controller.selection = TextSpan(Anchor(n[0], n[1], n[2]), Anchor(n[3], n[4], n[5]))
-            controller.activeHighlight = note.getOrNull(1)?.let { id -> book.annotations.highlights.value.find { it.id == id } }
-            controller.sheet = ReaderSheet.Note
+            controller.activeHighlight = note.getOrNull(2)?.let { id -> book.annotations.highlights.value.find { it.id == id } }
+            controller.sheet = ReaderSheet.valueOf(note[0])
         }
         savedFootnote?.let { f ->
             val a = f[0].split(',').map(String::toInt)
@@ -123,7 +124,9 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
         }
         snapshotFlow {
             val span = controller.selection
-            val note = if (controller.sheet == ReaderSheet.Note && span != null) listOfNotNull(
+            val sheet = controller.sheet
+            val note = if ((sheet == ReaderSheet.Note || sheet == ReaderSheet.LookUp) && span != null) listOfNotNull(
+                sheet.name,
                 listOf(span.start.chapter, span.start.block, span.start.char, span.end.chapter, span.end.block, span.end.char).joinToString(","),
                 controller.activeHighlight?.id,
             ) else null

@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 
 enum class ReaderPane { Page, Contents, Notebook, Search }
 
-enum class ReaderSheet { None, Typography, Note, Footnote }
+enum class ReaderSheet { None, Typography, Note, Footnote, LookUp }
 
 /**
  * A note opened from its call: [label] is the call as printed ("[276]"), [text] the note's own blocks with

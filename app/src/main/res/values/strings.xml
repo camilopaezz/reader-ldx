@@ -70,7 +70,7 @@
     <string name="action_share">Share</string>
     <string name="action_search">Search</string>
     <string name="wikipedia">Wikipedia</string>
-    <string name="no_dictionary">No dictionary app is installed. Any app that offers \"Define\" or \"Translate\" on selected text will work.</string>
+    <string name="no_dictionary">None installed. Any app that offers \"Define\" or \"Translate\" on selected text will show up here.</string>
 
     <!-- Notebook -->
     <string name="filter_all">All</string>
@@ -139,8 +139,20 @@
     <string name="volume_keys">Turn pages with volume keys</string>
     <string name="volume_keys_body">Volume down goes forward, volume up goes back</string>
     <string name="animate_page_turns">Animate page turns</string>
-    <string name="wikipedia_body">Adds Wikipedia to the selection menu. Opens your browser; the app itself never goes online.</string>
+    <string name="wikipedia_body">Shows the Wikipedia summary in Look up. The app goes online only for this, and only when you look something up.</string>
     <string name="about">About</string>
+    <string name="speak">Read aloud</string>
+    <string name="dictionaries">Dictionaries and translators</string>
+    <string name="look_up_search">Search</string>
+    <string name="search_in_book">Search in this book</string>
+    <string name="search_web">Search the web</string>
+    <string name="wikipedia_loading">Looking it up…</string>
+    <string name="wikipedia_license">Text from Wikipedia, available under CC BY-SA 4.0.</string>
+    <string name="wikipedia_read">Read on Wikipedia</string>
+    <string name="wikipedia_search">Search Wikipedia</string>
+    <string name="wikipedia_none">No Wikipedia article for “%1$s”.</string>
+    <string name="wikipedia_offline">Couldn’t reach Wikipedia. Check your connection.</string>
+    <string name="retry">Retry</string>
     <string name="expand">Expand</string>
     <string name="collapse">Collapse</string>
     <string name="about_title">readerldx %1$s</string>

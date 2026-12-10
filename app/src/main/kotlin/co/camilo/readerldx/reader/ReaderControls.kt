@@ -4,8 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -64,7 +62,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextFields
@@ -131,7 +128,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -264,6 +260,10 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
     // Tapping outside keeps what was typed: a changed draft is saved, not thrown away. Cancel discards.
     GlassSheet(controller.sheet == ReaderSheet.Note, { controller.dismissNote() }, stringResource(R.string.close)) {
         NoteEditor(controller, theme)
+    }
+    // Opens at half height so the selected word stays in view above it; closing it returns to the selection.
+    GlassSheet(controller.sheet == ReaderSheet.LookUp, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f) {
+        LookUpSheet(controller) { q -> controller.clearSelection(); controller.sheet = ReaderSheet.None; controller.pane = ReaderPane.Search; controller.search(q) }
     }
 
     GlassSheet(controller.sheet == ReaderSheet.Footnote, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close)) {
@@ -606,8 +606,8 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                 )
             }
             HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-            // Labeled actions in one even row; icons only when labels would not fit (large text, six actions).
-            val labeled = LocalDensity.current.fontScale < 1.3f && !controller.settings.wikipedia
+            // Labeled actions in one even row; icons only when labels would not fit (large text).
+            val labeled = LocalDensity.current.fontScale < 1.3f
             Row(Modifier.padding(vertical = 4.dp)) {
                 val action: @Composable RowScope.(ImageVector, String, () -> Unit) -> Unit = { icon, label, onClick ->
                     Column(
@@ -626,10 +626,7 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                 action(Icons.AutoMirrored.Outlined.ManageSearch, stringResource(R.string.action_search)) {
                     scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) }
                 }
-                action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { scope.launch { lookUp(context, controller.selectedText()); controller.clearSelection() } }
-                if (controller.settings.wikipedia) action(Icons.Outlined.Language, stringResource(R.string.wikipedia)) {
-                    scope.launch { wikipedia(context, controller.selectedText(), controller.book.content.locale); controller.clearSelection() }
-                }
+                action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { controller.sheet = ReaderSheet.LookUp }
             }
         }
     }
@@ -684,22 +681,4 @@ private suspend fun shareQuote(context: Context, controller: ReaderController) {
     val book = controller.book.book
     val text = "“${controller.selectedText()}”\n\n— ${listOfNotNull(book.author, book.title).joinToString(", ")}"
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
-}
-
-/** Hands the word to an installed dictionary through Android's process-text intent. */
-private fun lookUp(context: Context, text: String) {
-    val intent = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
-        .putExtra(Intent.EXTRA_PROCESS_TEXT, text).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-    if (context.packageManager.queryIntentActivities(intent, 0).isEmpty()) {
-        Toast.makeText(context, R.string.no_dictionary, Toast.LENGTH_LONG).show()
-        return
-    }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.look_up)))
-}
-
-/** Opens Wikipedia in the browser, in the book's language. The app itself never goes online. */
-private fun wikipedia(context: Context, text: String, locale: LocaleList?) {
-    val lang = locale?.firstOrNull()?.language?.takeIf { it.length == 2 } ?: "en"
-    val uri = Uri.parse("https://$lang.wikipedia.org/w/index.php").buildUpon().appendQueryParameter("search", text.take(200)).build()
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
 }
