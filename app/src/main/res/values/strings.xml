@@ -6,11 +6,58 @@
     <string name="shelf_title">Reading</string>
     <string name="open_book">Open book</string>
     <string name="shelf_empty_title">No books yet</string>
-    <string name="shelf_empty_body">Open any DRM-free EPUB from your files. Standard Ebooks and Project Gutenberg have thousands of free ones.</string>
+    <string name="shelf_empty_body">Open any DRM-free EPUB from your files, or connect a library server. Standard Ebooks and Project Gutenberg have thousands of free ones.</string>
     <string name="shelf_progress">%1$d%% read</string>
     <string name="shelf_not_started">Not started</string>
     <string name="book_removed">Removed %1$s</string>
     <string name="open_failed">Couldn\'t open this book: %1$s</string>
+
+    <!-- Libraries (OPDS servers) -->
+    <string name="libraries">Libraries</string>
+    <string name="add_library">Add library</string>
+    <string name="edit_library">Edit library</string>
+    <string name="libraries_empty_title">Read from your own server</string>
+    <string name="libraries_empty_body">Connect any server that publishes an OPDS catalog: Kavita, Komga, Calibre-Web, calibre\'s content server, BookLore, or Jellyfin with its OPDS plugin. Books you open are downloaded to this device.</string>
+    <string name="add_gutenberg">Add Project Gutenberg</string>
+    <string name="gutenberg">Project Gutenberg</string>
+    <string name="library_removed">Removed %1$s</string>
+    <string name="library_name">Name</string>
+    <string name="library_name_hint">Optional, taken from the catalog</string>
+    <string name="library_address">Catalog address</string>
+    <string name="library_address_help">Kavita: copy the OPDS URL from Settings → 3rd party clients (it holds your key). Komga: …/opds/v2/catalog. Calibre-Web and calibre: …/opds. BookLore: …/api/v1/opds. Jellyfin: …/opds with the OPDS plugin installed.</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="cleartext_warning">This address isn\'t encrypted (http). Your password can be read by anyone on the network; use it only at home.</string>
+    <string name="error_unauthorized">The server didn\'t accept these credentials.</string>
+    <string name="error_network">Can\'t reach the server. Check the address and your connection.</string>
+    <string name="error_http">The server answered with an error (%1$d).</string>
+    <string name="error_not_catalog">That address doesn\'t serve an OPDS catalog.</string>
+    <string name="error_bad_address">Enter a full address starting with http:// or https://</string>
+    <string name="retry">Retry</string>
+    <string name="catalog_empty">Nothing here</string>
+    <string name="search_library">Search %1$s</string>
+    <string name="search_library_hint">Search by title or author.</string>
+    <string name="search_unavailable">This catalog doesn\'t say how to search it.</string>
+    <string name="see_all">See all</string>
+    <plurals name="items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <string name="download_and_read">Download and read</string>
+    <string name="read_now">Read</string>
+    <string name="downloading">Downloading…</string>
+    <string name="downloading_percent">Downloading… %1$d%%</string>
+    <string name="cancel_download">Cancel download</string>
+    <string name="downloaded">On this device</string>
+    <string name="download_failed">Couldn\'t download %1$s: %2$s</string>
+    <string name="downloaded_title">Downloaded %1$s</string>
+    <string name="no_epub">Not available as EPUB</string>
+    <string name="no_epub_formats">Only available as %1$s, which this reader doesn\'t open yet.</string>
+    <string name="open_folder">Open %1$s</string>
 
     <!-- Reader -->
     <string name="close_book">Close book</string>
@@ -139,7 +186,7 @@
     <string name="volume_keys">Turn pages with volume keys</string>
     <string name="volume_keys_body">Volume down goes forward, volume up goes back</string>
     <string name="animate_page_turns">Animate page turns</string>
-    <string name="wikipedia_body">Adds Wikipedia to the selection menu. Opens your browser; the app itself never goes online.</string>
+    <string name="wikipedia_body">Adds Wikipedia to the selection menu. Opens your browser.</string>
     <string name="about">About</string>
     <string name="expand">Expand</string>
     <string name="collapse">Collapse</string>

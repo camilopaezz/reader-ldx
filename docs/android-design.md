@@ -43,6 +43,28 @@ Header shape: **Joined** (one capsule holding back icon and title).
 | Notebook | content | Filter chips (type, color), highlight cards, share and save as Markdown |
 | Search | content | Floating search header; results as segmented rows with the match in bold |
 
+### Libraries (OPDS servers)
+
+| Element | Layer | Recipe |
+| --- | --- | --- |
+| Servers | content | Segmented group: library icon, name, host as supporting line, overflow with edit and remove (undo snackbar) |
+| Empty state | content | Quiet card naming the servers that work, with an inline "Add Project Gutenberg" text action |
+| Add library | control | Bottom dock, primary action |
+| Server editor | control | Glass sheet, solid while typing: address with per-server hints, username, password with show toggle, optional name; a `tertiaryContainer` callout when a password would go over plain http; Connect checks the catalog before saving |
+
+### Catalog
+
+| Element | Layer | Recipe |
+| --- | --- | --- |
+| Header | control | Floating header, joined (feed title, server name at the root); search action capsule when the feed can be searched; opens a floating search header |
+| Folders | content | Segmented group: folder icon, title, summary or item count, chevron |
+| Groups (OPDS 2) | content | Section label per group; "See all" closes the group as its last row |
+| Books | content | Segmented rows shaped like the shelf's: cover thumbnail, title, authors, edition when two share a title, then "On this device", a download bar, or "Not available as EPUB" |
+| Book sheet | control | Glass sheet: cover, title, authors, edition; one action (Download and read / progress with Cancel / Read); summary with its paragraphs |
+| Errors | content | Quiet card with Retry, and Edit library when sign-in failed |
+
+The shelf's dock gains a 48 dp Libraries icon button beside "Open book"; the primary gives up width first, so the button stays in the dock at the largest text sizes.
+
 ### Settings
 
 Floating header, joined. Segmented groups throughout: app theme as radio rows, reading and look-up options as switch rows, about with version and licenses.

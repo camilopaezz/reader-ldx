@@ -25,6 +25,8 @@ import androidx.core.content.IntentCompat
 import co.camilo.readerldx.book.AppTheme
 import co.camilo.readerldx.book.OpenBook
 import co.camilo.readerldx.reader.ReaderScreen
+import co.camilo.readerldx.remote.CatalogScreen
+import co.camilo.readerldx.remote.LibrariesScreen
 import co.camilo.readerldx.settings.SettingsScreen
 import co.camilo.readerldx.shelf.ShelfScreen
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
@@ -55,7 +57,9 @@ class MainActivity : ComponentActivity() {
             val snackbar = remember { SnackbarHostState() }
             var books by remember { mutableStateOf(store.recent()) }
             var open by remember { mutableStateOf<OpenBook?>(null) }
-            var showSettings by rememberSaveable { mutableStateOf(false) }
+            // Screens under the reader: the shelf, settings, the library servers and one server's catalog.
+            var screen by rememberSaveable { mutableStateOf(Screen.Shelf) }
+            var catalogServer by rememberSaveable { mutableStateOf<String?>(null) }
             var loading by remember { mutableStateOf(false) }
 
             fun openFile(file: File) = scope.launch {
@@ -89,7 +93,18 @@ class MainActivity : ComponentActivity() {
                             books = store.recent()
                         }
                     }
-                    showSettings -> SettingsScreen(settings) { showSettings = false }
+                    screen == Screen.Settings -> SettingsScreen(settings) { screen = Screen.Shelf }
+                    screen == Screen.Libraries -> LibrariesScreen(
+                        app.servers, app.remote, snackbar,
+                        onOpen = { catalogServer = it.id; screen = Screen.Catalog },
+                        onBack = { screen = Screen.Shelf },
+                    )
+                    screen == Screen.Catalog && catalogServer?.let(app.servers::get) != null -> CatalogScreen(
+                        app.servers.get(catalogServer!!)!!, app.remote, snackbar,
+                        onOpenBook = { if (!loading) openFile(it) },
+                        onEditServer = { screen = Screen.Libraries },
+                        onBack = { screen = Screen.Libraries },
+                    )
                     else -> ShelfScreen(
                         books = books,
                         snackbar = snackbar,
@@ -103,7 +118,8 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onPick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
-                        onSettings = { showSettings = true },
+                        onSettings = { screen = Screen.Settings },
+                        onLibraries = { screen = Screen.Libraries },
                     )
                 }
             }
@@ -153,6 +169,8 @@ class MainActivity : ComponentActivity() {
         Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
         else -> null
     }
+
+    private enum class Screen { Shelf, Settings, Libraries, Catalog }
 
     private companion object {
         const val KeyOpenBook = "openBook"

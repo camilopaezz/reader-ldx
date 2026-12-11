@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +83,7 @@ fun ShelfScreen(
     onRemove: (StoredBook) -> Unit,
     onPick: () -> Unit,
     onSettings: () -> Unit,
+    onLibraries: () -> Unit,
 ) {
     val list = rememberLazyListState()
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
@@ -96,17 +98,19 @@ fun ShelfScreen(
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).floatingBottomPadding(), contentAlignment = Alignment.Center) {
-            GlassSurface {
+            GlassSurface { Row(verticalAlignment = Alignment.CenterVertically) {
+                // The primary gives up width first, so the libraries button stays in the dock at any text size.
                 Surface(
-                    onClick = onPick, modifier = Modifier.padding(6.dp).semantics { role = Role.Button }, shape = CircleShape,
+                    onClick = onPick, modifier = Modifier.weight(1f, fill = false).padding(6.dp).semantics { role = Role.Button }, shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ) {
                     Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Outlined.FileOpen, null)
-                        Text(stringResource(R.string.open_book), style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.open_book), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            }
+                IconButton(onClick = onLibraries, modifier = Modifier.padding(end = 4.dp).size(48.dp)) { Icon(Icons.Outlined.LocalLibrary, stringResource(R.string.libraries)) }
+            } }
         }
         GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DockClearance))
     }) {

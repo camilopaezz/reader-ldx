@@ -656,7 +656,7 @@ private fun lookUp(context: Context, text: String) {
     context.startActivity(Intent.createChooser(intent, context.getString(R.string.look_up)))
 }
 
-/** Opens Wikipedia in the browser, in the book's language. The app itself never goes online. */
+/** Opens Wikipedia in the browser, in the book's language; the app itself doesn't fetch it. */
 private fun wikipedia(context: Context, text: String, locale: LocaleList?) {
     val lang = locale?.firstOrNull()?.language?.takeIf { it.length == 2 } ?: "en"
     val uri = Uri.parse("https://$lang.wikipedia.org/w/index.php").buildUpon().appendQueryParameter("search", text.take(200)).build()
