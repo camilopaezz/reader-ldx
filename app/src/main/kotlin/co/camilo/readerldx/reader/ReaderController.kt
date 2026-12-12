@@ -365,6 +365,17 @@ class ReaderController(
         return PageText.text(l.measure(span.start.chapter), span)
     }
 
+    /** The whole paragraph (or paragraphs) the selection sits in, and where the selection starts and ends in it. */
+    suspend fun selectionParagraph(): Triple<String, Int, Int>? {
+        val span = selection ?: return null
+        val l = layout ?: return null
+        val m = l.measure(span.start.chapter)
+        val whole = TextSpan(Anchor(span.start.chapter, span.start.block, 0), Anchor(span.end.chapter, span.end.block, Int.MAX_VALUE))
+        val text = PageText.text(m, whole)
+        val start = span.start.char.coerceIn(0, text.length)
+        return Triple(text, start, (start + PageText.text(m, span).length).coerceIn(start, text.length))
+    }
+
     fun chapterTitle(chapter: Int): String? = book.content.chapterTitles.getOrNull(chapter)
 
     /** A chapter title for display: bare numerals ("XV", "12.") read as "Chapter XV". */

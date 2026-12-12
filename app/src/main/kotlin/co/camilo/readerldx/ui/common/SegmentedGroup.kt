@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Font scale at which rows stack their controls beneath the text and swatch rows become lists. */
@@ -60,6 +61,8 @@ fun SegmentedRow(
     supporting: String? = null,
     stackTrailing: Boolean = false,
     titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    /** Overrides the row's minimum height (56 dp, 72 dp with a supporting line), for dense lists in sheets. */
+    minHeight: Dp? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -69,7 +72,7 @@ fun SegmentedRow(
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Row(
-            rowModifier.fillMaxWidth().heightIn(min = if (supporting == null) 56.dp else 72.dp)
+            rowModifier.fillMaxWidth().heightIn(min = minHeight ?: if (supporting == null) 56.dp else 72.dp)
                 .padding(start = 16.dp, end = if (trailing == null) 16.dp else 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),

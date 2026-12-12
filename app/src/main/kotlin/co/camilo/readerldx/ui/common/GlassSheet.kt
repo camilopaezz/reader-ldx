@@ -1,7 +1,9 @@
 package co.camilo.readerldx.ui.common
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -46,6 +48,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +82,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
 
+/** Whether the [GlassSheet] around this content has been swiped up to its full height. */
+val LocalSheetExpanded = compositionLocalOf { false }
+
+/** How long a sheet takes to leave; what it covered waits this long before coming back. */
+const val SheetExitMillis = 220
+
 /** Height of a sheet's drag handle area. */
 private val SheetHandleArea = 24.dp
 
@@ -102,15 +113,25 @@ fun BoxScope.GlassSheet(
     val density = LocalDensity.current
     val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
     val screen = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    var expanded by remember(visible) { mutableStateOf(false) }
+    // Reset when the sheet opens, never when it closes: a dragged-down or expanded sheet must leave from
+    // where it is, not snap back to its resting place and slide out again (seen as a second sheet).
+    var expanded by remember { mutableStateOf(false) }
+    val fullHeight = minOf(640.dp, screen * .85f)
     val maxHeight by animateDpAsState(
-        if (peekFraction == null || expanded || keyboardOpen) minOf(640.dp, screen * .85f) else screen * peekFraction,
+        if (peekFraction == null || expanded || keyboardOpen) fullHeight else screen * peekFraction,
         MaterialTheme.motionScheme.defaultSpatialSpec(), label = "sheet",
+    )
+    // Expanded, a peeking sheet takes its full height even when its content is shorter, so the swipe up
+    // always visibly does something; content can also unfold more through [LocalSheetExpanded].
+    val minHeight by animateDpAsState(
+        if (peekFraction != null && expanded && !keyboardOpen) fullHeight else 0.dp,
+        MaterialTheme.motionScheme.defaultSpatialSpec(), label = "sheet floor",
     )
     var drag by remember { mutableFloatStateOf(0f) }
     val threshold = with(density) { 48.dp.toPx() }
     // How far the sheet has been pulled down; it moves with the finger only when letting go would close it.
-    var pull by remember(visible) { mutableFloatStateOf(0f) }
+    var pull by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(visible) { if (visible) { pull = 0f; expanded = false } }
     val dismissDistance = with(density) { 96.dp.toPx() }
     val dismissVelocity = with(density) { 1000.dp.toPx() }
     val scope = rememberCoroutineScope()
@@ -125,8 +146,17 @@ fun BoxScope.GlassSheet(
             // Downward travel while expanded, and whether this gesture already collapsed the sheet: one step per drag.
             var collapseTravel = 0f
             var collapsed = false
+            // Upward travel on a peeking sheet, which expands it before the content scrolls.
+            var expandTravel = 0f
             // Content scrolls back up before the sheet does.
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // A swipe up on the content expands a peeking sheet first, as one on the handle does, even
+                // when the content is short enough not to scroll at all.
+                if (peekFraction != null && !expanded && pull <= 0f && available.y < 0f && source == NestedScrollSource.UserInput) {
+                    expandTravel -= available.y
+                    if (expandTravel > threshold) expanded = true
+                    return Offset(0f, available.y)
+                }
                 if (pull <= 0f || available.y >= 0f) return Offset.Zero
                 val used = maxOf(available.y, -pull)
                 pull += used
@@ -146,6 +176,7 @@ fun BoxScope.GlassSheet(
                 return Offset(0f, available.y)
             }
             override suspend fun onPreFling(available: Velocity): Velocity {
+                expandTravel = 0f
                 collapseTravel = 0f
                 collapsed = false
                 if (pull <= 0f) return Velocity.Zero
@@ -166,12 +197,13 @@ fun BoxScope.GlassSheet(
     }
     AnimatedVisibility(
         visible, Modifier.align(Alignment.BottomCenter),
-        enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-        exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+        // Slides only, both ways: fading glass shows the page through a half-transparent blur (doubled text).
+        enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+        exit = slideOutVertically(tween(SheetExitMillis, easing = FastOutLinearInEasing)) { it },
     ) {
         val shape = MaterialTheme.shapes.extraLarge.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
         GlassSurface(
-            Modifier.fillMaxWidth().heightIn(max = maxHeight).graphicsLayer { translationY = pull }.nestedScroll(pullToClose),
+            Modifier.fillMaxWidth().heightIn(min = minOf(minHeight, maxHeight), max = maxHeight).graphicsLayer { translationY = pull }.nestedScroll(pullToClose),
             shape = shape, blurred = !keyboardOpen, tintAlpha = GlassTokens.SheetTintAlpha) {
             Column(
                 Modifier.windowInsetsPadding(LocalFloatingInsets.current.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
@@ -220,8 +252,7 @@ fun BoxScope.GlassSheet(
                             )
                         }
                         .verticalScroll(scroll).padding(bottom = 16.dp),
-                    content = content,
-                )
+                ) { CompositionLocalProvider(LocalSheetExpanded provides (peekFraction != null && expanded)) { content() } }
             }
         }
     }

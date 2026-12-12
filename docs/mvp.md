@@ -47,8 +47,9 @@ The reader is the product. Everything else exists only to get a book open and ba
 - Full-text search in book with result snippets and chapter names.
 
 ### Look up
-- "Look up" opens a sheet over the page: the selection read aloud (system text-to-speech), its Wikipedia summary, the installed dictionary and translator apps (Android's "process text" intent), search in the book and on the web.
-- No bundled dictionary or translation yet; the installed apps stand in.
+- "Look up" opens a sheet over the page: the selection read aloud (system text-to-speech), its Wikipedia summary, one "Ask AI" row, search in the book and on the web.
+- Ask AI hands the selection, the passage around it and the book's title to an installed assistant app through Android's "process text" intent. The first pick becomes the default (changeable in Settings, or "Choose each time"); holding the row asks another app once.
+- No bundled dictionary or translation yet; they will get their own section.
 - Wikipedia summary (opt-in setting, off by default): fetched from Wikipedia's REST API in the book's language when a word is looked up, shown with the CC BY-SA credit.
 
 ### App

@@ -4,7 +4,7 @@
     <!-- Only for the opt-in Wikipedia summary in Look up. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Look up lists dictionary apps, reads aloud and searches the web through these. -->
+    <!-- Look up asks assistant apps (process text), reads aloud and searches the web through these. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />

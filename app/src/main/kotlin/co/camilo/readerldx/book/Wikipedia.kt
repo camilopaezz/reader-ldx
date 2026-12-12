@@ -19,7 +19,8 @@ object Wikipedia {
     sealed interface Result {
         data class Found(val summary: Summary) : Result
         data object NotFound : Result
-        data object Offline : Result
+        /** Wikipedia couldn't be reached; [reason] is the error, shown so a blocked connection can be told apart. */
+        data class Offline(val reason: String) : Result
     }
 
     private val cache = object : LinkedHashMap<String, Result>(32, .75f, true) {
@@ -42,11 +43,11 @@ object Wikipedia {
         val result = withContext(Dispatchers.IO) {
             try {
                 fetchSummary(lang, query) ?: bestMatch(lang, query)?.let { fetchSummary(lang, it) } ?: Result.NotFound
-            } catch (_: IOException) {
-                Result.Offline
+            } catch (e: IOException) {
+                Result.Offline(listOfNotNull(e.javaClass.simpleName, e.message).joinToString(": "))
             }
         }
-        if (result != Result.Offline) synchronized(cache) { cache[key] = result }
+        if (result !is Result.Offline) synchronized(cache) { cache[key] = result }
         return result
     }
 

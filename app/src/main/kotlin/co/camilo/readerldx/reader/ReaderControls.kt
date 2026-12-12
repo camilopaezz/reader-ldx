@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -149,9 +150,11 @@ import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.LargeFontScale
+import co.camilo.readerldx.ui.common.SheetExitMillis
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Everything in the reader's control layer. */
@@ -465,9 +468,15 @@ fun BookmarkRibbon(modifier: Modifier = Modifier) {
 @Composable
 private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderTheme, pagePadding: PaddingValues, snackbar: SnackbarHostState, scope: CoroutineScope) {
     val index = controller.pager?.currentPage
+    // After a sheet closes, the handles and menu wait for it to slide away instead of appearing under it.
+    var sheetGone by remember { mutableStateOf(true) }
+    LaunchedEffect(controller.sheet) {
+        if (controller.sheet != ReaderSheet.None) sheetGone = false
+        else if (!sheetGone) { delay(SheetExitMillis.toLong()); sheetGone = true }
+    }
     val live = run {
         val span = controller.selection ?: return@run null
-        if (controller.sheet != ReaderSheet.None) return@run null
+        if (controller.sheet != ReaderSheet.None || !sheetGone) return@run null
         val page = controller.pages?.getOrNull(index ?: return@run null) ?: return@run null
         val m = controller.layout?.peek(page.chapter) ?: return@run null
         PageText.ends(page, m, span)
@@ -552,8 +561,10 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
             }.coerceAtLeast(ceiling)
             layout(p.width, p.height) { p.place(0, y.roundToInt()) }
         },
-        enter = fadeIn(effects) + scaleIn(spatial, initialScale = .9f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)),
-        exit = fadeOut(effects) + scaleOut(spatial, targetScale = .95f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)),
+        // Glass grows in rather than fading: a half-transparent blur shows the sharp page through it, which
+        // reads as doubled text. Leaving, only the last few frames fade.
+        enter = scaleIn(spatial, initialScale = .85f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)),
+        exit = scaleOut(spatial, targetScale = .9f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)) + fadeOut(tween(80)),
     ) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             SelectionMenu(controller, theme, snackbar, scope)
