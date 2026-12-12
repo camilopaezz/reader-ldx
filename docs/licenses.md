@@ -11,6 +11,13 @@ readerldx is GPL-3.0-or-later (`LICENSE`). It bundles or links the following.
 | Jsoup | MIT |
 | AndroidX, Jetpack Compose, Material 3, Kotlin, kotlinx | Apache-2.0 |
 | desugar_jdk_libs | GPL-2.0 with Classpath Exception |
+| [Morfologik 2.2.0](https://github.com/morfologik/morfologik-stemming) (stemming and FSA) | [BSD-3-Clause](../app/src/main/resources/morphology/Morfologik-LICENSE.txt) |
+
+## Dictionary morphology
+
+The English and Spanish databases in [morphology](../app/src/main/resources/morphology) are adapted from Michal Měchura’s [Lemmatization Lists](https://github.com/michmech/lemmatization-lists/tree/943c9d5f04ed714d9a76970fdb00437e94bb9afb). Both the source lists and the compiled databases are available under the [Open Database License 1.0](../app/src/main/resources/morphology/ODbL-1.0.txt). The databases contain word forms and lemmas. Readers supply their own StarDict definitions.
+
+Normal builds use the checked-in databases. To regenerate them on Linux with JDK 21, Bash, curl and sha256sum, run `tools/morphology/rebuild.sh` from the repository root. The script downloads checksum-pinned inputs, normalizes case, apostrophes and Unicode, groups lemmas by word form, compiles Morfologik automata and verifies every mapping before writing each database.
 
 ## Fonts
 

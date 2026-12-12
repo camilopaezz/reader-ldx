@@ -131,7 +131,7 @@ fun ColumnScope.LookUpSheet(controller: ReaderController, onSearchBook: (String)
         Spacer(Modifier.size(48.dp))
     }
 
-    DictionaryCards(controller.settings, selection, query)
+    DictionaryCards(controller.settings, selection, query, locale?.language)
     if (controller.settings.wikipedia) {
         WikipediaCard(query, Wikipedia.wiki(locale?.language))
         Spacer(Modifier.height(12.dp))
@@ -164,12 +164,12 @@ private fun Chevron(turned: Boolean = false, description: String? = null) {
 }
 
 @Composable
-private fun DictionaryCards(settings: Settings, selection: String, query: String) {
+private fun DictionaryCards(settings: Settings, selection: String, query: String, language: String?) {
     val dictionaries by settings.dictionaries.installed.collectAsState()
     if (dictionaries.none { it.enabled }) return
-    val entries by produceState<List<DictionaryResult>?>(null, dictionaries, selection) {
+    val entries by produceState<List<DictionaryResult>?>(null, dictionaries, selection, language) {
         value = null
-        value = definitions(dictionaries, selection, query)
+        value = definitions(dictionaries, selection, query, language)
     }
     val matches = entries
     when {
@@ -194,8 +194,8 @@ private fun DictionaryCards(settings: Settings, selection: String, query: String
 @Composable
 private fun DictionaryCard(result: DictionaryResult, selection: String, preview: Boolean) {
     val (name, lines) = result
-    var expanded by remember(selection, name) { mutableStateOf(false) }
-    var clipped by remember(selection, name) { mutableStateOf(false) }
+    var expanded by remember(selection, name, result.baseForm) { mutableStateOf(false) }
+    var clipped by remember(selection, name, result.baseForm) { mutableStateOf(false) }
     val visible = if (preview && lines != null) lines.previewSize() else 0
     val canToggle = lines != null && (clipped || visible < lines.size)
     val toggle = if (canToggle) Modifier.clickable(
@@ -204,7 +204,10 @@ private fun DictionaryCard(result: DictionaryResult, selection: String, preview:
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(toggle.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    result.baseForm?.let { "$name · $it" } ?: name, Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (canToggle) Chevron(turned = expanded)
             }
             if (lines == null) {

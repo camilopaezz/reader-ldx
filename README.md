@@ -20,7 +20,7 @@ The scope and what comes next are in [docs/mvp.md](docs/mvp.md); the UI system a
 
 Download a StarDict archive from [FreeDict](https://freedict.org/downloads/) or another source. In **Settings → Look up → Add dictionary**, select a single `.tar.xz`, `.tar.gz`, `.tar.bz2` or `.zip` archive. The reader keeps an offline copy and index. Use the switches to enable dictionaries and the ⋮ menu to reorder or remove them.
 
-Select a word or phrase and tap **Look up**. The first matching dictionary shows a preview above Wikipedia. Tap a dictionary to expand or collapse it independently of the sheet. Lookup ignores case and tries the selection without surrounding punctuation. Inflections need their own entry or synonym. Dictionary images and audio are omitted.
+Select a word or phrase and tap **Look up**. The first matching dictionary shows a preview above Wikipedia. Tap a dictionary to expand or collapse it independently of the sheet. Lookup ignores case and tries the selection without surrounding punctuation. If a dictionary has no matching entry or synonym, the reader uses the EPUB language to try common English and Spanish base forms (for example, *running* → *run* or *hablaron* → *hablar*). Each card shows the matched base form beside the dictionary name. Ambiguous words can have multiple matches. The bundled [Morfologik data](docs/licenses.md#dictionary-morphology) works offline and covers a fixed list of word forms. Other languages and books without language metadata use exact lookup only. Dictionary images and audio are omitted.
 
 ## Building
 

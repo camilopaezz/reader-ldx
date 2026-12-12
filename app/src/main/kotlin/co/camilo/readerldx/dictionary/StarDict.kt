@@ -70,7 +70,7 @@ internal fun unpackDictionary(source: InputStream, dir: File) {
     require(listOf("ifo", "idx", "dict").all { dir.resolve(it).length() > 0 })
 }
 
-private fun key(word: String) = Normalizer.normalize(word.trim().lowercase().replace('’', '\''), Normalizer.Form.NFC)
+internal fun dictionaryKey(word: String) = Normalizer.normalize(word.trim().lowercase().replace('’', '\''), Normalizer.Form.NFC)
 
 private fun DataInputStream.word(bytes: ByteArray): String {
     var n = 0
@@ -81,7 +81,7 @@ private fun DataInputStream.word(bytes: ByteArray): String {
         bytes[n++] = b.toByte()
     }
     require(n > 0)
-    return key(String(bytes, 0, n, Charsets.UTF_8))
+    return dictionaryKey(String(bytes, 0, n, Charsets.UTF_8))
 }
 
 internal class StarDict(val dir: File) {
@@ -143,7 +143,7 @@ internal class StarDict(val dir: File) {
     }
 
     fun lookup(text: String): List<DefinitionLine> {
-        val word = key(text)
+        val word = dictionaryKey(text)
         val hash = word.hashCode()
         val results = mutableListOf<List<DefinitionLine>>()
         RandomAccessFile(index, "r").use { table ->
