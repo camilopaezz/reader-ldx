@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 
 enum class ReaderPane { Page, Contents, Notebook, Search }
 
-enum class ReaderSheet { None, Typography, Note, Footnote }
+enum class ReaderSheet { None, Typography, Note, Footnote, LookUp }
 
 /**
  * A note opened from its call: [label] is the call as printed ("[276]"), [text] the note's own blocks with
@@ -219,7 +219,10 @@ class ReaderController(
         }
     }
 
-    fun clearSelection() { selection = null; activeHighlight = null; selectionAnchor = null }
+    fun clearSelection() { selection = null; activeHighlight = null; selectionAnchor = null; selecting = false }
+
+    /** A finger is moving one end of the selection: the menu waits until it lifts. */
+    var selecting by mutableStateOf(false)
 
     /** The fixed end of a selection being extended by dragging. */
     private var selectionAnchor: Anchor? = null
@@ -230,15 +233,18 @@ class ReaderController(
         settings.updateProgressMode(modes[(modes.indexOf(settings.progressMode) + 1) % modes.size])
     }
 
-    fun selectWordAt(index: Int, point: Offset) {
-        val page = pages?.getOrNull(index) ?: return
-        val m = layout?.peek(page.chapter) ?: return
-        val hit = PageText.anchorAt(page, m, point) ?: return
+    /** Selects the word under [point] and starts a drag that extends it. Returns whether a word was hit. */
+    fun selectWordAt(index: Int, point: Offset): Boolean {
+        val page = pages?.getOrNull(index) ?: return false
+        val m = layout?.peek(page.chapter) ?: return false
+        val hit = PageText.anchorAt(page, m, point) ?: return false
         val word = PageText.wordAt(m, hit)
         activeHighlight = null
         chromeVisible = false
         selection = word
         selectionAnchor = word.start
+        selecting = true
+        return true
     }
 
     /** Moves one end of the selection to the text under [point], keeping the other end fixed. */
@@ -357,6 +363,17 @@ class ReaderController(
         val span = selection ?: return ""
         val l = layout ?: return ""
         return PageText.text(l.measure(span.start.chapter), span)
+    }
+
+    /** The whole paragraph (or paragraphs) the selection sits in, and where the selection starts and ends in it. */
+    suspend fun selectionParagraph(): Triple<String, Int, Int>? {
+        val span = selection ?: return null
+        val l = layout ?: return null
+        val m = l.measure(span.start.chapter)
+        val whole = TextSpan(Anchor(span.start.chapter, span.start.block, 0), Anchor(span.end.chapter, span.end.block, Int.MAX_VALUE))
+        val text = PageText.text(m, whole)
+        val start = span.start.char.coerceIn(0, text.length)
+        return Triple(text, start, (start + PageText.text(m, span).length).coerceIn(start, text.length))
     }
 
     fun chapterTitle(chapter: Int): String? = book.content.chapterTitles.getOrNull(chapter)

@@ -1,6 +1,7 @@
 package co.camilo.readerldx.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +16,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -33,6 +37,8 @@ import co.camilo.readerldx.BuildConfig
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.AppTheme
 import co.camilo.readerldx.book.Settings
+import co.camilo.readerldx.reader.AiIcon
+import co.camilo.readerldx.reader.rememberAiApps
 import co.camilo.readerldx.ui.common.FloatingHeader
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassTokens
@@ -42,6 +48,7 @@ import co.camilo.readerldx.ui.common.SegmentedSectionLabel
 
 private data class Toggle(val title: String, val supporting: String?, val value: Boolean, val onChange: (Boolean) -> Unit)
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
@@ -80,6 +87,7 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                 SegmentedSectionLabel(stringResource(R.string.look_up))
                 ToggleGroup(listOf(Toggle(stringResource(R.string.wikipedia), stringResource(R.string.wikipedia_body), settings.wikipedia, settings::updateWikipedia)))
             }
+            item { Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) { AskAiGroup(settings) } }
             item {
                 SegmentedSectionLabel(stringResource(R.string.about))
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
@@ -103,4 +111,36 @@ private fun ToggleGroup(toggles: List<Toggle>) {
             trailing = { Switch(t.value, onCheckedChange = null) },
         )
     }
+}
+
+/** The AI app Look up asks, as a radio group: each installed assistant, or a menu every time. */
+@Composable
+private fun AskAiGroup(settings: Settings) {
+    val apps = rememberAiApps() ?: return
+    SegmentedSectionLabel(stringResource(R.string.ask_ai))
+    if (apps.isEmpty()) {
+        SegmentedRow(0, 1, stringResource(R.string.ask_ai_none), supporting = stringResource(R.string.ask_ai_none_body), icon = Icons.Outlined.AutoAwesome)
+        return
+    }
+    Text(
+        stringResource(R.string.ask_ai_body), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    // Nothing checked until the reader picks: the first pick in Look up becomes the default.
+    val current = settings.askAi
+    val count = apps.size + 1
+    apps.forEachIndexed { i, app ->
+        val selected = current == app.packageName
+        SegmentedRow(
+            i, count, app.label,
+            rowModifier = Modifier.selectable(selected, role = Role.RadioButton) { settings.updateAskAi(app.packageName) },
+            leading = { AiIcon(app) }, trailing = { RadioButton(selected, onClick = null) },
+        )
+    }
+    val each = current == Settings.AskEachTime
+    SegmentedRow(
+        count - 1, count, stringResource(R.string.ask_ai_each_time), icon = Icons.Outlined.Apps,
+        rowModifier = Modifier.selectable(each, role = Role.RadioButton) { settings.updateAskAi(Settings.AskEachTime) },
+        trailing = { RadioButton(each, onClick = null) },
+    )
 }

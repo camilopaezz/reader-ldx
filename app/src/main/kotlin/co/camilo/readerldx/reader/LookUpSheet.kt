@@ -1,0 +1,354 @@
+package co.camilo.readerldx.reader
+
+import android.app.SearchManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.speech.tts.TextToSpeech
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ManageSearch
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import co.camilo.readerldx.R
+import co.camilo.readerldx.book.Settings
+import co.camilo.readerldx.book.Wikipedia
+import co.camilo.readerldx.render.ReaderFonts
+import co.camilo.readerldx.ui.common.LocalSheetExpanded
+import co.camilo.readerldx.ui.common.SegmentedRow
+import java.util.Locale
+import kotlin.concurrent.thread
+
+/** The selection as a look-up query: one line, without the punctuation that clings to a word. */
+internal fun lookUpQuery(text: String): String =
+    text.replace(Regex("\\s+"), " ").trim().trim { !it.isLetterOrDigit() }.take(120)
+
+/**
+ * The Look up sheet: the selection spoken aloud, its Wikipedia summary (when the reader opted in), a row
+ * that asks the reader's AI app about it, and searches in the book and on the web. Dictionaries and
+ * translation of our own come later.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ColumnScope.LookUpSheet(controller: ReaderController, onSearchBook: (String) -> Unit) {
+    val context = LocalContext.current
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val query by produceState("", controller.selection) { value = lookUpQuery(controller.selectedText()) }
+    if (query.isEmpty()) return
+    val locale = remember(controller.book.content.locale) {
+        controller.book.content.locale?.firstOrNull()?.toLanguageTag()?.let(Locale::forLanguageTag)
+    }
+
+    // The word, with a button that reads it in the book's language. Both sides keep a 48 dp slot so the word
+    // stays centered and doesn't shift when the voice turns out to be ready a moment later.
+    val speaker = rememberSpeaker(locale)
+    val wordStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = ReaderFonts.family(controller.style.font))
+    // One line: the speaker centers on the lowercase letters (half an x-height above the baseline), not on
+    // the line box that accents and descenders stretch. Two lines: it centers on the block.
+    var oneLine by remember(query) { mutableStateOf(true) }
+    val xHalf = with(LocalDensity.current) { (wordStyle.fontSize * .23f).roundToPx() }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(48.dp).then(if (oneLine) Modifier.alignBy { it.measuredHeight / 2 + xHalf } else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Qualified: inside the Row, the RowScope overload would be picked and can't be called from a Box.
+            androidx.compose.animation.AnimatedVisibility(speaker.ready, enter = fadeIn(effects) + scaleIn(spatial, initialScale = .6f), exit = fadeOut(effects)) {
+                IconButton(onClick = { speaker.speak(query) }) {
+                    Icon(Icons.AutoMirrored.Outlined.VolumeUp, stringResource(R.string.speak))
+                }
+            }
+        }
+        Text(
+            query, Modifier.weight(1f, fill = false).then(if (oneLine) Modifier.alignBy(FirstBaseline) else Modifier),
+            style = wordStyle, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            onTextLayout = { oneLine = it.lineCount == 1 },
+        )
+        Spacer(Modifier.size(48.dp))
+    }
+
+    if (controller.settings.wikipedia) {
+        WikipediaCard(query, Wikipedia.wiki(locale?.language))
+        Spacer(Modifier.height(12.dp))
+    }
+
+    // One row asks the reader's AI app about the selection; a long press asks another app just this once.
+    val ai = askAiRows(controller, query, after = 2)
+    val count = ai + 2
+    SegmentedRow(
+        ai, count, stringResource(R.string.search_in_book), icon = Icons.AutoMirrored.Outlined.ManageSearch,
+        rowModifier = Modifier.clickable(role = Role.Button) { onSearchBook(query) },
+        trailing = { Chevron() }, minHeight = 48.dp,
+    )
+    SegmentedRow(
+        ai + 1, count, stringResource(R.string.search_web), icon = Icons.Outlined.TravelExplore,
+        rowModifier = Modifier.clickable(role = Role.Button) { searchWeb(context, query) },
+        trailing = { Chevron() }, minHeight = 48.dp,
+    )
+}
+
+/** A row's chevron; [turned] points it up, for a row that has unfolded. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Chevron(turned: Boolean = false, description: String? = null) {
+    val angle by animateFloatAsState(if (turned) -90f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "chevron")
+    Icon(
+        Icons.AutoMirrored.Outlined.KeyboardArrowRight, description, Modifier.padding(end = 8.dp).rotate(angle),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** "Wikipedia" and the card's one action share the top line; the summary folds to four lines. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun WikipediaCard(query: String, lang: String) {
+    val context = LocalContext.current
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val arrive = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val loading = stringResource(R.string.wikipedia_loading)
+    var attempt by remember(query) { mutableIntStateOf(0) }
+    var expanded by remember(query) { mutableStateOf(false) }
+    // Swiping the sheet up unfolds the whole summary too.
+    val sheetExpanded = LocalSheetExpanded.current
+    val result by produceState<Wikipedia.Result?>(null, query, lang, attempt) { value = null; value = Wikipedia.summary(lang, query) }
+
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+            val label = when (result) {
+                is Wikipedia.Result.Found -> stringResource(R.string.wikipedia_read)
+                Wikipedia.Result.NotFound -> stringResource(R.string.wikipedia_search)
+                is Wikipedia.Result.Offline -> stringResource(R.string.retry)
+                null -> null
+            }
+            val action: () -> Unit = {
+                when (val r = result) {
+                    is Wikipedia.Result.Found -> openUrl(context, r.summary.url)
+                    Wikipedia.Result.NotFound -> openUrl(context, Wikipedia.searchUrl(lang, query))
+                    is Wikipedia.Result.Offline -> attempt++
+                    null -> Unit
+                }
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.wikipedia), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AnimatedContent(label, transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) }, label = "wikipedia action") { l ->
+                    if (l != null) TextButton(action, Modifier.offset(x = 12.dp)) { Text(l) }
+                    else LoadingIndicator(Modifier.size(24.dp).semantics { contentDescription = loading })
+                }
+            }
+            // The summary fades in as it arrives; the card's size animates around it.
+            AnimatedContent(
+                result, contentKey = { it?.let { r -> r::class } },
+                transitionSpec = { fadeIn(arrive) togetherWith fadeOut(effects) using null },
+                label = "wikipedia",
+            ) { shown -> Column { when (val r = shown) {
+                null -> Unit
+                is Wikipedia.Result.Found -> {
+                    val s = r.summary
+                    if (!s.title.equals(query, ignoreCase = true)) {
+                        Text(s.title, Modifier.padding(bottom = 2.dp), style = MaterialTheme.typography.titleMedium)
+                    }
+                    // A tap unfolds the rest.
+                    Text(
+                        s.extract, Modifier.clickable(role = Role.Button, onClickLabel = stringResource(if (expanded) R.string.collapse else R.string.expand)) { expanded = !expanded },
+                        style = MaterialTheme.typography.bodyMedium, maxLines = if (expanded || sheetExpanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        stringResource(R.string.wikipedia_license), Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Wikipedia.Result.NotFound -> Text(stringResource(R.string.wikipedia_none, query), style = MaterialTheme.typography.bodyMedium)
+                is Wikipedia.Result.Offline -> {
+                    Text(stringResource(R.string.wikipedia_offline), style = MaterialTheme.typography.bodyMedium)
+                    Text(r.reason, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            } } }
+        }
+    }
+}
+
+/**
+ * The Ask AI row, first in the sheet's group, followed by [after] more rows. Tapping it asks the default
+ * app; with no default yet (or "Choose each time"), and on a long press, it unfolds in place into the
+ * installed apps and the share sheet. Returns how many rows it drew.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun askAiRows(controller: ReaderController, query: String, after: Int): Int {
+    val context = LocalContext.current
+    val settings = controller.settings
+    val loaded = rememberAiApps()
+    val apps = loaded.orEmpty()
+    val default = apps.firstOrNull { it.packageName == settings.askAi }
+    val paragraph by produceState<Triple<String, Int, Int>?>(null, controller.selection) { value = controller.selectionParagraph() }
+    // null: folded; true: picking for this question only; false: the pick becomes the default.
+    var picking by remember(controller.selection) { mutableStateOf<Boolean?>(null) }
+
+    val book = controller.book.book
+    val source = book.author?.let { stringResource(R.string.ask_ai_book_by, book.title, it) } ?: stringResource(R.string.ask_ai_book, book.title)
+    val passage = paragraph?.let { (text, s, e) -> passageAround(text, s, e) }.orEmpty()
+    val prompt = if (passage.isNotEmpty() && query.length < 60 && passage.length > query.length + 20)
+        stringResource(R.string.ask_ai_word_prompt, query, source, passage)
+    else stringResource(R.string.ask_ai_passage_prompt, source, passage.ifEmpty { query })
+
+    val open = picking != null
+    val rows = if (open) apps.size + 2 else 1
+    val count = rows + after
+    SegmentedRow(
+        0, count,
+        when (picking) {
+            null -> default?.label ?: stringResource(R.string.ask_ai)
+            true -> stringResource(R.string.ask_ai_once)
+            false -> stringResource(R.string.ask_ai_choose)
+        },
+        icon = if (default == null || open) Icons.Outlined.AutoAwesome else null,
+        titleStyle = if (open) MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant) else MaterialTheme.typography.bodyLarge,
+        rowModifier = Modifier.combinedClickable(
+            role = Role.Button, onLongClickLabel = stringResource(R.string.ask_ai_once),
+            onLongClick = { if (loaded == null) Unit else if (apps.isEmpty()) askAi(context, null, prompt) else picking = true },
+        ) {
+            when {
+                loaded == null -> Unit // still listing the apps; a tap now would wrongly fall to the share sheet
+                open -> picking = null
+                default != null -> askAi(context, default, prompt)
+                apps.isEmpty() -> askAi(context, null, prompt)
+                // No default yet, or "Choose each time" in Settings.
+                else -> picking = settings.askAi == Settings.AskEachTime
+            }
+        },
+        leading = if (open) null else default?.let { { AiIcon(it) } },
+        trailing = { Chevron(turned = open, description = if (open) stringResource(R.string.collapse) else null) },
+        minHeight = 48.dp,
+    )
+    // The apps unfold under the row and fold back into it.
+    AnimatedVisibility(
+        open,
+        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Top) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+        exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.Top) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+    ) { Column {
+        val pick = { app: AiApp? ->
+            if (picking == false && app != null) settings.updateAskAi(app.packageName)
+            picking = null
+            askAi(context, app, prompt)
+        }
+        apps.forEachIndexed { i, app ->
+            SegmentedRow(
+                1 + i, count, app.label,
+                rowModifier = Modifier.clickable(role = Role.Button) { pick(app) },
+                leading = { AiIcon(app) },
+                trailing = if (app.packageName == settings.askAi) ({ Icon(Icons.Outlined.Check, null, Modifier.padding(end = 8.dp), tint = MaterialTheme.colorScheme.primary) }) else null,
+                minHeight = 48.dp,
+            )
+        }
+        SegmentedRow(
+            apps.size + 1, count, stringResource(R.string.ask_ai_other), icon = Icons.Outlined.Apps,
+            rowModifier = Modifier.clickable(role = Role.Button) { pick(null) }, minHeight = 48.dp,
+        )
+    } }
+    return rows
+}
+
+private fun searchWeb(context: Context, query: String) {
+    val search = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)
+    runCatching { context.startActivity(search) }.onFailure {
+        openUrl(context, "https://duckduckgo.com/?q=" + Uri.encode(query))
+    }
+}
+
+private fun openUrl(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+/** Text-to-speech in [locale], ready once the engine has started; released when the sheet closes. */
+private class Speaker(context: Context, locale: Locale?) {
+    var ready by mutableStateOf(false)
+        private set
+    @Volatile private var tts: TextToSpeech? = null
+
+    init {
+        tts = TextToSpeech(context.applicationContext) { status ->
+            val engine = tts ?: return@TextToSpeech
+            if (status != TextToSpeech.SUCCESS) return@TextToSpeech
+            // Picking the voice is a call into the speech service: off the main thread, which is busy
+            // animating the sheet in. No voice for the book's language: no button, rather than reading it
+            // in another language.
+            thread(name = "lookup-tts") {
+                val ok = locale == null || runCatching { engine.setLanguage(locale) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
+                if (ok && tts != null) ready = true
+            }
+        }
+    }
+
+    fun speak(text: String) { tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lookup") }
+
+    fun release() { tts?.shutdown(); tts = null; ready = false }
+}
+
+@Composable
+private fun rememberSpeaker(locale: Locale?): Speaker {
+    val context = LocalContext.current
+    val speaker = remember(locale) { Speaker(context, locale) }
+    DisposableEffect(speaker) { onDispose { speaker.release() } }
+    return speaker
+}

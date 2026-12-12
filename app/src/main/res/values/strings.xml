@@ -70,7 +70,18 @@
     <string name="action_share">Share</string>
     <string name="action_search">Search</string>
     <string name="wikipedia">Wikipedia</string>
-    <string name="no_dictionary">No dictionary app is installed. Any app that offers \"Define\" or \"Translate\" on selected text will work.</string>
+    <string name="ask_ai">Ask AI</string>
+    <string name="ask_ai_choose">Choose your AI app</string>
+    <string name="ask_ai_once">Ask another app once</string>
+    <string name="ask_ai_other">Other app…</string>
+    <string name="ask_ai_each_time">Choose each time</string>
+    <string name="ask_ai_body">Look up asks this app about the selection. Hold the row to ask another app once.</string>
+    <string name="ask_ai_none">No assistant apps</string>
+    <string name="ask_ai_none_body">Install an assistant app that offers an action on selected text, and it shows up here.</string>
+    <string name="ask_ai_book">“%1$s”</string>
+    <string name="ask_ai_book_by">“%1$s” by %2$s</string>
+    <string name="ask_ai_word_prompt">What does “%1$s” mean in this passage from %2$s?\n\n%3$s</string>
+    <string name="ask_ai_passage_prompt">Help me understand this passage from %1$s.\n\n%2$s</string>
 
     <!-- Notebook -->
     <string name="filter_all">All</string>
@@ -139,8 +150,18 @@
     <string name="volume_keys">Turn pages with volume keys</string>
     <string name="volume_keys_body">Volume down goes forward, volume up goes back</string>
     <string name="animate_page_turns">Animate page turns</string>
-    <string name="wikipedia_body">Adds Wikipedia to the selection menu. Opens your browser; the app itself never goes online.</string>
+    <string name="wikipedia_body">Shows the Wikipedia summary in Look up. The app goes online only for this, and only when you look something up.</string>
     <string name="about">About</string>
+    <string name="speak">Read aloud</string>
+    <string name="search_in_book">Search in this book</string>
+    <string name="search_web">Search the web</string>
+    <string name="wikipedia_loading">Looking it up…</string>
+    <string name="wikipedia_license">Text from Wikipedia, available under CC BY-SA 4.0.</string>
+    <string name="wikipedia_read">Read on Wikipedia</string>
+    <string name="wikipedia_search">Search Wikipedia</string>
+    <string name="wikipedia_none">No Wikipedia article for “%1$s”.</string>
+    <string name="wikipedia_offline">Couldn’t reach Wikipedia. Check your connection.</string>
+    <string name="retry">Retry</string>
     <string name="expand">Expand</string>
     <string name="collapse">Collapse</string>
     <string name="about_title">readerldx %1$s</string>

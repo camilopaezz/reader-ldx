@@ -4,12 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -61,7 +63,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextFields
@@ -88,6 +89,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,9 +110,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -125,8 +129,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -146,9 +150,11 @@ import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.LargeFontScale
+import co.camilo.readerldx.ui.common.SheetExitMillis
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Everything in the reader's control layer. */
@@ -257,6 +263,10 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
     // Tapping outside keeps what was typed: a changed draft is saved, not thrown away. Cancel discards.
     GlassSheet(controller.sheet == ReaderSheet.Note, { controller.dismissNote() }, stringResource(R.string.close)) {
         NoteEditor(controller, theme)
+    }
+    // Opens at half height so the selected word stays in view above it; closing it returns to the selection.
+    GlassSheet(controller.sheet == ReaderSheet.LookUp, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f) {
+        LookUpSheet(controller) { q -> controller.clearSelection(); controller.sheet = ReaderSheet.None; controller.pane = ReaderPane.Search; controller.search(q) }
     }
 
     GlassSheet(controller.sheet == ReaderSheet.Footnote, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close)) {
@@ -450,20 +460,37 @@ fun BookmarkRibbon(modifier: Modifier = Modifier) {
     Icon(Icons.Filled.Bookmark, stringResource(R.string.reader_bookmarked), modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
 }
 
-/** Selection handles and the glass selection menu, positioned over the page. */
+/**
+ * Selection handles and the glass selection menu, positioned over the page. Both fade in and out, holding
+ * the last extent while they leave. The menu waits until the finger lifts, so it never chases a drag.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderTheme, pagePadding: PaddingValues, snackbar: SnackbarHostState, scope: CoroutineScope) {
-    val span = controller.selection ?: return
-    if (controller.sheet != ReaderSheet.None) return
-    val index = controller.pager?.currentPage ?: return
-    val page = controller.pages?.getOrNull(index) ?: return
-    val m = controller.layout?.peek(page.chapter) ?: return
-    val ends = PageText.ends(page, m, span) ?: return
+    val index = controller.pager?.currentPage
+    // After a sheet closes, the handles and menu wait for it to slide away instead of appearing under it.
+    var sheetGone by remember { mutableStateOf(true) }
+    LaunchedEffect(controller.sheet) {
+        if (controller.sheet != ReaderSheet.None) sheetGone = false
+        else if (!sheetGone) { delay(SheetExitMillis.toLong()); sheetGone = true }
+    }
+    val live = run {
+        val span = controller.selection ?: return@run null
+        if (controller.sheet != ReaderSheet.None || !sheetGone) return@run null
+        val page = controller.pages?.getOrNull(index ?: return@run null) ?: return@run null
+        val m = controller.layout?.peek(page.chapter) ?: return@run null
+        PageText.ends(page, m, span)
+    }
+    val held = remember { mutableStateOf<Pair<Rect, Rect>?>(null) }
+    SideEffect { if (live != null) held.value = live }
+    val ends = live ?: held.value ?: return
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val left = with(density) { pagePadding.calculateLeftPadding(direction).toPx() }
     val top = with(density) { pagePadding.calculateTopPadding().toPx() }
     val handle = with(density) { 22.dp.toPx() }
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     // A teardrop whose point sits on the selection edge, inside a 48 dp touch box. The drag follows the
     // finger from the middle of the selected line, so the selection tracks the text the finger is on.
@@ -473,7 +500,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         val x = (if (moveEnd) edge.right else edge.left) + left
         val y = edge.bottom + top
         val current by rememberUpdatedState(Offset(x - left, edge.center.y))
-        val pageIndex by rememberUpdatedState(index)
+        val pageIndex by rememberUpdatedState(index ?: 0)
         val touch = with(density) { 48.dp.toPx() }
         Box(
             Modifier.offset { IntOffset((x - touch / 2).roundToInt(), y.roundToInt()) }
@@ -482,7 +509,11 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
                 .pointerInput(moveEnd) {
                     var origin = Offset.Zero
                     var moved = Offset.Zero
-                    detectDragGestures(onDragStart = { origin = current; moved = Offset.Zero }, onDragEnd = controller::finishResize) { change, delta ->
+                    detectDragGestures(
+                        onDragStart = { origin = current; moved = Offset.Zero; controller.selecting = true },
+                        onDragEnd = { controller.selecting = false; controller.finishResize() },
+                        onDragCancel = { controller.selecting = false },
+                    ) { change, delta ->
                         change.consume()
                         moved += delta
                         controller.extendSelection(pageIndex, origin + moved, moveEnd)
@@ -498,25 +529,46 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         }
     }
     // An opened highlight keeps its handles too: dragging them resizes it.
-    Handle(ends.first, moveEnd = false)
-    Handle(ends.second, moveEnd = true)
+    AnimatedVisibility(live != null, Modifier.matchParentSize(), enter = fadeIn(effects), exit = fadeOut(effects)) {
+        Box(Modifier.fillMaxSize()) {
+            Handle(ends.first, moveEnd = false)
+            Handle(ends.second, moveEnd = true)
+        }
+    }
 
-    // Above the selection when it fits, else below the lower handle; never off screen.
-    var menuHeight by remember { mutableIntStateOf(0) }
+    // Above the selection when it fits, else below the lower handle; never off screen. Placed from its own
+    // measured height in the same frame, so it never lands somewhere first and jumps.
     // A line's height of clearance, so the line above the selection stays readable.
     val gap = ends.first.height + with(density) { 4.dp.toPx() }
     val screen = LocalWindowInfo.current.containerSize.height.toFloat()
-    val floor = screen - WindowInsets.systemBars.getBottom(density) - with(density) { 8.dp.toPx() } - menuHeight
+    val bottomLimit = screen - WindowInsets.systemBars.getBottom(density) - with(density) { 8.dp.toPx() }
     val ceiling = WindowInsets.systemBars.getTop(density) + with(density) { 8.dp.toPx() }
-    val above = ends.first.top + top - menuHeight - gap
+    val selectionTop = ends.first.top + top
     val below = ends.second.bottom + top + handle + gap
-    val y = when {
-        above >= ceiling -> above
-        below <= floor -> below
-        else -> floor
-    }.coerceAtLeast(ceiling)
-    Box(Modifier.fillMaxWidth().offset { IntOffset(0, y.roundToInt()) }.onSizeChanged { menuHeight = it.height }, contentAlignment = Alignment.TopCenter) {
-        SelectionMenu(controller, theme, snackbar, scope)
+    // Grows out of the side that faces the selection.
+    val placedAbove = remember { mutableStateOf(true) }
+    AnimatedVisibility(
+        live != null && !controller.selecting,
+        Modifier.fillMaxWidth().layout { measurable, constraints ->
+            val p = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            val above = selectionTop - p.height - gap
+            val floor = bottomLimit - p.height
+            placedAbove.value = above >= ceiling
+            val y = when {
+                above >= ceiling -> above
+                below <= floor -> below
+                else -> floor
+            }.coerceAtLeast(ceiling)
+            layout(p.width, p.height) { p.place(0, y.roundToInt()) }
+        },
+        // Glass grows in rather than fading: a half-transparent blur shows the sharp page through it, which
+        // reads as doubled text. Leaving, only the last few frames fade.
+        enter = scaleIn(spatial, initialScale = .85f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)),
+        exit = scaleOut(spatial, targetScale = .9f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)) + fadeOut(tween(80)),
+    ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            SelectionMenu(controller, theme, snackbar, scope)
+        }
     }
 }
 
@@ -565,8 +617,8 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                 )
             }
             HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-            // Labeled actions in one even row; icons only when labels would not fit (large text, six actions).
-            val labeled = LocalDensity.current.fontScale < 1.3f && !controller.settings.wikipedia
+            // Labeled actions in one even row; icons only when labels would not fit (large text).
+            val labeled = LocalDensity.current.fontScale < 1.3f
             Row(Modifier.padding(vertical = 4.dp)) {
                 val action: @Composable RowScope.(ImageVector, String, () -> Unit) -> Unit = { icon, label, onClick ->
                     Column(
@@ -585,10 +637,7 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                 action(Icons.AutoMirrored.Outlined.ManageSearch, stringResource(R.string.action_search)) {
                     scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) }
                 }
-                action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { scope.launch { lookUp(context, controller.selectedText()); controller.clearSelection() } }
-                if (controller.settings.wikipedia) action(Icons.Outlined.Language, stringResource(R.string.wikipedia)) {
-                    scope.launch { wikipedia(context, controller.selectedText(), controller.book.content.locale); controller.clearSelection() }
-                }
+                action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { controller.sheet = ReaderSheet.LookUp }
             }
         }
     }
@@ -643,22 +692,4 @@ private suspend fun shareQuote(context: Context, controller: ReaderController) {
     val book = controller.book.book
     val text = "“${controller.selectedText()}”\n\n— ${listOfNotNull(book.author, book.title).joinToString(", ")}"
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
-}
-
-/** Hands the word to an installed dictionary through Android's process-text intent. */
-private fun lookUp(context: Context, text: String) {
-    val intent = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
-        .putExtra(Intent.EXTRA_PROCESS_TEXT, text).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-    if (context.packageManager.queryIntentActivities(intent, 0).isEmpty()) {
-        Toast.makeText(context, R.string.no_dictionary, Toast.LENGTH_LONG).show()
-        return
-    }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.look_up)))
-}
-
-/** Opens Wikipedia in the browser, in the book's language. The app itself never goes online. */
-private fun wikipedia(context: Context, text: String, locale: LocaleList?) {
-    val lang = locale?.firstOrNull()?.language?.takeIf { it.length == 2 } ?: "en"
-    val uri = Uri.parse("https://$lang.wikipedia.org/w/index.php").buildUpon().appendQueryParameter("search", text.take(200)).build()
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
 }
