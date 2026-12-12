@@ -1,6 +1,7 @@
 package co.camilo.readerldx.ui.common
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -89,6 +90,8 @@ object GlassTokens {
     val PanelInside = 12.dp
     val PanelGap = 8.dp
     val EdgeBandExtra = 20.dp
+    /** How far a sheet floats from the screen edges and the navigation bar (Liquid Glass sheets). */
+    val SheetInset = 8.dp
 }
 
 val LocalBackdrop = compositionLocalOf<HazeState?> { null }
@@ -216,10 +219,13 @@ fun FloatingHeader(
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { GlassSurface {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
-                Text(
-                    title, style = if (titleMaxLines > 1) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                    maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 8.dp),
-                )
+                // A new title (a catalog folder, say) crossfades while the capsule resizes to it.
+                AnimatedContent(title, transitionSpec = crossfadeTransition(), label = "header title") { text ->
+                    Text(
+                        text, style = if (titleMaxLines > 1) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                        maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
             }
         } }
         if (actions != null) GlassSurface {

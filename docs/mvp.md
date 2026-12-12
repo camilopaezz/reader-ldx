@@ -56,7 +56,7 @@ The reader is the product. Everything else exists only to get a book open and ba
 - Settings: default reading prefs, page-turn options, theme, about/licenses.
 - Material 3 Expressive with dynamic color; glass control layer everywhere.
 - TalkBack-usable library and reader, font scale up to 200 % in the app chrome.
-- Network only for the opt-in Wikipedia summary; nothing else goes online.
+- Network only for library servers the reader adds (see Remote libraries below) and the opt-in Wikipedia summary; nothing else goes online.
 - Distribution: GitHub releases + F-Droid.
 
 ## Not in the MVP (ordered by likely next)
@@ -64,7 +64,7 @@ The reader is the product. Everything else exists only to get a book open and ba
 1. Full library: cover grid, "Continue reading" hero, sort, search, book details, collections.
 2. Continuous scroll mode; publisher-embedded fonts.
 3. Position and annotation sync: KOReader sync server (kosync) protocol, then WebDAV / Calibre content server. This is our answer to cross-device sync without an Amazon-style cloud.
-4. Tags; OPDS catalog browsing (Standard Ebooks, Gutenberg, Calibre).
+4. Tags. (OPDS catalog browsing shipped as Remote libraries, below.)
 5. "Page flip" peek view that browses without losing position.
 6. PDF and comics (CBZ); fixed-layout EPUB.
 7. DRM-free MOBI / AZW3 import (via libmobi or conversion).
@@ -73,6 +73,28 @@ The reader is the product. Everything else exists only to get a book open and ba
 10. Tablets / foldables two-page spread; e-ink device mode (no animations, full refresh).
 
 Never: a store, DRM removal, accounts, X-Ray/Word Wise clones that depend on proprietary data, analytics.
+
+## Remote libraries (after the MVP)
+
+Read from a server you run. One protocol covers nearly every self-hosted book server: **OPDS** (1.x Atom and 2.0 JSON).
+
+| Server | Catalog address |
+| --- | --- |
+| Kavita | the OPDS URL from Settings → 3rd party clients (holds an API key; no username) |
+| Komga | `…/opds/v2/catalog` (or `/opds/v1.2/catalog`), Komga email and password |
+| Calibre-Web, Calibre-Web Automated | `…/opds`, Basic sign-in |
+| calibre content server | `…/opds`, Digest sign-in over http |
+| BookLore / Grimmory | `…/api/v1/opds`, OPDS credentials from its settings |
+| Jellyfin | `…/opds` with the OPDS plugin (official repo for 10.11; community fork for 12.x), Jellyfin login |
+| Public catalogs | Project Gutenberg (one-tap add), any other OPDS feed |
+
+Jellyfin 12 has no built-in OPDS; a native Jellyfin client would be the fallback if the plugin falls behind. Audiobookshelf has OPDS only through third-party add-ons.
+
+**What it does:** add a server (address, username, password, optional name; Connect checks the address answers with a catalog). Browse folders (navigation feeds) and OPDS 2 groups, page through long lists, search (OpenSearch descriptions and OPDS 2 templates), open a book's sheet (cover, authors, edition, summary) and download its EPUB. Downloads go into the same content-hash library as imported files, so a book downloaded twice or also imported is one book. Catalog entries already on the device are marked. Non-EPUB files are listed with their format but can't be opened yet.
+
+**How:** `remote/Opds.kt` parses both OPDS versions into one model (own parser on Jsoup and org.json rather than `readium-opds`, which mislabels folders whose first link is a thumbnail, and so the parser runs in JVM unit tests). `remote/Http.kt` is a small `HttpURLConnection` client: Basic auth up front, Digest on challenge, redirects followed by hand so credentials stay with the host the reader typed. `remote/Servers.kt` keeps servers in SharedPreferences with passwords encrypted under an Android Keystore AES-GCM key (a restored backup keeps the servers and asks for passwords again). `remote/RemoteLibrary.kt` caches feeds and covers and runs downloads in an app-wide scope so they survive leaving the screen. Cleartext http is allowed because home servers rarely have certificates; the editor warns when a password would cross the network unencrypted.
+
+**Next:** reading-position sync. Komga's OPDS 2 feed links a Readium progression endpoint per book, the Jellyfin OPDS fork speaks OPDS Progression 1.0, and BookLore and Kavita speak the KOReader sync protocol (item 3 above).
 
 ## Technical baseline
 

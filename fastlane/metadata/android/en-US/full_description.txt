@@ -5,6 +5,7 @@
 <li>Time left in the chapter or book, learned from your own reading speed, or page and percent.</li>
 <li>Contents, bookmarks, highlights in four colors and notes, collected in a notebook you can filter and export as Markdown.</li>
 <li>Full-text search, and look-up through any dictionary app you have installed or Wikipedia in your browser.</li>
+<li>Remote libraries: browse, search and download from your own OPDS server (Kavita, Komga, Calibre-Web, calibre, BookLore, Jellyfin with its OPDS plugin) or Project Gutenberg.</li>
 <li>Volume-key page turns, orientation lock and keep screen on.</li>
 </ul>
-<p>No account, no store, no analytics, and no network permission. Your books stay on your device.</p>
+<p>No account, no store, no analytics. The app goes online only to reach library servers you add and for the opt-in Wikipedia summary, and your books stay on your device.</p>

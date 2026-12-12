@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
+import androidx.compose.animation.AnimatedContent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -25,8 +26,11 @@ import androidx.core.content.IntentCompat
 import co.camilo.readerldx.book.AppTheme
 import co.camilo.readerldx.book.OpenBook
 import co.camilo.readerldx.reader.ReaderScreen
+import co.camilo.readerldx.remote.CatalogScreen
+import co.camilo.readerldx.remote.LibrariesScreen
 import co.camilo.readerldx.settings.SettingsScreen
 import co.camilo.readerldx.shelf.ShelfScreen
+import co.camilo.readerldx.ui.common.screenTransition
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -55,7 +59,9 @@ class MainActivity : ComponentActivity() {
             val snackbar = remember { SnackbarHostState() }
             var books by remember { mutableStateOf(store.recent()) }
             var open by remember { mutableStateOf<OpenBook?>(null) }
-            var showSettings by rememberSaveable { mutableStateOf(false) }
+            // Screens under the reader: the shelf, settings, the library servers and one server's catalog.
+            var screen by rememberSaveable { mutableStateOf(Screen.Shelf) }
+            var catalogServer by rememberSaveable { mutableStateOf<String?>(null) }
             var loading by remember { mutableStateOf(false) }
 
             fun openFile(file: File) = scope.launch {
@@ -79,17 +85,31 @@ class MainActivity : ComponentActivity() {
 
             ReaderLdxTheme(darkTheme = dark) {
                 val book = open
-                when {
-                    book != null -> {
-                        // The publication holds the EPUB open; it closes when the reader leaves or the activity goes.
-                        DisposableEffect(book) { onDispose { book.content.publication.close() } }
-                        ReaderScreen(book, dark, pageKeys) {
-                            open = null
-                            setOpenBook(null)
-                            books = store.recent()
-                        }
+                if (book != null) {
+                    // The publication holds the EPUB open; it closes when the reader leaves or the activity goes.
+                    DisposableEffect(book) { onDispose { book.content.publication.close() } }
+                    ReaderScreen(book, dark, pageKeys) {
+                        open = null
+                        setOpenBook(null)
+                        books = store.recent()
                     }
-                    showSettings -> SettingsScreen(settings) { showSettings = false }
+                } else AnimatedContent(
+                    screen, label = "screen",
+                    // Screens are declared shallow to deep, so a deeper one slides in from the end and Back reverses it.
+                    transitionSpec = screenTransition { targetState.ordinal > initialState.ordinal },
+                ) { shown -> when {
+                    shown == Screen.Settings -> SettingsScreen(settings) { screen = Screen.Shelf }
+                    shown == Screen.Libraries -> LibrariesScreen(
+                        app.servers, app.remote, snackbar,
+                        onOpen = { catalogServer = it.id; screen = Screen.Catalog },
+                        onBack = { screen = Screen.Shelf },
+                    )
+                    shown == Screen.Catalog && catalogServer?.let(app.servers::get) != null -> CatalogScreen(
+                        app.servers.get(catalogServer!!)!!, app.remote, snackbar,
+                        onOpenBook = { if (!loading) openFile(it) },
+                        onEditServer = { screen = Screen.Libraries },
+                        onBack = { screen = Screen.Libraries },
+                    )
                     else -> ShelfScreen(
                         books = books,
                         snackbar = snackbar,
@@ -103,9 +123,10 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onPick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
-                        onSettings = { showSettings = true },
+                        onSettings = { screen = Screen.Settings },
+                        onLibraries = { screen = Screen.Libraries },
                     )
-                }
+                } }
             }
         }
     }
@@ -153,6 +174,8 @@ class MainActivity : ComponentActivity() {
         Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
         else -> null
     }
+
+    private enum class Screen { Shelf, Settings, Libraries, Catalog }
 
     private companion object {
         const val KeyOpenBook = "openBook"

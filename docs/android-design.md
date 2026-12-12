@@ -7,7 +7,8 @@ This app follows the Android glass UI system: an opaque content layer and a floa
 `app/src/main/kotlin/co/camilo/readerldx/ui/common/`:
 - `Glass.kt`: `GlassTokens`, `GlassScaffold` (content slot is the only `hazeSource`; controls are siblings), `GlassSurface`, `ScrollEdgeBand`, `FloatingHeader` (joined), `FloatingSearchHeader`, `FloatingActionPanel`, `LocalBackdrop`, `LocalFloatingInsets`.
 - `GlassSheet.kt`: frosted in-window bottom sheet over the same backdrop; turns solid while the keyboard is open so typed text stays legible.
-- `SegmentedGroup.kt`: `SegmentedRow`, `segmentedRowShape`, `SegmentedSectionLabel`.
+- `SegmentedGroup.kt`: `SegmentedRow`, `segmentedRowShape`, `SegmentedSectionLabel`, `SegmentedFieldRow` (a field shaped as one segment of a group, label at the start and the value after it, stacked at font scale ≥ 1.5; for forms in sheets).
+- `Motion.kt`: the shared transitions, all from `MaterialTheme.motionScheme` (spatial for slide and size, fast effects for alpha): `screenTransition` (screens fade while sliding an eighth of the width, from the end going deeper and from the start going back), `listItemMotion` (list rows fade in and out and slide to their new place), `crossfadeTransition` (one element's states crossfade while its size follows, clipped), `reveal`/`conceal` (a line unfolding into a column).
 
 Theme: `ui/theme/Theme.kt` (fallback palette, shapes) and `ui/theme/Type.kt` (Adwaita Sans, token tracking).
 
@@ -36,12 +37,36 @@ Header shape: **Joined** (one capsule holding back icon and title).
 | "Back to page N" | control | Glass chip 12 dp above the bottom chrome; after a search jump it adds previous/next result |
 | Aa panel | control | Glass sheet opening at half height (drag the handle to expand); theme swatches, size stepper, font cards in their own faces, segmented buttons for layout (radio rows at large scale), toggles |
 | Selection menu | control | Glass panel above the selection with teardrop handles: color swatches and delete on top, labeled actions below; stays open after a color is picked; appears once the finger lifts, growing from the selection side (scale, no fade: half-transparent glass shows the page through the blur as doubled text), hidden while a handle or long-press drag is moving and until a closing sheet has slid away |
-| Note editor | control | Glass sheet, solid while typing |
-| Footnote | control | Glass sheet opened by tapping a note call: title "Footnote [n]", the note in the book's face, "Go to note" below a divider (jumps there with "Back to page N") |
-| Look up sheet | control | Glass sheet at half height so the selected word stays in view; the word in the book's face with a read-aloud button, offline dictionary cards (first enabled match previews its first meaning, later matches start as name-only rows, tap to toggle each independently, resizing the sheet preserves each card’s state), a compact Wikipedia card (opt-in, label and action on one line, license line), then 48 dp segmented rows: Ask AI (the default assistant; with no default, or on a long press, it unfolds in place into the installed apps and "Other app…"), search in the book, search the web; closing returns to the selection menu |
+| Note editor | control | Glass sheet, solid while typing. Top bar "Add note"/"Edit note" with ✕ (discards) and Save; the quote under a rule in the highlight color, then the note in a card tinted 30 % toward that color. Dragging down saves the draft |
+| Footnote | control | Glass sheet opened by tapping a note call: top bar title "Footnote [n]", the note in the book's face, "Go to note" below a divider (jumps there with "Back to page N") |
+| Look up sheet | control | Glass sheet at half height so the selected word stays in view; the word as the top bar title in the book's face, the read-aloud button in the action slot, offline dictionary cards (first enabled match previews its first meaning, later matches start as name-only rows, tap to toggle each independently, resizing the sheet preserves each card’s state), a compact Wikipedia card (opt-in, label and action on one line, license line), then 48 dp segmented rows: Ask AI (the default assistant; with no default, or on a long press, it unfolds in place into the installed apps and "Other app…"), search in the book, search the web; closing returns to the selection menu |
 | Contents | content | Full-screen list, current chapter on `secondaryContainer`, page numbers trailing |
 | Notebook | content | Filter chips (type, color), highlight cards, share and save as Markdown |
 | Search | content | Floating search header; results as segmented rows with the match in bold |
+
+### Libraries (OPDS servers)
+
+| Element | Layer | Recipe |
+| --- | --- | --- |
+| Servers | content | Segmented group: library icon, name, host as supporting line, overflow with edit and remove (undo snackbar) |
+| Empty state | content | Quiet card naming the servers that work, with an inline "Add Project Gutenberg" text action |
+| Add library | control | Bottom dock, primary action |
+| Server editor | control | Glass sheet, solid while typing. Top bar "Add library"/"Edit library" with ✕ and Connect (loading indicator while it checks the catalog). Address and optional name as one group of field rows, a footer, and "Where to find it", which unfolds per-server paths as footer lines. Sign-in rows (username, password with show toggle) unfold only when the server answers 401 (the address then gets a check and the cursor moves to the username) or the library already has a sign-in. A `tertiaryContainer` callout unfolds when a password would go over plain http. ✕, drag, scrim and Back cancel |
+
+### Catalog
+
+| Element | Layer | Recipe |
+| --- | --- | --- |
+| Header | control | Floating header, joined (feed title, server name at the root); search action capsule when the feed can be searched; opens a floating search header |
+| Folders | content | Segmented group: folder icon, title, summary or item count, chevron |
+| Groups (OPDS 2) | content | Section label per group; "See all" closes the group as its last row |
+| Books | content | Segmented rows shaped like the shelf's: cover thumbnail, title, authors, edition when two share a title, then "On this device", a download bar, or "Not available as EPUB" |
+| Book sheet | control | Glass sheet: cover, title, authors, edition; one action (Download and read / progress with Cancel / Read); summary with its paragraphs |
+| Errors | content | Quiet card with Retry, and Edit library when sign-in failed |
+
+Lists on both screens start a group gap (24 dp) below the header, where Settings puts its first section label. Shelf, Settings, Libraries and Catalog change with `screenTransition`; the reader opens without one. In the catalog, rows use `listItemMotion`, so opening a folder, searching and loading the next page fade rows across; the header title crossfades as its capsule resizes, the search header crossfades in, and a row's download bar gives way to "On this device". Covers fade in as they arrive; the book sheet's action crossfades between Download, progress and Read; the server editor unfolds its http warning and errors.
+
+The shelf's dock gains a 48 dp Libraries icon button beside "Open book"; the primary gives up width first, so the button stays in the dock at the largest text sizes.
 
 ### Settings
 
@@ -59,4 +84,6 @@ Floating header, joined. Segmented groups throughout: app theme as radio rows, r
 11. **Link color.** Links in book text, note calls above all, are drawn in a per-theme blue (`ReaderTheme.link`), a data color like the highlights, tuned for contrast with each page color rather than taken from `colorScheme`.
 9. **Our own justification.** The renderer measures paragraphs left-aligned and spreads each justified line itself (`render/Justify.kt`), because the platform's justified layout reports unjustified character positions. Every line but a paragraph's last is justified.
 10. **Sepia chrome scheme.** With the Sepia page, the chrome uses `SepiaColors` (from the paper and ink) instead of dynamic color.
-8. **Sheets are glass, not modal.** The Aa panel, note editor, footnote and Look up sheet are `GlassSheet`s drawn in the reader window so the page stays visible and live behind them (a change of size reflows the page as you watch), instead of `ModalBottomSheet`. They slide in and out without fading, for the same reason as the selection menu. They close by tapping the page or dragging down (on the handle, or on content already at its top), never with a close button; a half-height sheet expands to full height on a swipe up from the handle or its content.
+8. **Sheets are glass, not modal.** The Aa panel, note editor, footnote and Look up sheet are `GlassSheet`s drawn in the reader window so the page stays visible and live behind them (a change of size reflows the page as you watch), instead of `ModalBottomSheet`. They slide in and out without fading, for the same reason as the selection menu. They close by tapping the page or dragging down (on the handle, or on content already at its top), or with the top bar's ✕; a half-height sheet expands to full height on a swipe up from the handle or its content.
+12. **Text fields in sheets are wells.** `SegmentedFieldRow` fills with `surfaceContainerLowest` (white in light, deepest in dark) instead of a segmented row's `surfaceContainer`, which all but matches a glass sheet's tint in the light theme and left the fields invisible. Focus turns the fill `surfaceContainerHighest`; there is no outline or underline. The label column is 96 sp wide so it grows with the text.
+13. **Sheets float inset with a top bar.** Every `GlassSheet` floats `GlassTokens.SheetInset` (8 dp) from the screen edges and above the keyboard, rounded on all corners (`shapes.extraLarge`), with content at `Gutter - SheetInset` inside. Under the handle, a top bar holds a 40 dp tonal ✕ circle (`surfaceContainerHighest`) at the start, the title (`titleMedium`, a heading) and an optional filled confirm button at the end; at font scale ≥ 1.5 the title moves to its own line under the buttons. Confirming lives only in the top bar, never at the bottom of the form.

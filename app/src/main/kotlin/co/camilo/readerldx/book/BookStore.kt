@@ -67,12 +67,32 @@ class BookStore(private val context: Context) {
                 }
             }
         }
+        keep(tmp, digest, displayName(uri))
+    }
+
+    /** Moves a downloaded [tmp] file into the library, under the same content-hash id an import would give it. */
+    suspend fun adopt(tmp: File, name: String?): File = withContext(Dispatchers.IO) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        tmp.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        keep(tmp, digest, name)
+    }
+
+    private fun keep(tmp: File, digest: MessageDigest, name: String?): File {
         val id = digest.digest().joinToString("") { "%02x".format(it) }.take(32)
         val target = File(dir, "$id.epub")
-        if (target.exists()) tmp.delete() else check(tmp.renameTo(target)) { "Cannot store book" }
-        prefs.edit().putString("name.$id", displayName(uri)).apply()
-        target
+        if (target.exists()) tmp.delete() else check(tmp.renameTo(target) || (tmp.copyTo(target).exists() && tmp.delete())) { "Cannot store book" }
+        prefs.edit().putString("name.$id", name).apply()
+        return target
     }
+
+    fun file(id: String): File? = File(dir, "$id.epub").takeIf { it.exists() }
 
     suspend fun open(file: File): Result<OpenBook> = withContext(Dispatchers.IO) {
         runCatching {
