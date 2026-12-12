@@ -252,4 +252,13 @@
     <string name="dictionary_priority">The first match shows a preview. Use the ⋮ menu to change the order.</string>
     <string name="dictionary_up">Move up</string>
     <string name="dictionary_down">Move down</string>
+    <string name="dictionary">Dictionary</string>
+    <string name="open_dictionary">Open dictionary</string>
+    <string name="search_dictionary">Search dictionary</string>
+    <string name="nearby_words">Nearby words</string>
+    <string name="previous_entry">Previous entry</string>
+    <string name="next_entry">Next entry</string>
+    <string name="dictionary_suggestions">Suggestions</string>
+    <string name="no_entry">No exact match in this dictionary.</string>
+    <string name="dictionary_setup">Add or enable a dictionary to look up words offline.</string>
 </resources>

@@ -81,6 +81,7 @@ import co.camilo.readerldx.dictionary.LineKind
 import co.camilo.readerldx.dictionary.definitions
 import co.camilo.readerldx.dictionary.previewSize
 import co.camilo.readerldx.render.ReaderFonts
+import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.LocalSheetExpanded
 import co.camilo.readerldx.ui.common.SegmentedRow
 import java.util.Locale
@@ -93,7 +94,7 @@ internal fun lookUpQuery(text: String): String =
 /** Offline definitions precede the optional Wikipedia summary and the assistant and search actions. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun BoxScope.LookUpSheet(controller: ReaderController, onSearchBook: (String) -> Unit) {
+fun BoxScope.LookUpSheet(controller: ReaderController, onDictionary: (String, String) -> Unit, onSearchBook: (String) -> Unit) {
     val visible = controller.sheet == ReaderSheet.LookUp
     // Kept while the sheet slides away, so its title doesn't blank out on the way.
     var selection by remember { mutableStateOf("") }
@@ -126,14 +127,14 @@ fun BoxScope.LookUpSheet(controller: ReaderController, onSearchBook: (String) ->
             }
         },
     ) {
-        if (query.isNotEmpty()) LookUpBody(controller, selection, query, locale, onSearchBook)
+        if (query.isNotEmpty()) LookUpBody(controller, selection, query, locale, onDictionary, onSearchBook)
     }
 }
 
 @Composable
-private fun ColumnScope.LookUpBody(controller: ReaderController, selection: String, query: String, locale: Locale?, onSearchBook: (String) -> Unit) {
+private fun ColumnScope.LookUpBody(controller: ReaderController, selection: String, query: String, locale: Locale?, onDictionary: (String, String) -> Unit, onSearchBook: (String) -> Unit) {
     val context = LocalContext.current
-    DictionaryCards(controller.settings, selection, query, locale?.language)
+    DictionaryCards(controller.settings, selection, query, locale?.language, onDictionary)
     if (controller.settings.wikipedia) {
         WikipediaCard(query, Wikipedia.wiki(locale?.language))
         Spacer(Modifier.height(12.dp))
@@ -166,9 +167,12 @@ private fun Chevron(turned: Boolean = false, description: String? = null) {
 }
 
 @Composable
-private fun DictionaryCards(settings: Settings, selection: String, query: String, language: String?) {
+private fun DictionaryCards(settings: Settings, selection: String, query: String, language: String?, onDictionary: (String, String) -> Unit) {
     val dictionaries by settings.dictionaries.installed.collectAsState()
-    if (dictionaries.none { it.enabled }) return
+    if (dictionaries.none { it.enabled }) {
+        TextButton({ onDictionary("", query) }) { Text(stringResource(R.string.open_dictionary)) }
+        return
+    }
     val entries by produceState<List<DictionaryResult>?>(null, dictionaries, selection, language) {
         value = null
         value = definitions(dictionaries, selection, query, language)
@@ -176,14 +180,19 @@ private fun DictionaryCards(settings: Settings, selection: String, query: String
     val matches = entries
     when {
         matches == null -> Text(stringResource(R.string.looking_up), style = MaterialTheme.typography.bodyMedium)
-        matches.isEmpty() -> Text(
-            stringResource(R.string.no_definition), Modifier.padding(horizontal = 16.dp),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        matches.isEmpty() -> {
+            Text(
+                stringResource(R.string.no_definition), Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton({ onDictionary(dictionaries.first { it.enabled }.dictionary.name, query) }) {
+                Text(stringResource(R.string.open_dictionary))
+            }
+        }
         else -> {
             val firstMatch = matches.indexOfFirst { it.lines != null }
             matches.forEachIndexed { index, match ->
-                DictionaryCard(match, selection, preview = index == firstMatch)
+                DictionaryCard(match, selection, preview = index == firstMatch) { onDictionary(match.name, match.word) }
                 Spacer(Modifier.height(12.dp))
             }
             return
@@ -194,7 +203,7 @@ private fun DictionaryCards(settings: Settings, selection: String, query: String
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DictionaryCard(result: DictionaryResult, selection: String, preview: Boolean) {
+private fun DictionaryCard(result: DictionaryResult, selection: String, preview: Boolean, onOpen: () -> Unit) {
     val (name, lines) = result
     var expanded by remember(selection, name, result.baseForm) { mutableStateOf(false) }
     var clipped by remember(selection, name, result.baseForm) { mutableStateOf(false) }
@@ -203,15 +212,18 @@ private fun DictionaryCard(result: DictionaryResult, selection: String, preview:
     val toggle = if (canToggle) Modifier.clickable(
         role = Role.Button, onClickLabel = stringResource(if (expanded) R.string.collapse else R.string.expand),
     ) { expanded = !expanded } else Modifier
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(toggle.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(toggle.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     result.baseForm?.let { "$name · $it" } ?: name, Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (canToggle) Chevron(turned = expanded)
             }
+            // Keep the action in reach before a long definition or a large-text preview.
+            val actionFirst = expanded || LocalDensity.current.fontScale >= LargeFontScale
+            if ((preview || expanded) && actionFirst) OpenDictionaryButton(onOpen)
             if (lines == null) {
                 Text(stringResource(R.string.definition_failed), style = MaterialTheme.typography.bodyMedium)
             } else {
@@ -220,12 +232,18 @@ private fun DictionaryCard(result: DictionaryResult, selection: String, preview:
                     DefinitionRow(lines[i], limitLines = lastPreview && !expanded) { if (lastPreview) clipped = it }
                 }
             }
+            if (preview && !actionFirst) OpenDictionaryButton(onOpen)
         }
     }
 }
 
 @Composable
-private fun DefinitionRow(line: DefinitionLine, limitLines: Boolean, onOverflow: (Boolean) -> Unit) {
+private fun OpenDictionaryButton(onOpen: () -> Unit) {
+    TextButton(onOpen, Modifier.offset(x = (-12).dp)) { Text(stringResource(R.string.open_dictionary)) }
+}
+
+@Composable
+internal fun DefinitionRow(line: DefinitionLine, limitLines: Boolean = false, onOverflow: (Boolean) -> Unit = {}) {
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     val style = when (line.kind) {
@@ -269,7 +287,7 @@ private fun WikipediaCard(query: String, lang: String) {
     val sheetExpanded = LocalSheetExpanded.current
     val result by produceState<Wikipedia.Result?>(null, query, lang, attempt) { value = null; value = Wikipedia.summary(lang, query) }
 
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
             val label = when (result) {
                 is Wikipedia.Result.Found -> stringResource(R.string.wikipedia_read)

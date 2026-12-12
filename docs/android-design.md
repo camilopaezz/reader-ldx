@@ -22,7 +22,7 @@ Header shape: **Joined** (one capsule holding back icon and title).
 | --- | --- | --- |
 | Large title "Reading" | content | Collapsing large title |
 | Recent book rows | content | Segmented group (cover thumbnail as leading, progress as supporting line), remove button with undo snackbar |
-| Settings button | control | Glass icon capsule, top end |
+| Dictionary and Settings | control | Shared glass icon capsule, top end |
 | Open book button | control | Bottom dock, primary action "Open book" |
 | Empty state | content | Quiet card + callout explaining where to get DRM-free books |
 
@@ -67,6 +67,17 @@ Header shape: **Joined** (one capsule holding back icon and title).
 Lists on both screens start a group gap (24 dp) below the header, where Settings puts its first section label. Shelf, Settings, Libraries and Catalog change with `screenTransition`; the reader opens without one. In the catalog, rows use `listItemMotion`, so opening a folder, searching and loading the next page fade rows across; the header title crossfades as its capsule resizes, the search header crossfades in, and a row's download bar gives way to "On this device". Covers fade in as they arrive; the book sheet's action crossfades between Download, progress and Read; the server editor unfolds its http warning and errors.
 
 The shelf's dock gains a 48 dp Libraries icon button beside "Open book"; the primary gives up width first, so the button stays in the dock at the largest text sizes.
+### Dictionary
+
+Open from the shelf or a Look up card. Back returns to the shelf or the original Look up sheet. In the sheet, “Open dictionary” precedes the definition when the card is expanded or the font scale is at least 1.5 so the action stays in view.
+
+| Element | Layer | Recipe |
+| --- | --- | --- |
+| Search | control | Joined floating search header. Reader panes measure their headers and reserve space above the list with a solid capsule while typing or below 480 dp window height. |
+| Dictionary name | content | Section label, or a menu button when several dictionaries are enabled |
+| Entry | content | Content card with a headline word, previous and next text buttons, and the full definition. Buttons stack at font scale ≥ 1.5. |
+| Suggestions and nearby words | content | Segmented rows. A partial word shows prefix matches. An exact match or a miss shows neighbors in alphabetical order. |
+| Setup | content | Quiet card followed by the same dictionary controls as Settings |
 
 ### Settings
 
@@ -87,3 +98,4 @@ Floating header, joined. Segmented groups throughout: app theme as radio rows, r
 8. **Sheets are glass, not modal.** The Aa panel, note editor, footnote and Look up sheet are `GlassSheet`s drawn in the reader window so the page stays visible and live behind them (a change of size reflows the page as you watch), instead of `ModalBottomSheet`. They slide in and out without fading, for the same reason as the selection menu. They close by tapping the page or dragging down (on the handle, or on content already at its top), or with the top bar's ✕; a half-height sheet expands to full height on a swipe up from the handle or its content.
 12. **Text fields in sheets are wells.** `SegmentedFieldRow` fills with `surfaceContainerLowest` (white in light, deepest in dark) instead of a segmented row's `surfaceContainer`, which all but matches a glass sheet's tint in the light theme and left the fields invisible. Focus turns the fill `surfaceContainerHighest`; there is no outline or underline. The label column is 96 sp wide so it grows with the text.
 13. **Sheets float inset with a top bar.** Every `GlassSheet` floats `GlassTokens.SheetInset` (8 dp) from the screen edges and above the keyboard, rounded on all corners (`shapes.extraLarge`), with content at `Gutter - SheetInset` inside. Under the handle, a top bar holds a 40 dp tonal ✕ circle (`surfaceContainerHighest`) at the start, the title (`titleMedium`, a heading) and an optional filled confirm button at the end; at font scale ≥ 1.5 the title moves to its own line under the buttons. Confirming lives only in the top bar, never at the bottom of the form.
+14. **Glass over text.** Sheets use the stronger `SheetTintAlpha` tint over book text. Where blur is unavailable, the edge band keeps a stronger scrim up to its midpoint for legibility.

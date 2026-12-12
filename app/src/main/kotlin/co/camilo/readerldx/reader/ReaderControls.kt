@@ -163,7 +163,7 @@ import kotlinx.coroutines.launch
 /** Everything in the reader's control layer. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, highlights: List<Highlight>, pagePadding: PaddingValues, onClose: () -> Unit) {
+fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, highlights: List<Highlight>, pagePadding: PaddingValues, onClose: () -> Unit, onDictionary: (String, String) -> Unit) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val snackbar = remember { SnackbarHostState() }
@@ -273,7 +273,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         NoteEditor(controller, theme)
     }
     // Opens at half height so the selected word stays in view above it; closing it returns to the selection.
-    LookUpSheet(controller) { q -> controller.clearSelection(); controller.sheet = ReaderSheet.None; controller.pane = ReaderPane.Search; controller.search(q) }
+    LookUpSheet(controller, onDictionary) { q -> controller.clearSelection(); controller.sheet = ReaderSheet.None; controller.pane = ReaderPane.Search; controller.search(q) }
 
     GlassSheet(
         controller.sheet == ReaderSheet.Footnote, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close),

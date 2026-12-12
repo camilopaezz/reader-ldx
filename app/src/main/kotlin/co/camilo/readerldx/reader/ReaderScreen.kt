@@ -100,6 +100,7 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
     val theme = ReaderTheme.resolve(app.settings.readerTheme, systemDark)
 
     // A font-scale or theme change recreates the activity: the Aa sheet and the open pane come back as they were.
+    var dictionary by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var savedPane by rememberSaveable { mutableStateOf(ReaderPane.Page.name) }
     var savedTypography by rememberSaveable { mutableStateOf(false) }
     var savedChrome by rememberSaveable { mutableStateOf(false) }
@@ -164,8 +165,11 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
     // Chrome follows the page: light scheme on light pages, dark on black (override 1). Sepia has its own
     // scheme built from the paper, so cool wallpaper colors don't sit on a warm page.
     ReaderLdxTheme(darkTheme = theme.dark, colorScheme = if (theme == ReaderTheme.Sepia) SepiaColors else null) {
-        when (controller.pane) {
-            ReaderPane.Page -> ReadingPage(controller, theme, onClose)
+        val request = dictionary
+        if (request != null) {
+            DictionaryScreen(app.settings.dictionaries, request[0], request[1]) { dictionary = null }
+        } else when (controller.pane) {
+            ReaderPane.Page -> ReadingPage(controller, theme, onClose) { name, word -> dictionary = listOf(name, word) }
             ReaderPane.Contents -> ContentsPane(controller)
             ReaderPane.Notebook -> NotebookPane(controller, theme)
             ReaderPane.Search -> SearchPane(controller)
@@ -199,7 +203,7 @@ private fun WindowEffects(controller: ReaderController, keepScreenOn: Boolean, o
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClose: () -> Unit) {
+private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClose: () -> Unit, onDictionary: (String, String) -> Unit) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val haptics = LocalHapticFeedback.current
@@ -218,7 +222,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
 
     GlassScaffold(
         background = theme.background,
-        controls = { ReaderControls(controller, theme, highlights, pagePadding, onClose) },
+        controls = { ReaderControls(controller, theme, highlights, pagePadding, onClose, onDictionary) },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val geometry = with(density) {

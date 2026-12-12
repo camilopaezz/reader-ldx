@@ -17,16 +17,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
@@ -64,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -81,6 +85,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -95,7 +100,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
@@ -105,11 +109,13 @@ import co.camilo.readerldx.book.HighlightColor
 import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.ReaderFonts
 import co.camilo.readerldx.render.TocEntry
+import co.camilo.readerldx.ui.common.DefaultFloatingInsets
 import co.camilo.readerldx.ui.common.FloatingHeader
 import co.camilo.readerldx.ui.common.FloatingSearchHeader
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.LocalBackdrop
 import co.camilo.readerldx.ui.common.MenuAction
 import co.camilo.readerldx.ui.common.OverflowMenu
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
@@ -117,24 +123,46 @@ import co.camilo.readerldx.ui.common.bleed
 import co.camilo.readerldx.ui.common.segmentedRowShape
 import kotlinx.coroutines.launch
 
-/** Top padding that clears the floating header. */
 @Composable
-private fun headerClearance(): Dp = WindowInsets.systemBars.asPaddingValues().calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.HeaderBottom + 16.dp
-
-@Composable
-private fun PaneList(header: @Composable () -> Unit, initialItem: Int = 0, snackbar: SnackbarHostState? = null, content: LazyListScope.() -> Unit) {
+internal fun PaneList(
+    header: @Composable () -> Unit,
+    initialItem: Int = 0,
+    snackbar: SnackbarHostState? = null,
+    resetKey: Any? = null,
+    content: LazyListScope.() -> Unit,
+) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (initialItem - 2).coerceAtLeast(0))
+    LaunchedEffect(resetKey) { if (resetKey != null) list.scrollToItem(0) }
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
     val canScrollForward by remember { derivedStateOf { list.canScrollForward } }
-    val bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
-    val top = headerClearance()
+    val density = LocalDensity.current
+    val insets = DefaultFloatingInsets
+    val bars = insets.asPaddingValues()
+    val bottom = bars.calculateBottomPadding()
+    val inline = WindowInsets.ime.getBottom(density) > 0 ||
+        LocalConfiguration.current.screenHeightDp < GlassTokens.ShortWindowDp
+    var height by remember { mutableStateOf(0) }
+    val top = if (height > 0) with(density) { height.toDp() } else
+        bars.calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.HeaderBottom
     GlassScaffold(controls = {
-        ScrollEdgeBand(top = true, visible = canScrollBack, height = top, modifier = Modifier.align(Alignment.TopCenter))
-        ScrollEdgeBand(top = false, visible = canScrollForward, height = bottom + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
-        Box(Modifier.align(Alignment.TopCenter)) { header() }
+        if (!inline) ScrollEdgeBand(top = true, visible = canScrollBack, height = top + GlassTokens.EdgeBandExtra,
+            modifier = Modifier.align(Alignment.TopCenter))
+        ScrollEdgeBand(top = false, visible = canScrollForward, height = bottom + GlassTokens.EdgeBandExtra,
+            modifier = Modifier.align(Alignment.BottomCenter), blurred = !inline)
+        // Keep the text field mounted when the keyboard opens so focus and composing text survive.
+        Box(Modifier.align(Alignment.TopCenter).onSizeChanged { height = it.height }) {
+            CompositionLocalProvider(LocalBackdrop provides if (inline) null else LocalBackdrop.current) { header() }
+        }
         if (snackbar != null) GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }) {
-        LazyColumn(state = list, contentPadding = PaddingValues(start = GlassTokens.Gutter, end = GlassTokens.Gutter, top = top, bottom = bottom + 24.dp), content = content)
+        LazyColumn(
+            modifier = Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))
+                .padding(top = if (inline) top else 0.dp),
+            state = list,
+            contentPadding = PaddingValues(start = GlassTokens.Gutter, end = GlassTokens.Gutter,
+                top = if (inline) 16.dp else top + 16.dp, bottom = bottom + 24.dp),
+            content = content,
+        )
     }
 }
 

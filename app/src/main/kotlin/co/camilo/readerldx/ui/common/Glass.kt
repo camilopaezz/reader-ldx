@@ -92,6 +92,7 @@ object GlassTokens {
     val EdgeBandExtra = 20.dp
     /** How far a sheet floats from the screen edges and the navigation bar (Liquid Glass sheets). */
     val SheetInset = 8.dp
+    const val ShortWindowDp = 480
 }
 
 val LocalBackdrop = compositionLocalOf<HazeState?> { null }
@@ -140,8 +141,7 @@ fun GlassSurface(
         Brush.verticalGradient(listOf(
             lerp(c.surfaceContainerHigh, Color.White, .55f).copy(alpha = if (c.surface.luminance() < .5f) .55f else .85f),
             Color.Transparent,
-            // Light pages need a firmer lower rim or the capsule melts into the paper.
-            c.outlineVariant.copy(alpha = if (c.surface.luminance() < .5f) .25f else .5f),
+            c.outlineVariant.copy(alpha = .25f),
         ))
     }
     val effect = if (source != null) Modifier.clip(shape).hazeEffect(source, HazeStyle(
@@ -179,10 +179,11 @@ fun ScrollEdgeBand(top: Boolean, visible: Boolean, height: Dp, modifier: Modifie
     } else Modifier
     // Without blur the scrim alone has to turn passing text into soft color, so it holds longer and stronger.
     val mid = if (effect === Modifier) .9f else .6f
+    val stop = if (effect === Modifier) .5f else .35f
     val scrim = Brush.verticalGradient(*if (top) arrayOf(
-        0f to surface.copy(alpha = alpha), .5f to surface.copy(alpha = mid * alpha), 1f to Color.Transparent,
+        0f to surface.copy(alpha = alpha), stop to surface.copy(alpha = mid * alpha), 1f to Color.Transparent,
     ) else arrayOf(
-        0f to Color.Transparent, .5f to surface.copy(alpha = mid * alpha), 1f to surface.copy(alpha = alpha),
+        0f to Color.Transparent, (1f - stop) to surface.copy(alpha = mid * alpha), 1f to surface.copy(alpha = alpha),
     ))
     Box(modifier.fillMaxWidth().height(height).clip(RectangleShape).then(effect).background(scrim))
 }
@@ -274,7 +275,7 @@ fun FloatingSearchHeader(
                 }
                 LaunchedEffect(query) { if (query != synced.text) { synced.text = query; field.setTextAndPlaceCursorAtEnd(query) } }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicTextField(
                         field,
                         modifier = Modifier.fillMaxWidth().then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),

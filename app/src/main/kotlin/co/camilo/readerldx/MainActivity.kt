@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 import co.camilo.readerldx.book.AppTheme
 import co.camilo.readerldx.book.OpenBook
+import co.camilo.readerldx.reader.DictionaryScreen
 import co.camilo.readerldx.reader.ReaderScreen
 import co.camilo.readerldx.remote.CatalogScreen
 import co.camilo.readerldx.remote.LibrariesScreen
@@ -59,7 +60,7 @@ class MainActivity : ComponentActivity() {
             val snackbar = remember { SnackbarHostState() }
             var books by remember { mutableStateOf(store.recent()) }
             var open by remember { mutableStateOf<OpenBook?>(null) }
-            // Screens under the reader: the shelf, settings, the library servers and one server's catalog.
+            // Screens under the reader: the shelf, dictionary, settings, the library servers and one server's catalog.
             var screen by rememberSaveable { mutableStateOf(Screen.Shelf) }
             var catalogServer by rememberSaveable { mutableStateOf<String?>(null) }
             var loading by remember { mutableStateOf(false) }
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
                     // Screens are declared shallow to deep, so a deeper one slides in from the end and Back reverses it.
                     transitionSpec = screenTransition { targetState.ordinal > initialState.ordinal },
                 ) { shown -> when {
+                    shown == Screen.Dictionary -> DictionaryScreen(settings.dictionaries) { screen = Screen.Shelf }
                     shown == Screen.Settings -> SettingsScreen(settings) { screen = Screen.Shelf }
                     shown == Screen.Libraries -> LibrariesScreen(
                         app.servers, app.remote, snackbar,
@@ -123,6 +125,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onPick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
+                        onDictionary = { screen = Screen.Dictionary },
                         onSettings = { screen = Screen.Settings },
                         onLibraries = { screen = Screen.Libraries },
                     )
@@ -175,7 +178,7 @@ class MainActivity : ComponentActivity() {
         else -> null
     }
 
-    private enum class Screen { Shelf, Settings, Libraries, Catalog }
+    private enum class Screen { Shelf, Dictionary, Settings, Libraries, Catalog }
 
     private companion object {
         const val KeyOpenBook = "openBook"

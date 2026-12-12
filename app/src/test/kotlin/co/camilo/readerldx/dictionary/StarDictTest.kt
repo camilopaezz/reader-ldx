@@ -95,7 +95,7 @@ class StarDictTest {
         val dict = StarDict(dir)
         assertEquals("kafe\ncoffee\ndrink", dict.lookup("CAFE\u0301").plain())
         assertEquals(dict.lookup("café"), dict.lookup("cafe"))
-        assertEquals(listOf(DictionaryResult("Test", dict.lookup("café"))), definitions(listOf(InstalledDictionary(dict)), "«Café!»", lookUpQuery("«Café!»")))
+        assertEquals(listOf(DictionaryResult("Test", dict.lookup("café"), "Café")), definitions(listOf(InstalledDictionary(dict)), "«Café!»", lookUpQuery("«Café!»")))
         assertEquals(emptyList<DefinitionLine>(), dict.lookup("tea"))
     }
 
@@ -111,6 +111,7 @@ class StarDictTest {
         val selection = "«RUNNING!»"
         val results = definitions(dictionaries, selection, lookUpQuery(selection), "en")
         assertEquals(listOf("Base", "Exact", "Alias"), results.map { it.name })
+        assertEquals(listOf("run", "RUNNING", "RUNNING"), results.map { it.word })
         assertEquals(listOf("run", null, null), results.map { it.baseForm })
         assertEquals("kafe\ncoffee\ndrink", results.first().lines!!.plain())
         assertEquals(emptyList<DictionaryResult>(), definitions(dictionaries, "keep running", "keep running", "en"))
@@ -161,6 +162,33 @@ class StarDictTest {
         assertEquals(emptyList<String>(), baseForms("books", "fr"))
         assertEquals(emptyList<String>(), baseForms("nonsensewordings", "en"))
         assertEquals(listOf("hablar"), baseForms("HABLA\u0301BAMOS", "spa"))
+    }
+
+    @Test fun browsesExistingImportsIncludingAliasesAndBoundaries() {
+        val dir = fixture()
+        StarDict(dir).buildIndex()
+        val words = StarDict(dir).headwords
+        assertEquals(Neighborhood(null, emptyList(), listOf("cafe", "café")), words.nearby(""))
+        assertEquals(Neighborhood("café", listOf("cafe"), emptyList()), words.nearby(" CAFE\u0301 "))
+        assertEquals(Neighborhood("cafe", emptyList(), listOf("café")), words.nearby("CAFE"))
+        assertEquals(Neighborhood(null, listOf("cafe"), listOf("café")), words.nearby("cafeteria"))
+        assertEquals(Neighborhood(null, listOf("café"), emptyList()), StarDict(dir).headwords.nearby("z", 1))
+    }
+
+    @Test fun mergesUnsortedRunsAndShowsHomographsOnlyOnce() {
+        val dir = temp.newFolder()
+        DataOutputStream(dir.resolve("records").outputStream().buffered()).use { out ->
+            fun record(word: String) {
+                out.writeUTF(word)
+                out.writeLong(0)
+            }
+            record("banana")
+            repeat(50000) { record("z$it") }
+            record("apple")
+            record("banana")
+            record("cherry")
+        }
+        assertEquals(Neighborhood("banana", listOf("apple"), listOf("cherry")), Headwords(dir).nearby("banana", 1))
     }
 
     @Test fun readsIndividuallyTaggedEntries() {

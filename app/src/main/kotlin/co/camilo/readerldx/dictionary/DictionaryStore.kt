@@ -100,7 +100,7 @@ internal class DictionaryStore(private val context: Context) {
     }
 }
 
-internal data class DictionaryResult(val name: String, val lines: List<DefinitionLine>?, val baseForm: String? = null)
+internal data class DictionaryResult(val name: String, val lines: List<DefinitionLine>?, val word: String, val baseForm: String? = null)
 
 internal suspend fun definitions(
     dictionaries: List<InstalledDictionary>,
@@ -113,16 +113,20 @@ internal suspend fun definitions(
     dictionaries.filter { it.enabled }.flatMap { item ->
         val dict = item.dictionary
         try {
+            var word = query
             val hits = dict.lookup(query).ifEmpty {
-                if (fallback.isNotEmpty() && fallback != query) dict.lookup(fallback) else emptyList()
+                if (fallback.isNotEmpty() && fallback != query) {
+                    word = fallback
+                    dict.lookup(word)
+                } else emptyList()
             }
-            if (hits.isNotEmpty()) return@flatMap listOf(DictionaryResult(dict.name, hits))
+            if (hits.isNotEmpty()) return@flatMap listOf(DictionaryResult(dict.name, hits, word))
             forms.mapNotNull { form ->
                 val lines = dict.lookup(form)
-                if (lines.isEmpty()) null else DictionaryResult(dict.name, lines, form)
+                if (lines.isEmpty()) null else DictionaryResult(dict.name, lines, form, baseForm = form)
             }.distinctBy { it.lines }
         } catch (_: Exception) {
-            listOf(DictionaryResult(dict.name, null))
+            listOf(DictionaryResult(dict.name, null, query))
         }
     }
 }
