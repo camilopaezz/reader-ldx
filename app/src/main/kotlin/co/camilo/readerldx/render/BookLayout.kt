@@ -258,7 +258,9 @@ class BookLayout(
         }
     }
 
-    private val cacheKey get() = "${geometry.key}|${style.key}"
+    // The version changes whenever parsing or layout would place pages differently, so a cache written by an
+    // older build (one that, say, dropped a chapter's text) is never reused.
+    private val cacheKey get() = "$LayoutVersion|${geometry.key}|${style.key}"
 
     private fun loadCache(): Boolean = runCatching {
         if (!cacheFile.exists()) return false
@@ -315,3 +317,6 @@ class BookLayout(
         const val Tag = "BookLayout"
     }
 }
+
+/** Bump when a change to parsing or layout moves page breaks: it invalidates every cached layout. */
+private const val LayoutVersion = 2
