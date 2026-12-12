@@ -5,6 +5,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.animation.AnimatedContent
@@ -90,6 +91,8 @@ import co.camilo.readerldx.ui.common.crossfadeTransition
 import co.camilo.readerldx.ui.common.listItemMotion
 import co.camilo.readerldx.ui.common.reveal
 import co.camilo.readerldx.ui.common.floatingBottomPadding
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Room the bottom dock takes, so the last row and the snackbar clear it. */
@@ -122,6 +125,9 @@ fun LibrariesScreen(
     val form = rememberSaveable(editing, saver = ServerForm.Saver) { ServerForm(editing?.let(servers::get)) }
     val badAddress = stringResource(R.string.error_bad_address)
     val errorText = remoteErrorText()
+    // A check still running when its editor closes or another opens is cancelled, so it can't save or close that one.
+    val check = remember { object { var job: Job? = null } }
+    DisposableEffect(editing) { onDispose { check.job?.cancel() } }
 
     /**
      * Checks that the address answers with a catalog, then saves. A server that wants a sign-in the form doesn't
@@ -136,7 +142,7 @@ fun LibrariesScreen(
         val server = Server(existing?.id ?: servers.newId(), form.name.trim(), address, form.username.trim(), form.password)
         form.connecting = true
         form.error = null
-        scope.launch {
+        check.job = scope.launch {
             runCatching { remote.feed(server, address, refresh = true) }
                 .onSuccess { feed ->
                     val saved = server.copy(name = server.name.ifEmpty { feed.title.ifBlank { server.host } })
@@ -145,6 +151,7 @@ fun LibrariesScreen(
                     editing = null
                 }
                 .onFailure { e ->
+                    if (e is CancellationException) throw e
                     if (e is RemoteError.Unauthorized && !form.signIn) {
                         form.signIn = true
                         form.answered = address
