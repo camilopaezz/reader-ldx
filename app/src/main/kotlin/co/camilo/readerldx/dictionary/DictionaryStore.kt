@@ -100,20 +100,29 @@ internal class DictionaryStore(private val context: Context) {
     }
 }
 
-internal data class DictionaryResult(val name: String, val lines: List<DefinitionLine>?)
+internal data class DictionaryResult(val name: String, val lines: List<DefinitionLine>?, val baseForm: String? = null)
 
-internal suspend fun definitions(dictionaries: List<InstalledDictionary>, text: String, fallback: String) = withContext(Dispatchers.IO) {
+internal suspend fun definitions(
+    dictionaries: List<InstalledDictionary>,
+    text: String,
+    fallback: String,
+    language: String? = null,
+) = withContext(Dispatchers.IO) {
     val query = text.trim().replace(Regex("\\s+"), " ")
-    dictionaries.mapNotNull { item ->
-        if (!item.enabled) return@mapNotNull null
+    val forms by lazy { baseForms(fallback.ifEmpty { query }, language) }
+    dictionaries.filter { it.enabled }.flatMap { item ->
         val dict = item.dictionary
         try {
             val hits = dict.lookup(query).ifEmpty {
                 if (fallback.isNotEmpty() && fallback != query) dict.lookup(fallback) else emptyList()
             }
-            if (hits.isEmpty()) null else DictionaryResult(dict.name, hits)
+            if (hits.isNotEmpty()) return@flatMap listOf(DictionaryResult(dict.name, hits))
+            forms.mapNotNull { form ->
+                val lines = dict.lookup(form)
+                if (lines.isEmpty()) null else DictionaryResult(dict.name, lines, form)
+            }.distinctBy { it.lines }
         } catch (_: Exception) {
-            DictionaryResult(dict.name, null)
+            listOf(DictionaryResult(dict.name, null))
         }
     }
 }

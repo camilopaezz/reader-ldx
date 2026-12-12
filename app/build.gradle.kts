@@ -72,6 +72,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.jsoup:jsoup:1.24.1")
     implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("org.carrot2:morfologik-stemming:2.2.0")
     implementation("org.tukaani:xz:1.10")
 
     // Parsing only (container, OPF, TOC, resources). Pages are laid out natively; no WebView navigator.

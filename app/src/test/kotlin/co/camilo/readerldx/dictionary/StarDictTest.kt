@@ -55,11 +55,11 @@ class StarDictTest {
 
     private fun gzip(data: ByteArray) = bytes { GZIPOutputStream(this).use { it.write(data) } }
 
-    private fun fixture(name: String = "Test", offset: Long = 0, types: String = "th", definition: String = "kafe\u0000<b>coffee</b><br>drink"): File {
+    private fun fixture(name: String = "Test", offset: Long = 0, types: String = "th", definition: String = "kafe\u0000<b>coffee</b><br>drink", word: String = "café", alias: String = "cafe"): File {
         val dir = temp.newFolder()
         val data = definition.toByteArray()
         val index = bytes {
-            write("café\u0000".toByteArray())
+            write("$word\u0000".toByteArray())
             writeLong(offset)
             writeInt(data.size)
         }
@@ -82,7 +82,7 @@ class StarDictTest {
             part("__MACOSX/nested/._test.ifo", byteArrayOf(0, 1))
             part("nested/test.ifo", metadata.toByteArray())
             part("nested/test.idx.gz", gzip(index))
-            part("nested/test.syn", bytes { writeBytes("cafe\u0000"); writeInt(0) })
+            part("nested/test.syn", bytes { write("$alias\u0000".toByteArray()); writeInt(0) })
             part("nested/test.dict.dz", gzip(data))
         }
         unpackDictionary(archive.toByteArray().inputStream(), dir)
@@ -97,6 +97,70 @@ class StarDictTest {
         assertEquals(dict.lookup("café"), dict.lookup("cafe"))
         assertEquals(listOf(DictionaryResult("Test", dict.lookup("café"))), definitions(listOf(InstalledDictionary(dict)), "«Café!»", lookUpQuery("«Café!»")))
         assertEquals(emptyList<DefinitionLine>(), dict.lookup("tea"))
+    }
+
+    @Test fun exactEntriesAndAliasesWinBeforeMorphologyPerDictionary() = runBlocking {
+        fun sample(name: String, word: String, alias: String) =
+            InstalledDictionary(StarDict(fixture(name, word = word, alias = alias)).also { it.buildIndex() })
+        val dictionaries = listOf(
+            sample("Base", "run", "sprint"),
+            sample("Exact", "running", "run"),
+            sample("Alias", "run", "running"),
+            sample("Disabled", "run", "race").copy(enabled = false),
+        )
+        val selection = "«RUNNING!»"
+        val results = definitions(dictionaries, selection, lookUpQuery(selection), "en")
+        assertEquals(listOf("Base", "Exact", "Alias"), results.map { it.name })
+        assertEquals(listOf("run", null, null), results.map { it.baseForm })
+        assertEquals("kafe\ncoffee\ndrink", results.first().lines!!.plain())
+        assertEquals(emptyList<DictionaryResult>(), definitions(dictionaries, "keep running", "keep running", "en"))
+        assertEquals(emptyList<DictionaryResult>(), definitions(dictionaries.take(1), "running", "running", "es"))
+        assertEquals(emptyList<DictionaryResult>(), definitions(dictionaries.take(1), "running", "running"))
+    }
+
+    @Test fun keepsDistinctMeaningsForAmbiguousForms() = runBlocking {
+        val dir = temp.newFolder()
+        val index = bytes {
+            writeBytes("ir\u0000"); writeInt(0); writeInt(2)
+            writeBytes("ser\u0000"); writeInt(2); writeInt(2)
+        }
+        dir.resolve("ifo").writeText("""StarDict's dict ifo file
+            |bookname=Spanish
+            |wordcount=2
+            |idxfilesize=${index.size}
+            |sametypesequence=m
+        """.trimMargin())
+        dir.resolve("idx").writeBytes(index)
+        dir.resolve("dict").writeText("gobe")
+        val dict = StarDict(dir).also { it.buildIndex() }
+        val results = definitions(listOf(InstalledDictionary(dict)), "fueron", "fueron", "es")
+        assertEquals(mapOf("ir" to "go", "ser" to "be"), results.associate { it.baseForm to it.lines!!.plain() })
+    }
+
+    @Test fun triesAlternativeInfinitivesAgainstTheIndex() = runBlocking {
+        val dict = StarDict(fixture(word = "vivir")).also { it.buildIndex() }
+        val results = definitions(listOf(InstalledDictionary(dict)), "Vivieron", "Vivieron", "es")
+        assertEquals("vivir", results.single().baseForm)
+    }
+
+    @Test fun inflectionsAreLanguageSpecificAndBounded() {
+        assertEquals("hope", baseForms("hoping", "en").first())
+        assertEquals("hop", baseForms("hopping", "en").first())
+        assertEquals(setOf("ser", "ir"), baseForms("fueron", "es").toSet())
+        for ((word, base) in mapOf(
+            "books" to "book", "boxes" to "box", "stories" to "story", "children’s" to "child",
+            "went" to "go", "studied" to "study", "making" to "make", "happiest" to "happy",
+        )) assertEquals(word, true, base in baseForms(word, "en"))
+        for ((word, base) in mapOf(
+            "luces" to "luz", "libros" to "libro", "rojas" to "rojo", "hablábamos" to "hablar",
+            "comiendo" to "comer", "dijo" to "decir",
+        )) assertEquals(word, true, base in baseForms(word, "es"))
+        for (word in listOf("two words", "123s", "re-running", "a".repeat(65) + "s")) {
+            assertEquals(emptyList<String>(), baseForms(word, "en"))
+        }
+        assertEquals(emptyList<String>(), baseForms("books", "fr"))
+        assertEquals(emptyList<String>(), baseForms("nonsensewordings", "en"))
+        assertEquals(listOf("hablar"), baseForms("HABLA\u0301BAMOS", "spa"))
     }
 
     @Test fun readsIndividuallyTaggedEntries() {
