@@ -86,9 +86,25 @@ object ChapterParser {
     private val noteMarker = Regex("""^[\[(]?\s*(\d{1,4}|[ivxlcdm]{1,6}|[a-z]|[*†‡§¶#]{1,3})\s*[\])]?$""", RegexOption.IGNORE_CASE)
     private val skipTags = setOf("head", "script", "style", "noscript", "title", "math", "rt", "rp")
 
+    /** A start tag closed with "/>", its attributes quoted or not; group 1 is the name, 2 the attributes. */
+    private val selfClosedTag = Regex("""<([A-Za-z][\w:.-]*)((?:\s+[^\s/>"'=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*/>""")
+    /** HTML's void elements: the only ones that end where they start when the chapter is read as HTML. */
+    private val voidTags = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
+
+    /**
+     * Chapters are XHTML, where `<span/>` or `<a id="x"/>` is complete, but they're read with the HTML parser,
+     * which ignores "/>" on anything but a void element and leaves it open around the rest of the chapter. A
+     * self-closed page-break span then took the whole chapter with it (page breaks are skipped). So write out
+     * the end tag first.
+     */
+    internal fun closeSelfClosed(xhtml: String): String = selfClosedTag.replace(xhtml) { m ->
+        val tag = m.groupValues[1]
+        if (tag.lowercase() in voidTags) m.value else "<$tag${m.groupValues[2]}></$tag>"
+    }
+
     /** [stylesheet] loads a linked stylesheet by its href attribute (relative to the chapter). */
     fun parse(index: Int, href: String, xhtml: String, stylesheet: (String) -> String? = { null }): Chapter {
-        val doc = Jsoup.parse(xhtml)
+        val doc = Jsoup.parse(closeSelfClosed(xhtml))
         val rules = mutableListOf<Css.Rule>()
         doc.select(stylesheetLinks).forEach { link -> stylesheet(link.attr("href"))?.let { rules += Css.sheet(it, rules.size) } }
         doc.select(styleElements).forEach { rules += Css.sheet(it.data(), rules.size) }
