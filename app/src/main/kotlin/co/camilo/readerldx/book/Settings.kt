@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import co.camilo.readerldx.dictionary.DictionaryStore
 import co.camilo.readerldx.render.ReaderStyle
 import org.json.JSONObject
 
@@ -18,6 +19,7 @@ enum class ProgressMode { ChapterTime, BookTime, Page, Percent, Off }
 
 /** App-wide preferences, observable from Compose and persisted immediately. */
 class Settings(context: Context) {
+    internal val dictionaries = DictionaryStore(context.applicationContext)
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var appTheme by mutableStateOf(enumOr(prefs.getString("appTheme", null), AppTheme.System))
