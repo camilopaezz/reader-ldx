@@ -36,6 +36,12 @@ class ChapterParserTest {
         assertEquals(0f, (blocks[0] as TextBlock).textIndentEm!!, 0.001f)
     }
 
+    @Test fun selfClosedPageBreakDoesNotSwallowTheChapter() {
+        // XHTML closes a span with "/>"; read as HTML, that span would stay open around everything after it.
+        val blocks = parse("<section><span epub:type='pagebreak' id='pg_203' aria-label='203'/><h2>Bags</h2><p>In this chapter.</p><a id='x'/><p>More.</p></section>").blocks
+        assertEquals(listOf("Bags", "In this chapter.", "More."), blocks.map { (it as TextBlock).text.text })
+    }
+
     @Test fun pageBreakBeforeAndIds() {
         val chapter = parse("<p>a</p><div id='x' style='page-break-before: always'><p>b</p></div>")
         assertTrue((chapter.blocks[1] as TextBlock).pageBreakBefore)
