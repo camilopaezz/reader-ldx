@@ -74,15 +74,16 @@ class StarDictTest {
         """.trimMargin()
         val archive = ByteArrayOutputStream()
         ZipOutputStream(archive).use { zip ->
-            fun part(extension: String, value: ByteArray) {
-                zip.putNextEntry(ZipEntry("nested/test.$extension"))
+            fun part(path: String, value: ByteArray) {
+                zip.putNextEntry(ZipEntry(path))
                 zip.write(value)
                 zip.closeEntry()
             }
-            part("ifo", metadata.toByteArray())
-            part("idx.gz", gzip(index))
-            part("syn", bytes { writeBytes("cafe\u0000"); writeInt(0) })
-            part("dict.dz", gzip(data))
+            part("__MACOSX/nested/._test.ifo", byteArrayOf(0, 1))
+            part("nested/test.ifo", metadata.toByteArray())
+            part("nested/test.idx.gz", gzip(index))
+            part("nested/test.syn", bytes { writeBytes("cafe\u0000"); writeInt(0) })
+            part("nested/test.dict.dz", gzip(data))
         }
         unpackDictionary(archive.toByteArray().inputStream(), dir)
         return dir
@@ -99,7 +100,7 @@ class StarDictTest {
     }
 
     @Test fun readsIndividuallyTaggedEntries() {
-        val dict = StarDict(fixture(types = "", definition = "mfirst\u0000msecond\u0000"))
+        val dict = StarDict(fixture(types = "", definition = "mfirst\u0000rimg:photo.png\u0000msecond\u0000"))
         dict.buildIndex()
         assertEquals("first\nsecond", dict.lookup("cafe").plain())
     }

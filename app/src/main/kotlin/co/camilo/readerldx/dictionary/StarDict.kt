@@ -24,6 +24,7 @@ internal fun unpackDictionary(source: InputStream, dir: File) {
     val parts = listOf("ifo", "idx", "idx.gz", "dict", "dict.dz", "syn")
     fun extract(name: String, stream: InputStream) {
         require(++entries <= 4096)
+        if ("__MACOSX/" in name || name.substringAfterLast('/').startsWith("._")) return
         val suffix = parts.find { name.endsWith(".$it") } ?: return
         val prefix = name.removeSuffix(".$suffix")
         require(base == null || base == prefix)
@@ -160,7 +161,7 @@ internal class StarDict(val dir: File) {
                     if (rows.readUTF() != word) continue
                     val start = rows.readInt()
                     val size = rows.readInt()
-                    if (size !in 1..1_048_576) continue
+                    require(size <= 1_048_576)
                     val bytes = ByteArray(size)
                     RandomAccessFile(data, "r").use { it.seek(start.toLong()); it.readFully(bytes) }
                     val definition = decode(bytes, types)
@@ -192,7 +193,7 @@ private fun decode(bytes: ByteArray, types: String): List<DefinitionLine> {
         else while (input.hasRemaining() && bytes[input.position()] != 0.toByte()) input.get()
         val raw = String(bytes, start, input.position() - start, Charsets.UTF_8).trimEnd('\u0000')
         if (input.hasRemaining()) input.get()
-        fields += definitionLines(raw, type)
+        if (type != 'r') fields += definitionLines(raw, type)
     }
     return fields
 }

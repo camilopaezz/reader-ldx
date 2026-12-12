@@ -211,7 +211,8 @@ private fun DictionaryCard(result: DictionaryResult, selection: String, preview:
                 Text(stringResource(R.string.definition_failed), style = MaterialTheme.typography.bodyMedium)
             } else {
                 repeat(if (expanded) lines.size else visible) { i ->
-                    DefinitionRow(lines[i], expanded) { if (i == visible - 1) clipped = it }
+                    val lastPreview = i == visible - 1
+                    DefinitionRow(lines[i], limitLines = lastPreview && !expanded) { if (lastPreview) clipped = it }
                 }
             }
         }
@@ -219,7 +220,7 @@ private fun DictionaryCard(result: DictionaryResult, selection: String, preview:
 }
 
 @Composable
-private fun DefinitionRow(line: DefinitionLine, open: Boolean, onOverflow: (Boolean) -> Unit) {
+private fun DefinitionRow(line: DefinitionLine, limitLines: Boolean, onOverflow: (Boolean) -> Unit) {
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     val style = when (line.kind) {
@@ -243,7 +244,7 @@ private fun DefinitionRow(line: DefinitionLine, open: Boolean, onOverflow: (Bool
         }
         Text(
             line.text, Modifier.weight(1f).alignByBaseline(), style = style, color = color,
-            maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+            maxLines = if (limitLines) 4 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
             onTextLayout = { onOverflow(it.hasVisualOverflow || it.lineCount > 4) },
         )
     }
