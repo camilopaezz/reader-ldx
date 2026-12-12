@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -418,8 +419,9 @@ private fun RemoteCover(server: Server, url: String?, remote: RemoteLibrary, wid
     Box(Modifier.width(width).height(height).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
         // A cover fetched from the server fades in over the placeholder; one already cached shows at once.
         Crossfade(image, Modifier.matchParentSize(), animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "cover") { bitmap ->
-            Box(contentAlignment = Alignment.Center) {
-                if (bitmap != null) Image(bitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            // Sized to the frame: an image that only matched its parent would size a parent sized by nothing.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (bitmap != null) Image(bitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 else Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
