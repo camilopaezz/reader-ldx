@@ -38,14 +38,14 @@ Header shape: **Joined** (one capsule holding back icon and title).
 | Selection menu | control | Glass panel above the selection with teardrop handles: color swatches and delete on top, labeled actions below; stays open after a color is picked; appears once the finger lifts, growing from the selection side (scale, no fade: half-transparent glass shows the page through the blur as doubled text), hidden while a handle or long-press drag is moving and until a closing sheet has slid away |
 | Note editor | control | Glass sheet, solid while typing |
 | Footnote | control | Glass sheet opened by tapping a note call: title "Footnote [n]", the note in the book's face, "Go to note" below a divider (jumps there with "Back to page N") |
-| Look up sheet | control | Glass sheet at half height so the selected word stays in view; the word in the book's face with a read-aloud button, a compact Wikipedia card (opt-in, label and action on one line, license line), then 48 dp segmented rows: Ask AI (the default assistant; with no default, or on a long press, it unfolds in place into the installed apps and "Other app…"), search in the book, search the web; closing returns to the selection menu |
+| Look up sheet | control | Glass sheet at half height so the selected word stays in view; the word in the book's face with a read-aloud button, offline dictionary cards (first enabled match previews its first meaning, later matches start as name-only rows, tap to toggle each independently, resizing the sheet preserves each card’s state), a compact Wikipedia card (opt-in, label and action on one line, license line), then 48 dp segmented rows: Ask AI (the default assistant; with no default, or on a long press, it unfolds in place into the installed apps and "Other app…"), search in the book, search the web; closing returns to the selection menu |
 | Contents | content | Full-screen list, current chapter on `secondaryContainer`, page numbers trailing |
 | Notebook | content | Filter chips (type, color), highlight cards, share and save as Markdown |
 | Search | content | Floating search header; results as segmented rows with the match in bold |
 
 ### Settings
 
-Floating header, joined. Segmented groups throughout: app theme as radio rows, reading and look-up options as switch rows, about with version and licenses.
+Floating header, joined. Segmented groups throughout: app theme as radio rows, reading and Wikipedia options as switch rows, dictionary switches with a menu to reorder or remove each dictionary, an archive picker, about with version and licenses.
 
 ## Overrides
 

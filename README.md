@@ -2,7 +2,7 @@
 
 # readerldx
 
-An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. No store, no account, no network permission.
+An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. No store or account. The reader goes online only for optional Wikipedia summaries.
 
 ## Features
 
@@ -11,10 +11,16 @@ An open source Android reader for DRM-free EPUBs, built around the reading exper
 - Themes: white, sepia, green, black, or follow the system. Fonts: Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic, system serif and sans. Size, line spacing, margins, justification, hyphenation; settings per book if you want.
 - Progress line under the text: time left in chapter or book, page, or percent. Slider with chapter ticks and "back to page N" after any jump.
 - Contents, bookmarks, highlights in four colors, notes, and a notebook you can filter and export as Markdown.
-- Search the whole book. Look up words with any installed dictionary app, or Wikipedia in your browser.
+- Search the whole book. Look up words offline with imported StarDict dictionaries, in another app, or on Wikipedia.
 - Volume-key page turns, orientation lock, keep screen on.
 
 The scope and what comes next are in [docs/mvp.md](docs/mvp.md); the UI system and its overrides in [docs/android-design.md](docs/android-design.md).
+
+## Offline dictionaries
+
+Download a StarDict archive from [FreeDict](https://freedict.org/downloads/) or another source. In **Settings → Look up → Add dictionary**, select a single `.tar.xz`, `.tar.gz`, `.tar.bz2` or `.zip` archive. The reader keeps an offline copy and index. Use the switches to enable dictionaries and the ⋮ menu to reorder or remove them.
+
+Select a word or phrase and tap **Look up**. The first matching dictionary shows a preview above Wikipedia. Tap a dictionary to expand or collapse it independently of the sheet. Lookup ignores case and tries the selection without surrounding punctuation. Inflections need their own entry or synonym. Dictionary images and audio are omitted.
 
 ## Building
 
