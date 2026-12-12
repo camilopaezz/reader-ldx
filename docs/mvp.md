@@ -47,14 +47,16 @@ The reader is the product. Everything else exists only to get a book open and ba
 - Full-text search in book with result snippets and chapter names.
 
 ### Look up
-- No bundled dictionary. "Look up" hands the selection to installed dictionary apps through Android's "process text" intent.
-- Wikipedia lookup (opt-in setting): opens the article in the browser.
+- "Look up" opens a sheet over the page: the selection read aloud (system text-to-speech), its Wikipedia summary, one "Ask AI" row, search in the book and on the web.
+- Ask AI hands the selection, the passage around it and the book's title to an installed assistant app through Android's "process text" intent. The first pick becomes the default (changeable in Settings, or "Choose each time"); holding the row asks another app once.
+- No bundled dictionary or translation yet; they will get their own section.
+- Wikipedia summary (opt-in setting, off by default): fetched from Wikipedia's REST API in the book's language when a word is looked up, shown with the CC BY-SA credit.
 
 ### App
 - Settings: default reading prefs, page-turn options, theme, about/licenses.
 - Material 3 Expressive with dynamic color; glass control layer everywhere.
 - TalkBack-usable library and reader, font scale up to 200 % in the app chrome.
-- Network only for library servers the reader adds (see Remote libraries below); nothing else goes online.
+- Network only for library servers the reader adds (see Remote libraries below) and the opt-in Wikipedia summary; nothing else goes online.
 - Distribution: GitHub releases + F-Droid.
 
 ## Not in the MVP (ordered by likely next)

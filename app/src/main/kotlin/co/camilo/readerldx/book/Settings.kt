@@ -38,6 +38,9 @@ class Settings(context: Context) {
         private set
     var animatePageTurns by mutableStateOf(prefs.getBoolean("animatePageTurns", true))
         private set
+    /** Package of the AI app Look up's "Ask" row sends to; null until the reader picks one, [AskEachTime] for a menu every time. */
+    var askAi by mutableStateOf(prefs.getString("askAi", null))
+        private set
 
     /** Learned reading speed in characters per second; 250 words per minute to start. */
     var charsPerSecond by mutableStateOf(prefs.getFloat("charsPerSecond", DefaultCharsPerSecond))
@@ -52,6 +55,7 @@ class Settings(context: Context) {
     fun updateOrientation(v: Orientation) { orientation = v; prefs.edit().putString("orientation", v.name).apply() }
     fun updateProgressMode(v: ProgressMode) { progressMode = v; prefs.edit().putString("progressMode", v.name).apply() }
     fun updateWikipedia(v: Boolean) { wikipedia = v; prefs.edit().putBoolean("wikipedia", v).apply() }
+    fun updateAskAi(v: String?) { askAi = v; prefs.edit().putString("askAi", v).apply() }
     fun updateAnimatePageTurns(v: Boolean) { animatePageTurns = v; prefs.edit().putBoolean("animatePageTurns", v).apply() }
 
     /**
@@ -71,5 +75,6 @@ class Settings(context: Context) {
     companion object {
         /** 250 words per minute at about five characters a word plus a space. */
         const val DefaultCharsPerSecond = 25f
+        const val AskEachTime = ""
     }
 }

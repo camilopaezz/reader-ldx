@@ -2,7 +2,7 @@
 
 # readerldx
 
-An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. Browse and download from your own library server over OPDS (Kavita, Komga, Calibre-Web, calibre, BookLore, Jellyfin with its OPDS plugin). No store, no account, no analytics; the app goes online only to reach servers you add.
+An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. Browse and download from your own library server over OPDS (Kavita, Komga, Calibre-Web, calibre, BookLore, Jellyfin with its OPDS plugin). No store, no account, no analytics; the app goes online only to reach servers you add and for the opt-in Wikipedia summary.
 
 ## Features
 
