@@ -1,6 +1,9 @@
 package co.camilo.readerldx.remote
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -80,7 +84,10 @@ import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
+import co.camilo.readerldx.ui.common.SegmentedGroupGap
 import co.camilo.readerldx.ui.common.SegmentedRow
+import co.camilo.readerldx.ui.common.crossfadeTransition
+import co.camilo.readerldx.ui.common.listItemMotion
 import co.camilo.readerldx.ui.common.SegmentedSectionLabel
 import co.camilo.readerldx.ui.common.segmentedRowShape
 import java.io.File
@@ -226,20 +233,22 @@ fun CatalogScreen(
     GlassScaffold(controls = {
         ScrollEdgeBand(top = true, visible = canScrollBack, height = top + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
-        if (searching) {
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-            FloatingSearchHeader(
-                query, { query = it }, stringResource(R.string.search_library, server.name),
-                Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back, Modifier.align(Alignment.TopCenter),
-                focusRequester = focus, clearLabel = stringResource(R.string.clear_search),
+        AnimatedContent(searching, Modifier.align(Alignment.TopCenter), transitionSpec = crossfadeTransition(), label = "search header") { inSearch ->
+            if (inSearch) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                FloatingSearchHeader(
+                    query, { query = it }, stringResource(R.string.search_library, server.name),
+                    Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back,
+                    focusRequester = focus, clearLabel = stringResource(R.string.clear_search),
+                )
+            } else FloatingHeader(
+                title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back,
+                actions = if (search != null) {{
+                    IconButton(onClick = { searching = true }, Modifier.size(48.dp)) { Icon(Icons.Outlined.Search, stringResource(R.string.search_library, server.name)) }
+                }} else null,
             )
-        } else FloatingHeader(
-            title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back, Modifier.align(Alignment.TopCenter),
-            actions = if (search != null) {{
-                IconButton(onClick = { searching = true }, Modifier.size(48.dp)) { Icon(Icons.Outlined.Search, stringResource(R.string.search_library, server.name)) }
-            }} else null,
-        )
+        }
         GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         GlassSheet(selected != null, onDismiss = { selectedId = null }, dismissLabel = stringResource(R.string.close)) {
             if (selected != null) key(selected.id, downloadedVersion) {
@@ -247,12 +256,12 @@ fun CatalogScreen(
             }
         }
     }) {
-        LazyColumn(state = list, contentPadding = PaddingValues(start = GlassTokens.Gutter, end = GlassTokens.Gutter, top = top, bottom = bars.calculateBottomPadding() + 24.dp)) {
+        LazyColumn(state = list, contentPadding = PaddingValues(start = GlassTokens.Gutter, end = GlassTokens.Gutter, top = top + SegmentedGroupGap, bottom = bars.calculateBottomPadding() + 24.dp)) {
             when (val s = shown) {
-                null -> if (searching) item { QuietCard(stringResource(R.string.search_library_hint)) }
-                Load.Loading -> item { Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
-                is Load.Failed -> item {
-                    QuietCard(if (s.error is SearchUnavailable) stringResource(R.string.search_unavailable) else errorText(s.error)) {
+                null -> if (searching) item(key = "hint") { QuietCard(stringResource(R.string.search_library_hint), listItemMotion()) }
+                Load.Loading -> item(key = "loading") { Box(listItemMotion().fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
+                is Load.Failed -> item(key = "failed") {
+                    QuietCard(if (s.error is SearchUnavailable) stringResource(R.string.search_unavailable) else errorText(s.error), listItemMotion()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { if (searching) searchRetry++ else reload++ }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.retry)) }
                             if (s.error is RemoteError.Unauthorized) TextButton(onClick = onEditServer, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.edit_library)) }
@@ -260,13 +269,13 @@ fun CatalogScreen(
                     }
                 }
                 is Load.Loaded -> {
-                    if (s.first.isEmpty) item { QuietCard(if (searching) stringResource(R.string.search_none, query.trim()) else stringResource(R.string.catalog_empty)) }
+                    if (s.first.isEmpty) item(key = "empty") { QuietCard(if (searching) stringResource(R.string.search_none, query.trim()) else stringResource(R.string.catalog_empty), listItemMotion()) }
                     sections.forEachIndexed { i, section ->
                         section(section, first = i == 0, server, remote, downloadedVersion, onFolder = ::push, onBook = { selectedId = it.id })
                     }
-                    if (s.loadingMore) item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
-                    if (s.moreFailed) item {
-                        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                    if (s.loadingMore) item(key = "more-loading") { Box(listItemMotion().fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
+                    if (s.moreFailed) item(key = "more-failed") {
+                        Box(listItemMotion().fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                             TextButton(onClick = { updateShown(s.copy(moreFailed = false)); scope.launch { list.scrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 6)) } }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.retry)) }
                         }
                     }
@@ -281,8 +290,8 @@ private fun LazyListScope.section(
     onFolder: (String) -> Unit, onBook: (Publication) -> Unit,
 ) {
     if (section.title != null) item(key = "title:${section.title}") {
-        if (first) Text(section.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
-        else SegmentedSectionLabel(section.title)
+        if (first) Text(section.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = listItemMotion().fillMaxWidth().padding(start = 16.dp, bottom = 8.dp))
+        else SegmentedSectionLabel(section.title, listItemMotion())
     }
     val nav = section.navigation
     val pubs = section.publications
@@ -292,22 +301,22 @@ private fun LazyListScope.section(
     itemsIndexed(nav, key = { i, n -> "nav:${section.title}:$i:${n.href}" }) { i, entry ->
         val supporting = entry.summary ?: entry.count?.let { pluralStringResource(R.plurals.items, it, it) }
         SegmentedRow(
-            i, navCount, entry.title, supporting = supporting, icon = Icons.Outlined.Folder,
+            i, navCount, entry.title, modifier = listItemMotion(), supporting = supporting, icon = Icons.Outlined.Folder,
             rowModifier = Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.open_folder, entry.title)) { onFolder(entry.href) },
             trailing = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.padding(end = 8.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         )
     }
-    if (nav.isNotEmpty() && pubs.isNotEmpty()) item { Box(Modifier.height(12.dp)) }
+    if (nav.isNotEmpty() && pubs.isNotEmpty()) item(key = "gap:${section.title}") { Box(listItemMotion().height(12.dp)) }
     val count = if (pubs.isEmpty()) navCount else pubs.size + if (more != null) 1 else 0
     // Editions listed side by side under one title get their file's name so they can be told apart.
     val repeated = pubs.groupingBy { it.title }.eachCount().filterValues { it > 1 }.keys
     itemsIndexed(pubs, key = { i, p -> "pub:${section.title}:$i:${p.id}" }) { i, publication ->
         val edition = if (publication.title in repeated) (publication.epub ?: publication.acquisitions.firstOrNull())?.title else null
-        PublicationRow(server, publication, remote, i, count, downloadedVersion, edition) { onBook(publication) }
+        PublicationRow(server, publication, remote, i, count, downloadedVersion, edition, listItemMotion()) { onBook(publication) }
     }
     if (more != null) item(key = "more:${section.title}") {
         SegmentedRow(
-            count - 1, count, stringResource(R.string.see_all),
+            count - 1, count, stringResource(R.string.see_all), modifier = listItemMotion(),
             rowModifier = Modifier.clickable(role = Role.Button) { onFolder(more) },
             trailing = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.padding(end = 8.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         )
@@ -315,10 +324,16 @@ private fun LazyListScope.section(
 }
 
 @Composable
-private fun PublicationRow(server: Server, publication: Publication, remote: RemoteLibrary, index: Int, count: Int, downloadedVersion: Int, edition: String?, onClick: () -> Unit) {
+private fun PublicationRow(server: Server, publication: Publication, remote: RemoteLibrary, index: Int, count: Int, downloadedVersion: Int, edition: String?, modifier: Modifier, onClick: () -> Unit) {
     val download = remote.downloads[remote.key(server, publication)]
     val onDevice = remember(publication.id, downloadedVersion) { remote.downloaded(server, publication) != null }
-    Surface(Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 2.dp), color = MaterialTheme.colorScheme.surfaceContainer, shape = segmentedRowShape(index, count)) {
+    val status = when {
+        download != null -> RowStatus.Downloading
+        onDevice -> RowStatus.OnDevice
+        publication.epub == null -> RowStatus.NoEpub
+        else -> RowStatus.None
+    }
+    Surface(modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 2.dp), color = MaterialTheme.colorScheme.surfaceContainer, shape = segmentedRowShape(index, count)) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 104.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -329,17 +344,17 @@ private fun PublicationRow(server: Server, publication: Publication, remote: Rem
                 Text(publication.title, style = MaterialTheme.typography.bodyLarge, maxLines = if (LocalDensity.current.fontScale >= LargeFontScale) 3 else 2, overflow = TextOverflow.Ellipsis)
                 if (publication.authors.isNotEmpty()) Text(publication.authors.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (edition != null) Text(edition, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                when {
-                    download != null -> {
-                        val p = download.progress
-                        if (p != null) LinearProgressIndicator(progress = { p }, Modifier.fillMaxWidth().padding(top = 10.dp), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
-                        else LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+                // The progress bar gives way to "On this device" with a crossfade as the download lands.
+                AnimatedContent(status, transitionSpec = crossfadeTransition(), label = "row status") { shown ->
+                    when (shown) {
+                        RowStatus.Downloading -> DownloadProgress(download?.progress ?: 1f, Modifier.padding(top = 10.dp))
+                        RowStatus.OnDevice -> Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Outlined.CheckCircle, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.downloaded), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        RowStatus.NoEpub -> Text(stringResource(R.string.no_epub), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        RowStatus.None -> Box(Modifier.fillMaxWidth())
                     }
-                    onDevice -> Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Outlined.CheckCircle, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(stringResource(R.string.downloaded), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    publication.epub == null -> Text(stringResource(R.string.no_epub), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -360,12 +375,18 @@ private fun PublicationSheet(server: Server, publication: Publication, remote: R
         }
     }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        when {
-            file != null -> Button(onClick = { onRead(file) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.read_now)) }
-            download != null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val p = download.progress
-                if (p != null) LinearProgressIndicator(progress = { p }, Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
-                else LinearProgressIndicator(Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+        val action = when {
+            file != null -> SheetAction.Read
+            download != null -> SheetAction.Downloading
+            publication.epub != null -> SheetAction.Download
+            else -> SheetAction.Unavailable
+        }
+        // Download turns into the progress row and back (on cancel) with a crossfade while the space resizes.
+        AnimatedContent(action, transitionSpec = crossfadeTransition(), label = "sheet action") { shown -> when (shown) {
+            SheetAction.Read -> Button(onClick = { file?.let(onRead) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.read_now)) }
+            SheetAction.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val p = download?.progress
+                DownloadProgress(p ?: if (download == null) 1f else null)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (p != null) stringResource(R.string.downloading_percent, (p * 100).toInt()) else stringResource(R.string.downloading),
@@ -374,15 +395,15 @@ private fun PublicationSheet(server: Server, publication: Publication, remote: R
                     TextButton(onClick = { remote.cancel(server, publication) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel_download)) }
                 }
             }
-            publication.epub != null -> Button(onClick = onDownload, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.download_and_read)) }
-            else -> {
+            SheetAction.Download -> Button(onClick = onDownload, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.download_and_read)) }
+            SheetAction.Unavailable -> {
                 val formats = publication.acquisitions.mapNotNull { it.format }.distinct()
                 Text(
                     if (formats.isEmpty()) stringResource(R.string.no_epub) else stringResource(R.string.no_epub_formats, formats.joinToString(", ")),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
+        } }
         val summary = remember(publication.summary) { publication.summary?.let(Opds::plainText)?.takeIf { it.isNotBlank() } }
         if (summary != null) Text(summary, style = MaterialTheme.typography.bodyMedium)
     }
@@ -395,18 +416,36 @@ private fun RemoteCover(server: Server, url: String?, remote: RemoteLibrary, wid
         if (url != null && value == null) value = remote.cover(server, url, heightPx)
     }
     Box(Modifier.width(width).height(height).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-        val bitmap = image
-        if (bitmap != null) Image(bitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-        else Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        // A cover fetched from the server fades in over the placeholder; one already cached shows at once.
+        Crossfade(image, Modifier.matchParentSize(), animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "cover") { bitmap ->
+            Box(contentAlignment = Alignment.Center) {
+                if (bitmap != null) Image(bitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                else Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
 @Composable
-private fun QuietCard(text: String, actions: (@Composable () -> Unit)? = null) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
+private fun QuietCard(text: String, modifier: Modifier = Modifier, actions: (@Composable () -> Unit)? = null) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = if (actions != null) 12.dp else 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             actions?.invoke()
         }
+    }
+}
+
+private enum class RowStatus { Downloading, OnDevice, NoEpub, None }
+
+private enum class SheetAction { Read, Downloading, Download, Unavailable }
+
+/** Download progress; the bar eases toward each new value instead of jumping. Null while the size is unknown. */
+@Composable
+private fun DownloadProgress(progress: Float?, modifier: Modifier = Modifier) {
+    if (progress == null) LinearProgressIndicator(modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+    else {
+        val eased by animateFloatAsState(progress, ProgressIndicatorDefaults.ProgressAnimationSpec, label = "download")
+        LinearProgressIndicator(progress = { eased }, modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
     }
 }

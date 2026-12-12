@@ -24,6 +24,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -77,7 +81,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconToggleButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
@@ -257,19 +260,25 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
 
     SelectionLayer(controller, theme, pagePadding, snackbar, rememberCoroutineScope())
 
-    GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .57f) {
+    GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .57f, title = stringResource(R.string.reader_typography)) {
         TypographySettings(controller)
     }
-    // Tapping outside keeps what was typed: a changed draft is saved, not thrown away. Cancel discards.
-    GlassSheet(controller.sheet == ReaderSheet.Note, { controller.dismissNote() }, stringResource(R.string.close)) {
+    // Tapping outside or dragging it away keeps what was typed: a changed draft is saved. The close button discards.
+    GlassSheet(
+        controller.sheet == ReaderSheet.Note, { controller.dismissNote() }, stringResource(R.string.close),
+        title = stringResource(if (controller.activeHighlight?.note.isNullOrEmpty()) R.string.add_note else R.string.edit_note),
+        onClose = { controller.sheet = ReaderSheet.None }, closeLabel = stringResource(R.string.cancel),
+        confirm = { Button(onClick = { controller.saveNote(controller.noteDraft) }, Modifier.heightIn(min = 40.dp)) { Text(stringResource(R.string.save)) } },
+    ) {
         NoteEditor(controller, theme)
     }
     // Opens at half height so the selected word stays in view above it; closing it returns to the selection.
-    GlassSheet(controller.sheet == ReaderSheet.LookUp, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f) {
-        LookUpSheet(controller) { q -> controller.clearSelection(); controller.sheet = ReaderSheet.None; controller.pane = ReaderPane.Search; controller.search(q) }
-    }
+    LookUpSheet(controller) { q -> controller.clearSelection(); controller.sheet = ReaderSheet.None; controller.pane = ReaderPane.Search; controller.search(q) }
 
-    GlassSheet(controller.sheet == ReaderSheet.Footnote, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close)) {
+    GlassSheet(
+        controller.sheet == ReaderSheet.Footnote, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close),
+        title = controller.footnote?.let { stringResource(R.string.footnote_title, it.label) },
+    ) {
         controller.footnote?.let { FootnoteCard(controller, it) }
     }
 
@@ -279,13 +288,9 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
 /** A note read over its page, in the book's face; "Go to note" opens it in place, with the way back. */
 @Composable
 private fun FootnoteCard(controller: ReaderController, note: Footnote) {
-    // Like the other reader sheets it closes by dragging down or tapping the page, so no close button.
+    // Its number is the sheet's title.
     Text(
-        stringResource(R.string.footnote_title, note.label), Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        style = MaterialTheme.typography.titleMedium,
-    )
-    Text(
-        note.text, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+        note.text, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         style = MaterialTheme.typography.bodyLarge.copy(fontFamily = ReaderFonts.family(controller.style.font)),
     )
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -653,6 +658,10 @@ fun colorName(color: HighlightColor) = stringResource(
     },
 )
 
+/**
+ * The note as a card in its highlight's color, written straight onto it: no field chrome, the passage quoted
+ * above. Save and the close button live in the sheet's top bar.
+ */
 @Composable
 private fun NoteEditor(controller: ReaderController, theme: ReaderTheme) {
     val existing = controller.activeHighlight?.note.orEmpty()
@@ -660,28 +669,40 @@ private fun NoteEditor(controller: ReaderController, theme: ReaderTheme) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { controller.noteDraft = text; runCatching { focus.requestFocus() } }
     val quote by produceState("", controller.selection) { value = controller.selectedText() }
-    Text(stringResource(if (existing.isEmpty()) R.string.add_note else R.string.edit_note), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
-    // Same 16 dp text inset as the Aa sheet.
+    // A new note gets a yellow highlight when saved, so it is drawn in yellow from the start.
+    val swatch = theme.swatch(controller.activeHighlight?.color ?: HighlightColor.Yellow)
     // The passage as a block quote: a leading rule in the highlight's color, the book's own face.
-    if (quote.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp).height(IntrinsicSize.Min)) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(controller.activeHighlight?.color?.let { theme.swatch(it) } ?: MaterialTheme.colorScheme.outlineVariant, CircleShape))
+    if (quote.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp).height(IntrinsicSize.Min)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(swatch, CircleShape))
         Text(
             quote.take(240), Modifier.padding(start = 12.dp),
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = ReaderFonts.family(controller.style.font)),
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis,
         )
     }
-    OutlinedTextField(
-        text, { text = it; controller.noteDraft = it },
-        Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 120.dp).focusRequester(focus),
-        label = { Text(stringResource(R.string.note)) },
-    )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-        TextButton(onClick = { controller.sheet = ReaderSheet.None }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) }
-        Button(onClick = { controller.saveNote(text) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.save)) }
+    // The highlight's color washed into the field fill: pale in light themes, deep in dark ones, text stays legible.
+    val card = lerp(MaterialTheme.colorScheme.surfaceContainerLowest, swatch, NoteTint)
+    val noteLabel = stringResource(R.string.note)
+    Surface(color = card, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+        BasicTextField(
+            text, { text = it; controller.noteDraft = it },
+            Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(16.dp).focusRequester(focus)
+                .semantics { contentDescription = noteLabel },
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+            decorationBox = { inner ->
+                Box {
+                    if (text.isEmpty()) Text(stringResource(R.string.note_placeholder), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    inner()
+                }
+            },
+        )
     }
     LaunchedEffect(Unit) { controller.chromeVisible = false }
 }
+
+/** How much of the highlight color tints the note card. */
+private const val NoteTint = .3f
 
 private fun copy(context: Context, text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)

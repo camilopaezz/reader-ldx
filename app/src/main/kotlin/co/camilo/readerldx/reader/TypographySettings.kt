@@ -84,9 +84,7 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
     val style = controller.style
     fun update(next: ReaderStyle) = controller.updateStyle(next)
 
-    // Inset like the section labels below it, so the sheet's text shares one edge.
-    Text(stringResource(R.string.reader_typography), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
-
+    // The sheet's top bar carries the title.
     // Theme swatches spread across the sheet; at large font scales they become radio rows (nothing hides off-screen).
     if (LocalDensity.current.fontScale >= LargeFontScale) {
         ReaderThemeChoice.entries.forEachIndexed { index, choice ->

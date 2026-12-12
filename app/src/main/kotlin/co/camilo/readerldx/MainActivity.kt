@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
+import androidx.compose.animation.AnimatedContent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -29,6 +30,7 @@ import co.camilo.readerldx.remote.CatalogScreen
 import co.camilo.readerldx.remote.LibrariesScreen
 import co.camilo.readerldx.settings.SettingsScreen
 import co.camilo.readerldx.shelf.ShelfScreen
+import co.camilo.readerldx.ui.common.screenTransition
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -83,23 +85,26 @@ class MainActivity : ComponentActivity() {
 
             ReaderLdxTheme(darkTheme = dark) {
                 val book = open
-                when {
-                    book != null -> {
-                        // The publication holds the EPUB open; it closes when the reader leaves or the activity goes.
-                        DisposableEffect(book) { onDispose { book.content.publication.close() } }
-                        ReaderScreen(book, dark, pageKeys) {
-                            open = null
-                            setOpenBook(null)
-                            books = store.recent()
-                        }
+                if (book != null) {
+                    // The publication holds the EPUB open; it closes when the reader leaves or the activity goes.
+                    DisposableEffect(book) { onDispose { book.content.publication.close() } }
+                    ReaderScreen(book, dark, pageKeys) {
+                        open = null
+                        setOpenBook(null)
+                        books = store.recent()
                     }
-                    screen == Screen.Settings -> SettingsScreen(settings) { screen = Screen.Shelf }
-                    screen == Screen.Libraries -> LibrariesScreen(
+                } else AnimatedContent(
+                    screen, label = "screen",
+                    // Screens are declared shallow to deep, so a deeper one slides in from the end and Back reverses it.
+                    transitionSpec = screenTransition { targetState.ordinal > initialState.ordinal },
+                ) { shown -> when {
+                    shown == Screen.Settings -> SettingsScreen(settings) { screen = Screen.Shelf }
+                    shown == Screen.Libraries -> LibrariesScreen(
                         app.servers, app.remote, snackbar,
                         onOpen = { catalogServer = it.id; screen = Screen.Catalog },
                         onBack = { screen = Screen.Shelf },
                     )
-                    screen == Screen.Catalog && catalogServer?.let(app.servers::get) != null -> CatalogScreen(
+                    shown == Screen.Catalog && catalogServer?.let(app.servers::get) != null -> CatalogScreen(
                         app.servers.get(catalogServer!!)!!, app.remote, snackbar,
                         onOpenBook = { if (!loading) openFile(it) },
                         onEditServer = { screen = Screen.Libraries },
@@ -121,7 +126,7 @@ class MainActivity : ComponentActivity() {
                         onSettings = { screen = Screen.Settings },
                         onLibraries = { screen = Screen.Libraries },
                     )
-                }
+                } }
             }
         }
     }

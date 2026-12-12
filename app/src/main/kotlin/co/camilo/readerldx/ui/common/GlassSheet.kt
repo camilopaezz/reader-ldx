@@ -1,6 +1,12 @@
 package co.camilo.readerldx.ui.common
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -19,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,7 +41,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -108,6 +114,14 @@ fun BoxScope.GlassSheet(
     onDismiss: () -> Unit,
     dismissLabel: String,
     peekFraction: Float? = null,
+    /** Shown in the sheet's top bar beside the close button; null when the content opens with its own heading. */
+    title: String? = null,
+    titleStyle: TextStyle = MaterialTheme.typography.titleMedium,
+    /** What the top bar's close button does and says; by default the same as dismissing. */
+    onClose: () -> Unit = onDismiss,
+    closeLabel: String = dismissLabel,
+    /** The sheet's confirm action at the end of the top bar (Connect, Save), as a labeled filled button. */
+    confirm: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -195,21 +209,21 @@ fun BoxScope.GlassSheet(
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         )
     }
+    // The sheet floats: inset from the screen edges, above the navigation bar and the keyboard, all corners round.
+    val below = LocalFloatingInsets.current.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal).union(WindowInsets.ime.only(WindowInsetsSides.Bottom))
+    // It slides in from below the screen edge, so it travels its height plus the gap under it.
+    val travel = below.getBottom(density) + with(density) { GlassTokens.SheetInset.roundToPx() }
     AnimatedVisibility(
-        visible, Modifier.align(Alignment.BottomCenter),
+        visible, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(below).padding(GlassTokens.SheetInset),
         // Slides only, both ways: fading glass shows the page through a half-transparent blur (doubled text).
-        enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
-        exit = slideOutVertically(tween(SheetExitMillis, easing = FastOutLinearInEasing)) { it },
+        enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it + travel },
+        exit = slideOutVertically(tween(SheetExitMillis, easing = FastOutLinearInEasing)) { it + travel },
     ) {
-        val shape = MaterialTheme.shapes.extraLarge.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
         GlassSurface(
             Modifier.fillMaxWidth().heightIn(min = minOf(minHeight, maxHeight), max = maxHeight).graphicsLayer { translationY = pull }.nestedScroll(pullToClose),
-            shape = shape, blurred = !keyboardOpen, tintAlpha = GlassTokens.SheetTintAlpha) {
-            Column(
-                Modifier.windowInsetsPadding(LocalFloatingInsets.current.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
-                    .padding(start = GlassTokens.Gutter, end = GlassTokens.Gutter),
-            ) {
+            shape = MaterialTheme.shapes.extraLarge, blurred = !keyboardOpen, tintAlpha = GlassTokens.SheetTintAlpha) {
+            // Content keeps the screens' 20 dp text edge: the 8 dp inset plus 12 dp inside.
+            Column(Modifier.padding(start = GlassTokens.Gutter - GlassTokens.SheetInset, end = GlassTokens.Gutter - GlassTokens.SheetInset)) {
                 val handle = Modifier
                     .draggable(
                         rememberDraggableState { delta ->
@@ -229,8 +243,12 @@ fun BoxScope.GlassSheet(
                     .then(if (peekFraction == null) Modifier else Modifier.semantics {
                         customActions = listOf(CustomAccessibilityAction(if (expanded) collapseLabel else expandLabel) { expanded = !expanded; true })
                     })
-                Box(Modifier.fillMaxWidth().heightIn(min = SheetHandleArea).then(handle), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(32.dp).size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f), CircleShape))
+                // The handle and the top bar are one drag area; the buttons in the bar still take taps.
+                Column(Modifier.fillMaxWidth().then(handle)) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = SheetHandleArea), contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(32.dp).size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f), CircleShape))
+                    }
+                    SheetTopBar(title, titleStyle, closeLabel, onClose, confirm)
                 }
                 // The handle stays put; the options scroll under it, fading at an edge where more continues.
                 // Not saveable: a reopened sheet always starts at its top (themes, size), never mid-list.
@@ -276,3 +294,32 @@ private fun GlassSnackbar(data: SnackbarData) {
         }
     }
 }
+
+/**
+ * A sheet's top bar: a tonal close circle at the start, the title, and the confirm action at the end. Tonal, not
+ * glass, since it sits on the sheet's glass (one glass surface per control).
+ */
+@Composable
+private fun SheetTopBar(title: String?, titleStyle: TextStyle, closeLabel: String, onClose: () -> Unit, confirm: (@Composable RowScope.() -> Unit)?) {
+    // At large text the title gets its own line under the buttons instead of being squeezed between them.
+    val stacked = LocalDensity.current.fontScale >= LargeFontScale
+    val heading = @Composable { modifier: Modifier ->
+        Text(title.orEmpty(), modifier.semantics { heading() }, style = titleStyle, maxLines = if (stacked) 4 else 2, overflow = TextOverflow.Ellipsis)
+    }
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(onClick = onClose, Modifier.size(SheetCloseSize), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, closeLabel, Modifier.size(20.dp)) }
+            }
+            if (stacked) Spacer(Modifier.weight(1f)) else heading(Modifier.weight(1f))
+            confirm?.invoke(this)
+        }
+        if (stacked && title != null) heading(Modifier.padding(start = 4.dp, top = 8.dp))
+    }
+}
+
+/** The close circle's drawn size; its touch target is still 48 dp. */
+private val SheetCloseSize = 40.dp

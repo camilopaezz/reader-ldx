@@ -51,7 +51,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.produceState
+import androidx.compose.foundation.layout.BoxScope
+import co.camilo.readerldx.ui.common.GlassSheet
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,47 +91,45 @@ internal fun lookUpQuery(text: String): String =
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ColumnScope.LookUpSheet(controller: ReaderController, onSearchBook: (String) -> Unit) {
-    val context = LocalContext.current
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val query by produceState("", controller.selection) { value = lookUpQuery(controller.selectedText()) }
-    if (query.isEmpty()) return
+fun BoxScope.LookUpSheet(controller: ReaderController, onSearchBook: (String) -> Unit) {
+    val visible = controller.sheet == ReaderSheet.LookUp
+    // Kept while the sheet slides away, so its title doesn't blank out on the way.
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(visible, controller.selection) { if (visible) query = lookUpQuery(controller.selectedText()) }
     val locale = remember(controller.book.content.locale) {
         controller.book.content.locale?.firstOrNull()?.toLanguageTag()?.let(Locale::forLanguageTag)
     }
+    // The voice starts with the first look-up, not with the book, and then lasts as long as the reader.
+    var voiced by remember { mutableStateOf(false) }
+    if (visible && !voiced) SideEffect { voiced = true }
+    val speaker = if (voiced) rememberSpeaker(locale) else null
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
-    // The word, with a button that reads it in the book's language. Both sides keep a 48 dp slot so the word
-    // stays centered and doesn't shift when the voice turns out to be ready a moment later.
-    val speaker = rememberSpeaker(locale)
-    val wordStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = ReaderFonts.family(controller.style.font))
-    // One line: the speaker centers on the lowercase letters (half an x-height above the baseline), not on
-    // the line box that accents and descenders stretch. Two lines: it centers on the block.
-    var oneLine by remember(query) { mutableStateOf(true) }
-    val xHalf = with(LocalDensity.current) { (wordStyle.fontSize * .23f).roundToPx() }
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            Modifier.size(48.dp).then(if (oneLine) Modifier.alignBy { it.measuredHeight / 2 + xHalf } else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
-            // Qualified: inside the Row, the RowScope overload would be picked and can't be called from a Box.
-            androidx.compose.animation.AnimatedVisibility(speaker.ready, enter = fadeIn(effects) + scaleIn(spatial, initialScale = .6f), exit = fadeOut(effects)) {
-                IconButton(onClick = { speaker.speak(query) }) {
-                    Icon(Icons.AutoMirrored.Outlined.VolumeUp, stringResource(R.string.speak))
+    // The word is the sheet's title, in the book's font; the button that reads it aloud takes the top bar's
+    // action slot, which keeps its 48 dp even before the voice turns out to be ready.
+    GlassSheet(
+        visible, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f,
+        title = query.ifEmpty { null },
+        titleStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = ReaderFonts.family(controller.style.font)),
+        confirm = {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                // Qualified: inside the Row, the RowScope overload would be picked and can't be called from a Box.
+                androidx.compose.animation.AnimatedVisibility(speaker?.ready == true, enter = fadeIn(effects) + scaleIn(spatial, initialScale = .6f), exit = fadeOut(effects)) {
+                    IconButton(onClick = { speaker?.speak(query) }) {
+                        Icon(Icons.AutoMirrored.Outlined.VolumeUp, stringResource(R.string.speak))
+                    }
                 }
             }
-        }
-        Text(
-            query, Modifier.weight(1f, fill = false).then(if (oneLine) Modifier.alignBy(FirstBaseline) else Modifier),
-            style = wordStyle, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            onTextLayout = { oneLine = it.lineCount == 1 },
-        )
-        Spacer(Modifier.size(48.dp))
+        },
+    ) {
+        if (query.isNotEmpty()) LookUpBody(controller, query, locale, onSearchBook)
     }
+}
 
+@Composable
+private fun ColumnScope.LookUpBody(controller: ReaderController, query: String, locale: Locale?, onSearchBook: (String) -> Unit) {
+    val context = LocalContext.current
     if (controller.settings.wikipedia) {
         WikipediaCard(query, Wikipedia.wiki(locale?.language))
         Spacer(Modifier.height(12.dp))
