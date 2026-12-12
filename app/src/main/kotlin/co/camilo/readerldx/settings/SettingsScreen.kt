@@ -85,6 +85,7 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
             }
             item {
                 SegmentedSectionLabel(stringResource(R.string.look_up))
+                DictionarySettings(settings.dictionaries)
                 ToggleGroup(listOf(Toggle(stringResource(R.string.wikipedia), stringResource(R.string.wikipedia_body), settings.wikipedia, settings::updateWikipedia)))
             }
             item { Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) { AskAiGroup(settings) } }

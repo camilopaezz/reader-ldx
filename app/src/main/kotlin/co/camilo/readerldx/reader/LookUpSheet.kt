@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,11 @@ import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.Settings
 import co.camilo.readerldx.book.Wikipedia
+import co.camilo.readerldx.dictionary.DefinitionLine
+import co.camilo.readerldx.dictionary.DictionaryResult
+import co.camilo.readerldx.dictionary.LineKind
+import co.camilo.readerldx.dictionary.definitions
+import co.camilo.readerldx.dictionary.previewSize
 import co.camilo.readerldx.render.ReaderFonts
 import co.camilo.readerldx.ui.common.LocalSheetExpanded
 import co.camilo.readerldx.ui.common.SegmentedRow
@@ -84,18 +90,15 @@ import kotlin.concurrent.thread
 internal fun lookUpQuery(text: String): String =
     text.replace(Regex("\\s+"), " ").trim().trim { !it.isLetterOrDigit() }.take(120)
 
-/**
- * The Look up sheet: the selection spoken aloud, its Wikipedia summary (when the reader opted in), a row
- * that asks the reader's AI app about it, and searches in the book and on the web. Dictionaries and
- * translation of our own come later.
- */
+/** Offline definitions precede the optional Wikipedia summary and the assistant and search actions. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BoxScope.LookUpSheet(controller: ReaderController, onSearchBook: (String) -> Unit) {
     val visible = controller.sheet == ReaderSheet.LookUp
     // Kept while the sheet slides away, so its title doesn't blank out on the way.
-    var query by remember { mutableStateOf("") }
-    LaunchedEffect(visible, controller.selection) { if (visible) query = lookUpQuery(controller.selectedText()) }
+    var selection by remember { mutableStateOf("") }
+    LaunchedEffect(visible, controller.selection) { if (visible) selection = controller.selectedText() }
+    val query = remember(selection) { lookUpQuery(selection) }
     val locale = remember(controller.book.content.locale) {
         controller.book.content.locale?.firstOrNull()?.toLanguageTag()?.let(Locale::forLanguageTag)
     }
@@ -123,13 +126,14 @@ fun BoxScope.LookUpSheet(controller: ReaderController, onSearchBook: (String) ->
             }
         },
     ) {
-        if (query.isNotEmpty()) LookUpBody(controller, query, locale, onSearchBook)
+        if (query.isNotEmpty()) LookUpBody(controller, selection, query, locale, onSearchBook)
     }
 }
 
 @Composable
-private fun ColumnScope.LookUpBody(controller: ReaderController, query: String, locale: Locale?, onSearchBook: (String) -> Unit) {
+private fun ColumnScope.LookUpBody(controller: ReaderController, selection: String, query: String, locale: Locale?, onSearchBook: (String) -> Unit) {
     val context = LocalContext.current
+    DictionaryCards(controller.settings, selection, query, locale?.language)
     if (controller.settings.wikipedia) {
         WikipediaCard(query, Wikipedia.wiki(locale?.language))
         Spacer(Modifier.height(12.dp))
@@ -159,6 +163,96 @@ private fun Chevron(turned: Boolean = false, description: String? = null) {
         Icons.AutoMirrored.Outlined.KeyboardArrowRight, description, Modifier.padding(end = 8.dp).rotate(angle),
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+@Composable
+private fun DictionaryCards(settings: Settings, selection: String, query: String, language: String?) {
+    val dictionaries by settings.dictionaries.installed.collectAsState()
+    if (dictionaries.none { it.enabled }) return
+    val entries by produceState<List<DictionaryResult>?>(null, dictionaries, selection, language) {
+        value = null
+        value = definitions(dictionaries, selection, query, language)
+    }
+    val matches = entries
+    when {
+        matches == null -> Text(stringResource(R.string.looking_up), style = MaterialTheme.typography.bodyMedium)
+        matches.isEmpty() -> Text(
+            stringResource(R.string.no_definition), Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        else -> {
+            val firstMatch = matches.indexOfFirst { it.lines != null }
+            matches.forEachIndexed { index, match ->
+                DictionaryCard(match, selection, preview = index == firstMatch)
+                Spacer(Modifier.height(12.dp))
+            }
+            return
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun DictionaryCard(result: DictionaryResult, selection: String, preview: Boolean) {
+    val (name, lines) = result
+    var expanded by remember(selection, name, result.baseForm) { mutableStateOf(false) }
+    var clipped by remember(selection, name, result.baseForm) { mutableStateOf(false) }
+    val visible = if (preview && lines != null) lines.previewSize() else 0
+    val canToggle = lines != null && (clipped || visible < lines.size)
+    val toggle = if (canToggle) Modifier.clickable(
+        role = Role.Button, onClickLabel = stringResource(if (expanded) R.string.collapse else R.string.expand),
+    ) { expanded = !expanded } else Modifier
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(toggle.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    result.baseForm?.let { "$name · $it" } ?: name, Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (canToggle) Chevron(turned = expanded)
+            }
+            if (lines == null) {
+                Text(stringResource(R.string.definition_failed), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                repeat(if (expanded) lines.size else visible) { i ->
+                    val lastPreview = i == visible - 1
+                    DefinitionRow(lines[i], limitLines = lastPreview && !expanded) { if (lastPreview) clipped = it }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DefinitionRow(line: DefinitionLine, limitLines: Boolean, onOverflow: (Boolean) -> Unit) {
+    val type = MaterialTheme.typography
+    val colors = MaterialTheme.colorScheme
+    val style = when (line.kind) {
+        LineKind.Heading -> type.titleMedium
+        LineKind.Meaning -> type.bodyLarge
+        else -> type.bodyMedium
+    }
+    val color = when (line.kind) {
+        LineKind.Heading -> colors.primary
+        LineKind.Pronunciation, LineKind.Detail -> colors.onSurfaceVariant
+        else -> colors.onSurface
+    }
+    val gap = when (line.kind) {
+        LineKind.Heading -> 14.dp
+        LineKind.Pronunciation, LineKind.Detail -> 4.dp
+        else -> 8.dp
+    }
+    Row(Modifier.fillMaxWidth().padding(top = gap, start = if (line.kind == LineKind.Detail) 24.dp else 0.dp)) {
+        line.marker?.let { marker ->
+            Text(marker, Modifier.alignByBaseline().padding(end = 8.dp), style = type.labelLarge, color = colors.primary)
+        }
+        Text(
+            line.text, Modifier.weight(1f).alignByBaseline(), style = style, color = color,
+            maxLines = if (limitLines) 4 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { onOverflow(it.hasVisualOverflow || it.lineCount > 4) },
+        )
+    }
 }
 
 /** "Wikipedia" and the card's one action share the top line; the summary folds to four lines. */

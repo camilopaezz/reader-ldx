@@ -636,13 +636,13 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                         if (labeled) Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
+                action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { controller.sheet = ReaderSheet.LookUp }
                 action(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.note)) { controller.sheet = ReaderSheet.Note }
                 action(Icons.Outlined.ContentCopy, stringResource(R.string.copy)) { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } }
                 action(Icons.Outlined.Share, stringResource(R.string.action_share)) { scope.launch { shareQuote(context, controller); controller.clearSelection() } }
                 action(Icons.AutoMirrored.Outlined.ManageSearch, stringResource(R.string.action_search)) {
                     scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) }
                 }
-                action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { controller.sheet = ReaderSheet.LookUp }
             }
         }
     }

@@ -225,7 +225,7 @@
     <string name="collapse">Collapse</string>
     <string name="about_title">readerldx %1$s</string>
     <string name="about_body">An open source ebook reader for DRM-free EPUBs. Free software under the GNU GPL v3 or later.</string>
-    <string name="licenses_body">Built with the Readium Kotlin toolkit (BSD-3-Clause), Haze (Apache 2.0) and Jsoup (MIT). Fonts: Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic and Adwaita Sans, all under the SIL Open Font License 1.1.</string>
+    <string name="licenses_body">Built with the Readium Kotlin toolkit (BSD-3-Clause), Haze (Apache 2.0), Jsoup (MIT), Apache Commons Compress (Apache 2.0), XZ for Java (public domain) and Morfologik (BSD-3-Clause). English and Spanish word forms adapted from Michal Měchura’s Lemmatization Lists (github.com/michmech/lemmatization-lists), available under the Open Database License 1.0 (opendatacommons.org/licenses/odbl/1-0/). Fonts: Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic and Adwaita Sans, all under the SIL Open Font License 1.1.</string>
 
     <!-- Common -->
     <string name="back">Back</string>
@@ -238,4 +238,18 @@
     <string name="save">Save</string>
     <string name="delete">Delete</string>
     <string name="undo">Undo</string>
+    <string name="headwords">%1$,d headwords</string>
+    <string name="remove_dictionary">Remove %1$s?</string>
+    <string name="remove_dictionary_body">This removes the offline copy. Your original download stays on your device.</string>
+    <string name="dictionary_busy">Updating dictionaries…</string>
+    <string name="add_dictionary">Add dictionary</string>
+    <string name="dictionary_formats">Choose a StarDict archive (.tar.xz, .tar.bz2, .tar.gz or .zip) for offline lookup.</string>
+    <string name="dictionary_failed">Couldn’t update dictionaries. Check available storage and choose a single StarDict archive you haven’t already added.</string>
+    <string name="find_dictionaries">Browse dictionaries on FreeDict ↗</string>
+    <string name="looking_up">Looking up…</string>
+    <string name="no_definition">No matching entry in your dictionaries.</string>
+    <string name="definition_failed">Couldn’t read this entry.</string>
+    <string name="dictionary_priority">The first match shows a preview. Use the ⋮ menu to change the order.</string>
+    <string name="dictionary_up">Move up</string>
+    <string name="dictionary_down">Move down</string>
 </resources>
