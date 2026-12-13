@@ -72,19 +72,23 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.Settings
 import co.camilo.readerldx.book.Wikipedia
 import co.camilo.readerldx.dictionary.DefinitionLine
 import co.camilo.readerldx.dictionary.DictionaryResult
+import co.camilo.readerldx.dictionary.dictionaryTitle
 import co.camilo.readerldx.dictionary.LineKind
 import co.camilo.readerldx.dictionary.definitions
 import co.camilo.readerldx.dictionary.previewSize
 import co.camilo.readerldx.render.ReaderFonts
-import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.LocalSheetExpanded
 import co.camilo.readerldx.ui.common.SegmentedRow
+import co.camilo.readerldx.ui.common.conceal
+import co.camilo.readerldx.ui.common.crossfadeTransition
+import co.camilo.readerldx.ui.common.reveal
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -206,69 +210,116 @@ private fun DictionaryCards(controller: ReaderController, selection: String, que
             }
         }
     }
-    val matches = entries
-    when {
-        matches == null -> Text(stringResource(R.string.looking_up), style = MaterialTheme.typography.bodyMedium)
-        matches.isEmpty() -> {
-            Text(
-                stringResource(R.string.no_definition), Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton({ onDictionary(dictionaries.first { it.enabled }.dictionary.name, query) }) {
-                Text(stringResource(R.string.open_dictionary))
+    // The card fades in over "Looking up" as the sheet grows around it; a new selection fades the next one in.
+    AnimatedContent(
+        entries, contentKey = { it?.let { m -> if (m.isEmpty()) "none" else selection } },
+        transitionSpec = crossfadeTransition(), label = "definitions",
+    ) { matches -> Column {
+        when {
+            matches == null -> Text(stringResource(R.string.looking_up), style = MaterialTheme.typography.bodyMedium)
+            matches.isEmpty() -> {
+                Text(
+                    stringResource(R.string.no_definition), Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton({ onDictionary(dictionaries.first { it.enabled }.dictionary.name, query) }) {
+                    Text(stringResource(R.string.open_dictionary))
+                }
+            }
+            else -> {
+                // One card: the first dictionary that answered, with the others folded inside it.
+                val primary = matches.indexOfFirst { it.lines != null }.coerceAtLeast(0)
+                DictionaryCard(matches[primary], matches.filterIndexed { i, _ -> i != primary }, selection, onDictionary)
             }
         }
-        else -> {
-            val firstMatch = matches.indexOfFirst { it.lines != null }
-            matches.forEachIndexed { index, match ->
-                DictionaryCard(match, selection, preview = index == firstMatch) { onDictionary(match.name, match.word) }
-                Spacer(Modifier.height(12.dp))
-            }
-            return
-        }
-    }
+    } }
     Spacer(Modifier.height(12.dp))
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DictionaryCard(result: DictionaryResult, selection: String, preview: Boolean, onOpen: () -> Unit) {
+private fun DictionaryCard(result: DictionaryResult, others: List<DictionaryResult>, selection: String, onDictionary: (String, String) -> Unit) {
     val (name, lines) = result
     var expanded by remember(selection, name, result.baseForm) { mutableStateOf(false) }
     var clipped by remember(selection, name, result.baseForm) { mutableStateOf(false) }
-    val visible = if (preview && lines != null) lines.previewSize() else 0
-    val canToggle = lines != null && (clipped || visible < lines.size)
+    val visible = lines?.previewSize() ?: 0
+    val canToggle = others.isNotEmpty() || lines != null && (clipped || visible < lines.size)
     val toggle = if (canToggle) Modifier.clickable(
         role = Role.Button, onClickLabel = stringResource(if (expanded) R.string.collapse else R.string.expand),
     ) { expanded = !expanded } else Modifier
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(toggle.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    result.baseForm?.let { "$name · $it" } ?: name, Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (canToggle) Chevron(turned = expanded)
-            }
-            // Keep the action in reach before a long definition or a large-text preview.
-            val actionFirst = expanded || LocalDensity.current.fontScale >= LargeFontScale
-            if ((preview || expanded) && actionFirst) OpenDictionaryButton(onOpen)
-            if (lines == null) {
-                Text(stringResource(R.string.definition_failed), style = MaterialTheme.typography.bodyMedium)
-            } else {
-                repeat(if (expanded) lines.size else visible) { i ->
-                    val lastPreview = i == visible - 1
-                    DefinitionRow(lines[i], limitLines = lastPreview && !expanded) { if (lastPreview) clipped = it }
+    val onOpen = { onDictionary(name, result.word) }
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Column {
+            // The header is a 48 dp row, so the card's top padding is shorter to keep the name 16 dp in.
+            // Its size animates as the preview unfolds; the other dictionaries unfold below it on their own.
+            Column(toggle.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
+                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DictionaryLabel(result, Modifier.weight(1f))
+                    OpenDictionaryButton(onOpen)
+                    if (canToggle) Chevron(turned = expanded)
+                }
+                if (lines == null) {
+                    Text(stringResource(R.string.definition_failed), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    repeat(if (expanded) lines.size else visible) { i ->
+                        val lastPreview = i == visible - 1
+                        DefinitionRow(lines[i], limitLines = lastPreview && !expanded) { if (lastPreview) clipped = it }
+                    }
                 }
             }
-            if (preview && !actionFirst) OpenDictionaryButton(onOpen)
+            // The other dictionaries only appear once the card is open, each folded to its name.
+            AnimatedVisibility(expanded && others.isNotEmpty(), enter = reveal(), exit = conceal()) {
+                Column(Modifier.padding(bottom = 8.dp)) {
+                    others.forEach { other ->
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        NestedDictionary(other, selection) { onDictionary(other.name, other.word) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DictionaryLabel(result: DictionaryResult, modifier: Modifier = Modifier) {
+    // The base form stays visible; a long dictionary name gives way first.
+    val label = MaterialTheme.typography.titleSmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier) {
+        Text(dictionaryTitle(result.name), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = label, color = color)
+        result.baseForm?.let { Text(" · $it", maxLines = 1, style = label, color = color) }
+    }
+}
+
+@Composable
+private fun NestedDictionary(result: DictionaryResult, selection: String, onOpen: () -> Unit) {
+    var open by remember(selection, result.name, result.baseForm) { mutableStateOf(false) }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(
+                role = Role.Button, onClickLabel = stringResource(if (open) R.string.collapse else R.string.expand),
+            ) { open = !open }.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DictionaryLabel(result, Modifier.weight(1f))
+            OpenDictionaryButton(onOpen)
+            Chevron(turned = open)
+        }
+        AnimatedVisibility(open, enter = reveal(), exit = conceal()) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                val lines = result.lines
+                if (lines == null) Text(stringResource(R.string.definition_failed), style = MaterialTheme.typography.bodyMedium)
+                else lines.forEach { DefinitionRow(it) }
+            }
         }
     }
 }
 
 @Composable
 private fun OpenDictionaryButton(onOpen: () -> Unit) {
-    TextButton(onOpen, Modifier.offset(x = (-12).dp)) { Text(stringResource(R.string.open_dictionary)) }
+    // A short action beside the name, like the Wikipedia card's, so the definition starts right under the header.
+    val description = stringResource(R.string.open_dictionary)
+    TextButton(onOpen, Modifier.semantics { contentDescription = description }) { Text(stringResource(R.string.open)) }
 }
 
 @Composable
@@ -282,12 +333,12 @@ internal fun DefinitionRow(line: DefinitionLine, limitLines: Boolean = false, on
     }
     val color = when (line.kind) {
         LineKind.Heading -> colors.primary
-        LineKind.Pronunciation, LineKind.Detail -> colors.onSurfaceVariant
+        LineKind.Pronunciation, LineKind.Forms, LineKind.Detail -> colors.onSurfaceVariant
         else -> colors.onSurface
     }
     val gap = when (line.kind) {
         LineKind.Heading -> 14.dp
-        LineKind.Pronunciation, LineKind.Detail -> 4.dp
+        LineKind.Pronunciation, LineKind.Forms, LineKind.Detail -> 4.dp
         else -> 8.dp
     }
     Row(Modifier.fillMaxWidth().padding(top = gap, start = if (line.kind == LineKind.Detail) 24.dp else 0.dp)) {
@@ -316,7 +367,7 @@ private fun WikipediaCard(query: String, lang: String) {
     val sheetExpanded = LocalSheetExpanded.current
     val result by produceState<Wikipedia.Result?>(null, query, lang, attempt) { value = null; value = Wikipedia.summary(lang, query) }
 
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
             val label = when (result) {
                 is Wikipedia.Result.Found -> stringResource(R.string.wikipedia_read)

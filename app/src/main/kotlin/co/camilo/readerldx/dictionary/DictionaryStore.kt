@@ -131,3 +131,18 @@ internal suspend fun definitions(
         }
     }
 }
+
+private val LanguageCode = Regex("""\s*\(\s*[a-z]{2,3}\s*[-–]\s*[a-z]{2,3}\s*\)\s*$""", RegexOption.IGNORE_CASE)
+private val DictionaryWord = Regex("""\s*\b(?:dictionary|dictionnaire|diccionario|dicionário|wörterbuch)\b""", RegexOption.IGNORE_CASE)
+private val DictdPrefix = Regex("""^dictd_(?:www\.)?[\w.-]*?(?:dict\.org)_""")
+
+/** A short label for a dictionary's bookname: drops the trailing (en-es) code and the word "dictionary". */
+internal fun dictionaryTitle(name: String): String {
+    DictdPrefix.find(name)?.let { prefix ->
+        val rest = name.substring(prefix.range.last + 1)
+        return if (rest.length <= 6) rest.uppercase() else rest
+    }
+    val short = name.replace(LanguageCode, "").replace(DictionaryWord, "")
+        .replace(Regex("""\s+-\s+"""), "–").replace(Regex("""\s{2,}"""), " ").trim()
+    return short.ifEmpty { name }
+}
