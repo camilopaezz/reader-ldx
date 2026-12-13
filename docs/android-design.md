@@ -5,10 +5,12 @@ This app follows the Android glass UI system: an opaque content layer and a floa
 ## Primitives
 
 `app/src/main/kotlin/co/camilo/readerldx/ui/common/`:
-- `Glass.kt`: `GlassTokens`, `GlassScaffold` (content slot is the only `hazeSource`; controls are siblings), `GlassSurface`, `ScrollEdgeBand`, `FloatingHeader` (joined), `FloatingSearchHeader`, `FloatingActionPanel`, `LocalBackdrop`, `LocalFloatingInsets`.
+- `Glass.kt`: `GlassTokens`, `GlassScaffold` (content slot is the only `hazeSource`; controls are siblings), `GlassSurface`, `ScrollEdgeBand`, `FloatingHeader` (joined), `FloatingSearchHeader`, `FloatingActionPanel`, `DockPrimaryButton` (the dock's `primaryContainer` pill, used by the shelf and Libraries), `LocalBackdrop`, `LocalFloatingInsets`.
 - `GlassSheet.kt`: frosted in-window bottom sheet over the same backdrop; turns solid while the keyboard is open so typed text stays legible.
 - `SegmentedGroup.kt`: `SegmentedRow`, `segmentedRowShape`, `SegmentedSectionLabel`, `SegmentedFieldRow` (a field shaped as one segment of a group, label at the start and the value after it, stacked at font scale ≥ 1.5; for forms in sheets).
 - `Motion.kt`: the shared transitions, all from `MaterialTheme.motionScheme` (spatial for slide and size, fast effects for alpha): `screenTransition` (screens fade while sliding an eighth of the width, from the end going deeper and from the start going back), `listItemMotion` (list rows fade in and out and slide to their new place), `crossfadeTransition` (one element's states crossfade while its size follows, clipped), `reveal`/`conceal` (a line unfolding into a column).
+
+Buttons morph on press: every Material button passes the Expressive `shapes` (`ButtonDefaults.shapes()`, `IconButtonDefaults.shapes()`, `IconButtonDefaults.toggleableShapes()` for toggles), so its corners tighten while held and spring back on release. Standard icon and text buttons have no container, so only their pressed state layer changes shape. Clickable surfaces that act as buttons (the dock pills, a sheet's ✕) are built on these components instead of `Surface(onClick)`, so they morph too. The animated shape is read at draw time, so a press recomposes nothing beyond the pressed state.
 
 Theme: `ui/theme/Theme.kt` (fallback palette, shapes) and `ui/theme/Type.kt` (Adwaita Sans, token tracking).
 

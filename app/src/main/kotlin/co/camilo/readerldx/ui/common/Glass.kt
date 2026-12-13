@@ -251,18 +251,19 @@ fun FloatingActionPanel(modifier: Modifier = Modifier, inline: Boolean = false, 
 
 /**
  * The dock's primary action: a `primaryContainer` pill inside the dock's glass whose corners tighten while it is
- * pressed (the Expressive press morph). It gives up width before anything beside it, ellipsizing its label.
+ * pressed (the Expressive press morph). With [singleLine] it gives up width before anything beside it, ellipsizing
+ * its label; otherwise the label wraps.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun DockPrimaryButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun DockPrimaryButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, singleLine: Boolean = false) {
     Button(
         onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier.padding(6.dp).heightIn(min = 48.dp),
         colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer),
         contentPadding = PaddingValues(horizontal = 20.dp),
     ) {
         Icon(icon, null)
-        Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = if (singleLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
     }
 }
 

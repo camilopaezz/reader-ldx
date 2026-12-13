@@ -107,7 +107,7 @@ fun ShelfScreen(
         Box(Modifier.align(Alignment.BottomCenter).floatingBottomPadding(), contentAlignment = Alignment.Center) {
             GlassSurface { Row(verticalAlignment = Alignment.CenterVertically) {
                 // The primary gives up width first, so the libraries button stays in the dock at any text size.
-                DockPrimaryButton(Icons.Outlined.FileOpen, stringResource(R.string.open_book), onPick, Modifier.weight(1f, fill = false))
+                DockPrimaryButton(Icons.Outlined.FileOpen, stringResource(R.string.open_book), onPick, Modifier.weight(1f, fill = false), singleLine = true)
                 IconButton(onClick = onLibraries, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(end = 4.dp).size(48.dp)) { Icon(Icons.Outlined.LocalLibrary, stringResource(R.string.libraries)) }
             } }
         }
