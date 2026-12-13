@@ -1,6 +1,6 @@
 # Third-party licenses
 
-readerldx is GPL-3.0-or-later (`LICENSE`). It bundles or links the following.
+Lumbre is GPL-3.0-or-later (`LICENSE`). It bundles or links the following.
 
 ## Libraries
 

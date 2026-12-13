@@ -8,6 +8,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import co.camilo.readerldx.R
 
+internal val LumbreFont = FontFamily(Font(R.font.literata))
+
 private val InterfaceFont = FontFamily(
     Font(R.font.adwaita_sans_regular, FontWeight.Normal),
     Font(R.font.adwaita_sans_medium, FontWeight.Medium),

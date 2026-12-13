@@ -2,6 +2,10 @@
 
 This app follows the Android glass UI system: an opaque content layer and a floating glass control layer. This doc records how each screen maps onto it and every **override** of the system; an override here beats the system.
 
+## Identity
+
+Lumbre uses a sunrise over an open book. The launcher and About share the same transparent mark, with amber (`#FF9549`) and paper (`#FFEDBF`) on dark brown (`#452416`). The launcher reserves one sixth of each edge for adaptive masking. About pairs the 48 dp circular mark with a Literata wordmark at the titleLarge size. The default interface uses cream and burnt orange in light mode, and warm brown and amber in dark mode. On Android 12 and later, the Material You colors switch applies the system palette to the app and reader controls. It defaults to off and is independent of light and dark mode. Page colors and Sepia controls stay fixed.
+
 ## Primitives
 
 `app/src/main/kotlin/co/camilo/readerldx/ui/common/`:
@@ -10,7 +14,7 @@ This app follows the Android glass UI system: an opaque content layer and a floa
 - `SegmentedGroup.kt`: `SegmentedRow`, `segmentedRowShape`, `SegmentedSectionLabel`, `SegmentedFieldRow` (a field shaped as one segment of a group, label at the start and the value after it, stacked at font scale ≥ 1.5; for forms in sheets).
 - `Motion.kt`: the shared transitions, all from `MaterialTheme.motionScheme` (spatial for slide and size, fast effects for alpha): `screenTransition` (screens fade while sliding an eighth of the width, from the end going deeper and from the start going back), `listItemMotion` (list rows fade in and out and slide to their new place), `crossfadeTransition` (one element's states crossfade while its size follows, clipped), `reveal`/`conceal` (a line unfolding into a column).
 
-Theme: `ui/theme/Theme.kt` (fallback palette, shapes) and `ui/theme/Type.kt` (Adwaita Sans, token tracking).
+Theme: `ui/theme/Theme.kt` (Lumbre palettes, shapes) and `ui/theme/Type.kt` (Adwaita Sans, token tracking).
 
 Header shape: **Joined** (one capsule holding back icon and title).
 

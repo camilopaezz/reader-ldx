@@ -11,5 +11,5 @@ class App : Application() {
     val store by lazy { BookStore(this) }
     val settings by lazy { Settings(this) }
     val servers by lazy { ServerStore(this) }
-    val remote by lazy { RemoteLibrary(this, store, "readerldx/${BuildConfig.VERSION_NAME}") }
+    val remote by lazy { RemoteLibrary(this, store, "Lumbre/${BuildConfig.VERSION_NAME}") }
 }

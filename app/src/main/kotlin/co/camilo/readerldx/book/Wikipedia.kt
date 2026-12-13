@@ -72,7 +72,7 @@ object Wikipedia {
             connection.connectTimeout = 8000
             connection.readTimeout = 8000
             // Wikimedia asks API clients to name themselves.
-            connection.setRequestProperty("User-Agent", "readerldx/${BuildConfig.VERSION_NAME} (Android e-reader)")
+            connection.setRequestProperty("User-Agent", "Lumbre/${BuildConfig.VERSION_NAME} (Android e-reader)")
             connection.setRequestProperty("Accept", "application/json")
             return when (connection.responseCode) {
                 HttpURLConnection.HTTP_OK -> JSONObject(connection.inputStream.bufferedReader().use { it.readText() })

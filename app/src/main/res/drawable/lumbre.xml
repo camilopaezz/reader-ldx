@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp" android:height="72dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <!-- Keep the gap transparent so the same silhouette works for themed icons. -->
+    <path
+        android:fillColor="#FF9549"
+        android:pathData="M31.3,41.4 A19,19 0,1 1,68.7 41.4 Q58.4,43.8 50,51 Q41.6,43.8 31.3,41.4 Z" />
+    <path
+        android:fillColor="#FFEDBF"
+        android:pathData="M21,45 q17,1 27,11 v19 Q37,65 21,64 Z M79,45 q-17,1 -27,11 v19 q11,-10 27,-11 Z" />
+</vector>

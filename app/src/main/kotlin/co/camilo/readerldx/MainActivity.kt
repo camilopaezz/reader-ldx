@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
                 incoming.collect { uri -> if (uri != null) { incoming.value = null; importUri(uri) } }
             }
 
-            ReaderLdxTheme(darkTheme = dark) {
+            ReaderLdxTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) {
                 val book = open
                 if (book != null) {
                     // The publication holds the EPUB open; it closes when the reader leaves or the activity goes.

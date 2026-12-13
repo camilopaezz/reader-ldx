@@ -24,6 +24,8 @@ class Settings(context: Context) {
 
     var appTheme by mutableStateOf(enumOr(prefs.getString("appTheme", null), AppTheme.System))
         private set
+    var dynamicColor by mutableStateOf(prefs.getBoolean("dynamicColor", false))
+        private set
     var readerTheme by mutableStateOf(enumOr(prefs.getString("readerTheme", null), ReaderThemeChoice.Auto))
         private set
     var style by mutableStateOf(ReaderStyle.fromJson(prefs.getString("style", null)?.let { runCatching { JSONObject(it) }.getOrNull() }))
@@ -50,6 +52,7 @@ class Settings(context: Context) {
 
 
     fun updateAppTheme(v: AppTheme) { appTheme = v; prefs.edit().putString("appTheme", v.name).apply() }
+    fun updateDynamicColor(v: Boolean) { dynamicColor = v; prefs.edit().putBoolean("dynamicColor", v).apply() }
     fun updateReaderTheme(v: ReaderThemeChoice) { readerTheme = v; prefs.edit().putString("readerTheme", v.name).apply() }
     fun updateStyle(v: ReaderStyle) { style = v; prefs.edit().putString("style", v.toJson().toString()).apply() }
     fun updateVolumeKeys(v: Boolean) { volumeKeys = v; prefs.edit().putBoolean("volumeKeys", v).apply() }
