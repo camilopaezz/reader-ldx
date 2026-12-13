@@ -152,6 +152,111 @@ class DefinitionTest {
         assertEquals(4, lines.previewSize())
     }
 
+    /** Older FreeDict dictionaries give each sense one wrapped translation and no gloss: those stay separate senses. */
+    @Test fun olderFreeDictKeepsDistinctSenses() {
+        val lines = definitionLines(
+            """<div>/<font color="gray">rʌn</font>/<br><ol><li><div>corrida</div></li><li><div>execução</div></li><li><ol><li><div>importunar</div></li><li><div>incomodar</div></li></ol></li></ol></div>""",
+            'h',
+        )
+        assertEquals(
+            listOf("Pronunciation | /rʌn/", "Meaning | 1. | corrida", "Meaning | 2. | execução", "Meaning | 3. | importunar, incomodar"),
+            lines.shape(),
+        )
+    }
+
+    /** FreeDict's German–English (Ding): grammar tags as the label, the translation in a lang block, related words as links. */
+    @Test fun dingTranslationsAndRelatedWords() {
+        val lines = definitionLines(
+            """<div><font color="green">male, noun, sg</font><br>Gewässerkunde<div lang="en">whirlpool</div><div>
+            <a href="#Wasserwirbel.1">Wasserwirbel</a>
+            <a href="#Wirbel.9">Wirbel</a>
+            </div></div>""",
+            'h',
+        )
+        assertEquals(
+            listOf("Heading | male, noun, sg", "Paragraph | Gewässerkunde", "Meaning | whirlpool", "Detail | → | Wasserwirbel, Wirbel"),
+            lines.shape(),
+        )
+        assertEquals(3, lines.previewSize())
+        val verb = definitionLines("""<div><font color="green">verb, intr</font><br><ol><li><div lang="en">be ongoing</div></li><li><div lang="en">be under way</div></li></ol></div>""", 'h')
+        assertEquals(listOf("Heading | verb, intr", "Meaning | 1. | be ongoing", "Meaning | 2. | be under way"), verb.shape())
+    }
+
+    /** Vuizur's Wiktionary build: the part of speech is a bare italic label between line breaks. */
+    @Test fun italicPartOfSpeechLabels() {
+        val lines = definitionLines("""<i>adj</i><br><ol><li>good</li><li>fine</li></ol><br><i>intj</i><br><ol><li>okay; fine</li></ol>""", 'h')
+        assertEquals(
+            listOf("Heading | adj", "Meaning | 1. | good", "Meaning | 2. | fine", "Heading | intj", "Meaning | 1. | okay; fine"),
+            lines.shape(),
+        )
+    }
+
+    /** English Wiktionary (xxyzz): syllables sit in the IPA list, and the headword line carries the forms. */
+    @Test fun englishWiktionaryPronunciationListAndHeadwordLine() {
+        val lines = definitionLines(
+            """<section class="mw-parser-output" lang="en"><h4>Noun</h4><ul><li>IPA:<span> </span><span class="IPA nowrap">/ˈkasa/</span> <span class="IPA nowrap">[ˈka.sa]</span></li><li>Syllabification: <span lang="es">ca‧sa</span></li></ul><p><span class="headword-line"><strong>casa</strong> <i>f</i> (<i>plural</i> <b>casas</b>)</span></p><ol><li>house</li></ol></section>""",
+            'h',
+        )
+        assertEquals(
+            listOf("Heading | Noun", "Pronunciation | IPA: /ˈkasa/ [ˈka.sa]  ·  Syllabification: ca‧sa", "Forms | casa f (plural casas)", "Meaning | 1. | house"),
+            lines.shape(),
+        )
+        assertEquals(4, lines.previewSize())
+    }
+
+    /** GCIDE (Webster's 1913 via dict.org): hard-wrapped lines, edition tags, braces around cross-references. */
+    @Test fun gcideParagraphsAreReflowed() {
+        val raw = """Wine \Wine\, n. [OE. win, AS. win, fr. L. vinum (cf. Icel.
+   v[=i]n; all from the Latin); akin to Gr. o'i^nos, and E.
+   withy. Cf. {Vine}, {Vineyard}.]
+   [1913 Webster]
+   1. The expressed juice of grapes, esp. when fermented; a
+      beverage or liquor prepared from grapes by squeezing out
+      their juice.
+      [1913 Webster]
+
+         Wine is a mocker, strong drink is raging. --Prov.
+         xx. 1.
+         [1913 Webster]
+"""
+        val lines = definitionLines(raw, 'm')
+        assertEquals(
+            listOf(
+                "Paragraph | Wine \\Wine\\, n. [OE. win, AS. win, fr. L. vinum (cf. Icel. v[=i]n; all from the Latin); akin to Gr. o'i^nos, and E. withy. Cf. Vine, Vineyard.]",
+                "Meaning | 1. | The expressed juice of grapes, esp. when fermented; a beverage or liquor prepared from grapes by squeezing out their juice.",
+                "Detail | Wine is a mocker, strong drink is raging. --Prov. xx. 1.",
+            ),
+            lines.shape(),
+        )
+    }
+
+    @Test fun gcideSingleSensePreviewsItsDefinition() {
+        val lines = definitionLines("Circumscribable \\Cir`cum*scrib\"a*ble\\, a.\n   Capable of being circumscribed.\n   [1913 Webster]\n", 'm')
+        assertEquals(listOf("Forms | Circumscribable \\Cir`cum*scrib\"a*ble\\, a.", "Paragraph | Capable of being circumscribed."), lines.shape())
+        assertEquals(2, lines.previewSize())
+    }
+
+    /** WordNet via dict.org: the headword line, then "n 1:" and "2:" senses, wrapped. */
+    @Test fun wordNetSensesAndPartsOfSpeech() {
+        val raw = """house
+     v 1: contain or cover; "This box houses the gears"
+     2: provide housing for; "The immigrants were housed in a new
+        development outside the town" [syn: {put up}, {domiciliate}]
+house
+     n 1: a dwelling that serves as living quarters for one or more
+          families"""
+        assertEquals(
+            listOf(
+                "Heading | verb",
+                "Meaning | 1. | contain or cover; \"This box houses the gears\"",
+                "Meaning | 2. | provide housing for; \"The immigrants were housed in a new development outside the town\" [syn: put up, domiciliate]",
+                "Heading | noun",
+                "Meaning | 1. | a dwelling that serves as living quarters for one or more families",
+            ),
+            definitionLines(raw, 'm').shape(),
+        )
+    }
+
     @Test fun previewNeverEndsOnAPronunciation() {
         val lines = definitionLines("<p>/a/</p><p>/b/</p>", 'h')
         assertEquals(listOf("Pronunciation | /a/  ·  /b/"), lines.shape())
