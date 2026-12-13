@@ -93,6 +93,12 @@ import co.camilo.readerldx.R
 /** Whether the [GlassSheet] around this content has been swiped up to its full height. */
 val LocalSheetExpanded = compositionLocalOf { false }
 
+/**
+ * True under a screen drawn over this one (the dictionary over the book). A covered sheet ignores the keyboard
+ * that screen opens, so it neither relays out on every keyboard frame nor changes mode while nobody can see it.
+ */
+val LocalCovered = compositionLocalOf { false }
+
 /** How long a sheet takes to leave; what it covered waits this long before coming back. */
 const val SheetExitMillis = 220
 
@@ -127,7 +133,8 @@ fun BoxScope.GlassSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
-    val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
+    val covered = LocalCovered.current
+    val keyboardOpen = !covered && WindowInsets.ime.getBottom(density) > 0
     val screen = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     // Reset when the sheet opens, never when it closes: a dragged-down or expanded sheet must leave from
     // where it is, not snap back to its resting place and slide out again (seen as a second sheet).
@@ -250,7 +257,8 @@ fun BoxScope.GlassSheet(
         )
     }
     // The sheet floats: inset from the screen edges, above the navigation bar and the keyboard, all corners round.
-    val below = LocalFloatingInsets.current.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal).union(WindowInsets.ime.only(WindowInsetsSides.Bottom))
+    val floating = LocalFloatingInsets.current.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+    val below = if (covered) floating else floating.union(WindowInsets.ime.only(WindowInsetsSides.Bottom))
     // It slides in from below the screen edge, so it travels its height plus the gap under it.
     val travel = below.getBottom(density) + with(density) { GlassTokens.SheetInset.roundToPx() }
     AnimatedVisibility(

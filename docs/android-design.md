@@ -71,6 +71,8 @@ The shelf's dock gains a 48 dp Libraries icon button beside "Open book"; the pri
 
 Open from the shelf or a Look up card. Back returns to the shelf or the original Look up sheet. In the sheet, each dictionary’s header row carries a short “Open” text action (announced as “Open dictionary”) beside its chevron, like the Wikipedia card’s action, so the action never takes a row of its own.
 
+Motion: from the book, the dictionary slides in over the page like a deeper screen, and the book stays composed underneath (ignoring the keyboard), so Back returns to the same Look up sheet without a second lookup. In the sheet the card fades in over “Looking up”, and the other dictionaries and each nested entry unfold with `reveal`/`conceal`. On the dictionary screen, rows use `listItemMotion`; stepping to the previous or next entry slides it that way with `screenTransition`, and typing crossfades it while the previous entry stays up until the next one loads.
+
 | Element | Layer | Recipe |
 | --- | --- | --- |
 | Search | control | Joined floating search header. Reader panes measure their headers and reserve space above the list with a solid capsule while typing or below 480 dp window height. |

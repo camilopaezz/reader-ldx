@@ -4,7 +4,12 @@ import android.content.pm.ActivityInfo
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -33,6 +38,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,6 +51,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -66,6 +74,7 @@ import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageView
 import co.camilo.readerldx.render.TextSpan
 import co.camilo.readerldx.ui.common.GlassScaffold
+import co.camilo.readerldx.ui.common.LocalCovered
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import co.camilo.readerldx.ui.theme.SepiaColors
 import kotlinx.coroutines.delay
@@ -91,6 +100,7 @@ private val BookmarkCorner = 56.dp
  * The reader. The page is the content layer and the sole blur source; header, progress panel, sheets and
  * the selection menu are glass controls above it. See docs/android-design.md → Reader.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -147,7 +157,7 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
     }
 
     WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)
-    LaunchedEffect(controller) { pageKeys.collect { if (controller.pane == ReaderPane.Page && controller.sheet == ReaderSheet.None) controller.turn(it) } }
+    LaunchedEffect(controller) { pageKeys.collect { if (controller.pane == ReaderPane.Page && controller.sheet == ReaderSheet.None && dictionary == null) controller.turn(it) } }
 
     BackHandler {
         when {
@@ -165,14 +175,34 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
     // Chrome follows the page: light scheme on light pages, dark on black (override 1). Sepia has its own
     // scheme built from the paper, so cool wallpaper colors don't sit on a warm page.
     ReaderLdxTheme(darkTheme = theme.dark, colorScheme = if (theme == ReaderTheme.Sepia) SepiaColors else null) {
+        // The dictionary arrives over the book like a deeper screen. The book stays composed underneath, so Back
+        // returns to it exactly as it was, Look up sheet and all, without laying it out or looking up again.
         val request = dictionary
-        if (request != null) {
-            DictionaryScreen(app.settings.dictionaries, request[0], request[1]) { dictionary = null }
-        } else when (controller.pane) {
-            ReaderPane.Page -> ReadingPage(controller, theme, onClose) { name, word -> dictionary = listOf(name, word) }
-            ReaderPane.Contents -> ContentsPane(controller)
-            ReaderPane.Notebook -> NotebookPane(controller, theme)
-            ReaderPane.Search -> SearchPane(controller)
+        var shown by remember { mutableStateOf(request) }
+        if (request != null) shown = request
+        Box(Modifier.fillMaxSize()) {
+            Box(if (request != null) Modifier.clearAndSetSemantics {} else Modifier) {
+                CompositionLocalProvider(LocalCovered provides (request != null)) {
+                    when (controller.pane) {
+                        ReaderPane.Page -> ReadingPage(controller, theme, onClose) { name, word -> dictionary = listOf(name, word) }
+                        ReaderPane.Contents -> ContentsPane(controller)
+                        ReaderPane.Notebook -> NotebookPane(controller, theme)
+                        ReaderPane.Search -> SearchPane(controller)
+                    }
+                }
+            }
+            val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedVisibility(
+                request != null,
+                enter = slideInHorizontally(spatial) { it / 8 } + fadeIn(effects),
+                exit = slideOutHorizontally(spatial) { it / 8 } + fadeOut(effects),
+            ) {
+                // Swallows touches the dictionary leaves unhandled, so none reach the page underneath.
+                Box(Modifier.pointerInput(Unit) {}) {
+                    shown?.let { (name, word) -> DictionaryScreen(app.settings.dictionaries, name, word) { dictionary = null } }
+                }
+            }
         }
     }
 }

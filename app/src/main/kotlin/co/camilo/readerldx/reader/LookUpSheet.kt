@@ -86,6 +86,9 @@ import co.camilo.readerldx.dictionary.previewSize
 import co.camilo.readerldx.render.ReaderFonts
 import co.camilo.readerldx.ui.common.LocalSheetExpanded
 import co.camilo.readerldx.ui.common.SegmentedRow
+import co.camilo.readerldx.ui.common.conceal
+import co.camilo.readerldx.ui.common.crossfadeTransition
+import co.camilo.readerldx.ui.common.reveal
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -207,26 +210,29 @@ private fun DictionaryCards(controller: ReaderController, selection: String, que
             }
         }
     }
-    val matches = entries
-    when {
-        matches == null -> Text(stringResource(R.string.looking_up), style = MaterialTheme.typography.bodyMedium)
-        matches.isEmpty() -> {
-            Text(
-                stringResource(R.string.no_definition), Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton({ onDictionary(dictionaries.first { it.enabled }.dictionary.name, query) }) {
-                Text(stringResource(R.string.open_dictionary))
+    // The card fades in over "Looking up" as the sheet grows around it; a new selection fades the next one in.
+    AnimatedContent(
+        entries, contentKey = { it?.let { m -> if (m.isEmpty()) "none" else selection } },
+        transitionSpec = crossfadeTransition(), label = "definitions",
+    ) { matches -> Column {
+        when {
+            matches == null -> Text(stringResource(R.string.looking_up), style = MaterialTheme.typography.bodyMedium)
+            matches.isEmpty() -> {
+                Text(
+                    stringResource(R.string.no_definition), Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton({ onDictionary(dictionaries.first { it.enabled }.dictionary.name, query) }) {
+                    Text(stringResource(R.string.open_dictionary))
+                }
+            }
+            else -> {
+                // One card: the first dictionary that answered, with the others folded inside it.
+                val primary = matches.indexOfFirst { it.lines != null }.coerceAtLeast(0)
+                DictionaryCard(matches[primary], matches.filterIndexed { i, _ -> i != primary }, selection, onDictionary)
             }
         }
-        else -> {
-            // One card: the first dictionary that answered, with the others folded inside it.
-            val primary = matches.indexOfFirst { it.lines != null }.coerceAtLeast(0)
-            DictionaryCard(matches[primary], matches.filterIndexed { i, _ -> i != primary }, selection, onDictionary)
-            Spacer(Modifier.height(12.dp))
-            return
-        }
-    }
+    } }
     Spacer(Modifier.height(12.dp))
 }
 
@@ -243,9 +249,10 @@ private fun DictionaryCard(result: DictionaryResult, others: List<DictionaryResu
     ) { expanded = !expanded } else Modifier
     val onOpen = { onDictionary(name, result.word) }
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+        Column {
             // The header is a 48 dp row, so the card's top padding is shorter to keep the name 16 dp in.
-            Column(toggle.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
+            // Its size animates as the preview unfolds; the other dictionaries unfold below it on their own.
+            Column(toggle.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     DictionaryLabel(result, Modifier.weight(1f))
                     OpenDictionaryButton(onOpen)
@@ -261,7 +268,7 @@ private fun DictionaryCard(result: DictionaryResult, others: List<DictionaryResu
                 }
             }
             // The other dictionaries only appear once the card is open, each folded to its name.
-            if (expanded && others.isNotEmpty()) {
+            AnimatedVisibility(expanded && others.isNotEmpty(), enter = reveal(), exit = conceal()) {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     others.forEach { other ->
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -298,10 +305,12 @@ private fun NestedDictionary(result: DictionaryResult, selection: String, onOpen
             OpenDictionaryButton(onOpen)
             Chevron(turned = open)
         }
-        if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-            val lines = result.lines
-            if (lines == null) Text(stringResource(R.string.definition_failed), style = MaterialTheme.typography.bodyMedium)
-            else lines.forEach { DefinitionRow(it) }
+        AnimatedVisibility(open, enter = reveal(), exit = conceal()) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                val lines = result.lines
+                if (lines == null) Text(stringResource(R.string.definition_failed), style = MaterialTheme.typography.bodyMedium)
+                else lines.forEach { DefinitionRow(it) }
+            }
         }
     }
 }
