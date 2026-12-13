@@ -170,7 +170,7 @@ internal class StarDict(val dir: File) {
                 }
             }
         }
-        return results.distinct().flatten()
+        return results.distinct().joinEntries()
     }
 }
 

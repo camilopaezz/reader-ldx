@@ -282,12 +282,12 @@ internal fun DefinitionRow(line: DefinitionLine, limitLines: Boolean = false, on
     }
     val color = when (line.kind) {
         LineKind.Heading -> colors.primary
-        LineKind.Pronunciation, LineKind.Detail -> colors.onSurfaceVariant
+        LineKind.Pronunciation, LineKind.Forms, LineKind.Detail -> colors.onSurfaceVariant
         else -> colors.onSurface
     }
     val gap = when (line.kind) {
         LineKind.Heading -> 14.dp
-        LineKind.Pronunciation, LineKind.Detail -> 4.dp
+        LineKind.Pronunciation, LineKind.Forms, LineKind.Detail -> 4.dp
         else -> 8.dp
     }
     Row(Modifier.fillMaxWidth().padding(top = gap, start = if (line.kind == LineKind.Detail) 24.dp else 0.dp)) {
