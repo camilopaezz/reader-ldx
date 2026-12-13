@@ -42,9 +42,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.dictionary.DefinitionLine
+import co.camilo.readerldx.dictionary.dictionaryTitle
 import co.camilo.readerldx.dictionary.DictionaryStore
 import co.camilo.readerldx.dictionary.Neighborhood
 import co.camilo.readerldx.dictionary.dictionaryKey
@@ -129,17 +131,17 @@ internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", 
                 back, backLabel, onBack, focusRequester = focus, clearLabel = stringResource(R.string.clear_search))
         }) {
             item {
-                if (enabled.size == 1) Text(dict.name, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                if (enabled.size == 1) Text(dictionaryTitle(dict.name), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else Box {
                     var expanded by remember { mutableStateOf(false) }
                     TextButton({ expanded = true }) {
-                        Text(dict.name, Modifier.weight(1f, fill = false))
+                        Text(dictionaryTitle(dict.name), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Icon(Icons.Default.ArrowDropDown, null)
                     }
                     DropdownMenu(expanded, { expanded = false }) {
                         enabled.forEach { item ->
-                            DropdownMenuItem(text = { Text(item.dictionary.name) }, onClick = {
+                            DropdownMenuItem(text = { Text(dictionaryTitle(item.dictionary.name)) }, onClick = {
                                 name = item.dictionary.name
                                 expanded = false
                             })
@@ -160,7 +162,7 @@ internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", 
                     }
                 }
                 itemsIndexed(rows, key = { _, row -> row.first.word }) { index, (lookup, source) ->
-                    SegmentedRow(index, rows.size, lookup.word, supporting = source.takeIf { enabled.size > 1 },
+                    SegmentedRow(index, rows.size, lookup.word, supporting = dictionaryTitle(source).takeIf { enabled.size > 1 },
                         rowModifier = Modifier.clickable(role = Role.Button) { name = source; open(lookup.word) },
                         trailing = {
                             IconButton({ history.remove(lookup) }) {

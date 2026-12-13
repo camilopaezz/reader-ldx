@@ -254,6 +254,7 @@
     <string name="dictionary_down">Move down</string>
     <string name="dictionary">Dictionary</string>
     <string name="open_dictionary">Open dictionary</string>
+    <string name="open">Open</string>
     <string name="search_dictionary">Search dictionary</string>
     <string name="nearby_words">Nearby words</string>
     <string name="recent_lookups">Recent lookups</string>
