@@ -93,6 +93,7 @@ internal class StarDict(val dir: File) {
     private val types = info["sametypesequence"].orEmpty()
     private val data = dir.resolve("dict")
     private val records = dir.resolve("records")
+    val headwords = Headwords(dir)
     private val index = dir.resolve("index")
 
     // Sort compact (hash, record position) pairs once. Lookups verify the full word on disk,
@@ -169,7 +170,7 @@ internal class StarDict(val dir: File) {
                 }
             }
         }
-        return results.distinct().flatten()
+        return results.distinct().joinEntries()
     }
 }
 

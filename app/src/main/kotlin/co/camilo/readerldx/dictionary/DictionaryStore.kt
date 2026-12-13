@@ -25,6 +25,7 @@ internal class DictionaryStore(private val context: Context) {
     private val root = context.noBackupFilesDir.resolve("dictionaries")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val preferences = context.getSharedPreferences("dictionaries", Context.MODE_PRIVATE)
+    val history = LookupHistory(preferences)
     val installed = MutableStateFlow<List<InstalledDictionary>>(emptyList())
     val busy = MutableStateFlow(true)
     val failed = MutableStateFlow(false)
@@ -100,7 +101,7 @@ internal class DictionaryStore(private val context: Context) {
     }
 }
 
-internal data class DictionaryResult(val name: String, val lines: List<DefinitionLine>?, val baseForm: String? = null)
+internal data class DictionaryResult(val name: String, val lines: List<DefinitionLine>?, val word: String, val baseForm: String? = null)
 
 internal suspend fun definitions(
     dictionaries: List<InstalledDictionary>,
@@ -113,16 +114,35 @@ internal suspend fun definitions(
     dictionaries.filter { it.enabled }.flatMap { item ->
         val dict = item.dictionary
         try {
+            var word = query
             val hits = dict.lookup(query).ifEmpty {
-                if (fallback.isNotEmpty() && fallback != query) dict.lookup(fallback) else emptyList()
+                if (fallback.isNotEmpty() && fallback != query) {
+                    word = fallback
+                    dict.lookup(word)
+                } else emptyList()
             }
-            if (hits.isNotEmpty()) return@flatMap listOf(DictionaryResult(dict.name, hits))
+            if (hits.isNotEmpty()) return@flatMap listOf(DictionaryResult(dict.name, hits, word))
             forms.mapNotNull { form ->
                 val lines = dict.lookup(form)
-                if (lines.isEmpty()) null else DictionaryResult(dict.name, lines, form)
+                if (lines.isEmpty()) null else DictionaryResult(dict.name, lines, form, baseForm = form)
             }.distinctBy { it.lines }
         } catch (_: Exception) {
-            listOf(DictionaryResult(dict.name, null))
+            listOf(DictionaryResult(dict.name, null, query))
         }
     }
+}
+
+private val LanguageCode = Regex("""\s*\(\s*[a-z]{2,3}\s*[-–]\s*[a-z]{2,3}\s*\)\s*$""", RegexOption.IGNORE_CASE)
+private val DictionaryWord = Regex("""\s*\b(?:dictionary|dictionnaire|diccionario|dicionário|wörterbuch)\b""", RegexOption.IGNORE_CASE)
+private val DictdPrefix = Regex("""^dictd_(?:www\.)?[\w.-]*?(?:dict\.org)_""")
+
+/** A short label for a dictionary's bookname: drops the trailing (en-es) code and the word "dictionary". */
+internal fun dictionaryTitle(name: String): String {
+    DictdPrefix.find(name)?.let { prefix ->
+        val rest = name.substring(prefix.range.last + 1)
+        return if (rest.length <= 6) rest.uppercase() else rest
+    }
+    val short = name.replace(LanguageCode, "").replace(DictionaryWord, "")
+        .replace(Regex("""\s+-\s+"""), "–").replace(Regex("""\s{2,}"""), " ").trim()
+    return short.ifEmpty { name }
 }

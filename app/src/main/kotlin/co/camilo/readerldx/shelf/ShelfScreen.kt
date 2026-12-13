@@ -82,6 +82,7 @@ fun ShelfScreen(
     onOpen: (StoredBook) -> Unit,
     onRemove: (StoredBook) -> Unit,
     onPick: () -> Unit,
+    onDictionary: () -> Unit,
     onSettings: () -> Unit,
     onLibraries: () -> Unit,
 ) {
@@ -94,7 +95,14 @@ fun ShelfScreen(
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + DockClearance + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
         Row(Modifier.align(Alignment.TopEnd).floatingHeaderPadding(), horizontalArrangement = Arrangement.End) {
             GlassSurface {
-                IconButton(onClick = onSettings, modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(Icons.Outlined.Settings, stringResource(R.string.settings)) }
+                Row {
+                    IconButton(onClick = onDictionary, modifier = Modifier.size(GlassTokens.HeaderHeight)) {
+                        Icon(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.dictionary))
+                    }
+                    IconButton(onClick = onSettings, modifier = Modifier.size(GlassTokens.HeaderHeight)) {
+                        Icon(Icons.Outlined.Settings, stringResource(R.string.settings))
+                    }
+                }
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).floatingBottomPadding(), contentAlignment = Alignment.Center) {

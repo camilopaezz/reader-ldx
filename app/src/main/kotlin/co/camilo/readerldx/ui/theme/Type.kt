@@ -18,15 +18,15 @@ private val defaults = Typography()
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal val AppTypography = Typography(
-    displayLarge = defaults.displayLarge.copy(fontFamily = InterfaceFont),
-    displayMedium = defaults.displayMedium.copy(fontFamily = InterfaceFont),
+    displayLarge = defaults.displayLarge.copy(fontFamily = InterfaceFont, fontWeight = FontWeight.Medium),
+    displayMedium = defaults.displayMedium.copy(fontFamily = InterfaceFont, fontWeight = FontWeight.Medium),
     displaySmall = defaults.displaySmall.copy(fontFamily = InterfaceFont, fontWeight = FontWeight.Medium, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-0.8).sp),
     headlineLarge = defaults.headlineLarge.copy(fontFamily = InterfaceFont, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.6).sp),
-    headlineMedium = defaults.headlineMedium.copy(fontFamily = InterfaceFont),
+    headlineMedium = defaults.headlineMedium.copy(fontFamily = InterfaceFont, fontWeight = FontWeight.Medium),
     headlineSmall = defaults.headlineSmall.copy(fontFamily = InterfaceFont, fontWeight = FontWeight.Medium),
     titleLarge = defaults.titleLarge.copy(fontFamily = InterfaceFont, fontWeight = FontWeight.Medium),
     titleMedium = defaults.titleMedium.copy(fontFamily = InterfaceFont, fontWeight = FontWeight.Medium),
-    titleSmall = defaults.titleSmall.copy(fontFamily = InterfaceFont),
+    titleSmall = defaults.titleSmall.copy(fontFamily = InterfaceFont, fontWeight = FontWeight.Medium),
     bodyLarge = defaults.bodyLarge.copy(fontFamily = InterfaceFont, letterSpacing = 0.sp),
     bodyMedium = defaults.bodyMedium.copy(fontFamily = InterfaceFont, letterSpacing = 0.sp),
     bodySmall = defaults.bodySmall.copy(fontFamily = InterfaceFont, letterSpacing = 0.sp),
