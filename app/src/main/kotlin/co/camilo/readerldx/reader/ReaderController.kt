@@ -73,6 +73,8 @@ class ReaderController(
     var chromeVisible by mutableStateOf(false)
     var pane by mutableStateOf(ReaderPane.Page)
     var sheet by mutableStateOf(ReaderSheet.None)
+    // Returning from the dictionary re-composes Look up without starting a new lookup.
+    var lookupPending = false
     var selection by mutableStateOf<TextSpan?>(null)
     /** The highlight being edited when the selection came from tapping one. */
     var activeHighlight by mutableStateOf<Highlight?>(null)

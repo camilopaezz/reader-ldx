@@ -1,7 +1,6 @@
 package co.camilo.readerldx.ui.common
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.Surface
@@ -116,12 +115,12 @@ fun BoxScope.GlassSheet(
     peekFraction: Float? = null,
     /** Shown in the sheet's top bar beside the close button; null when the content opens with its own heading. */
     title: String? = null,
-    titleStyle: TextStyle = MaterialTheme.typography.titleMedium,
     /** What the top bar's close button does and says; by default the same as dismissing. */
     onClose: () -> Unit = onDismiss,
     closeLabel: String = dismissLabel,
     /** The sheet's confirm action at the end of the top bar (Connect, Save), as a labeled filled button. */
     confirm: (@Composable RowScope.() -> Unit)? = null,
+    topBar: @Composable () -> Unit = { SheetTopBar(title, closeLabel, onClose, confirm) },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -248,7 +247,7 @@ fun BoxScope.GlassSheet(
                     Box(Modifier.fillMaxWidth().heightIn(min = SheetHandleArea), contentAlignment = Alignment.Center) {
                         Box(Modifier.width(32.dp).size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f), CircleShape))
                     }
-                    SheetTopBar(title, titleStyle, closeLabel, onClose, confirm)
+                    topBar()
                 }
                 // The handle stays put; the options scroll under it, fading at an edge where more continues.
                 // Not saveable: a reopened sheet always starts at its top (themes, size), never mid-list.
@@ -300,11 +299,11 @@ private fun GlassSnackbar(data: SnackbarData) {
  * glass, since it sits on the sheet's glass (one glass surface per control).
  */
 @Composable
-private fun SheetTopBar(title: String?, titleStyle: TextStyle, closeLabel: String, onClose: () -> Unit, confirm: (@Composable RowScope.() -> Unit)?) {
+private fun SheetTopBar(title: String?, closeLabel: String, onClose: () -> Unit, confirm: (@Composable RowScope.() -> Unit)?) {
     // At large text the title gets its own line under the buttons instead of being squeezed between them.
     val stacked = LocalDensity.current.fontScale >= LargeFontScale
     val heading = @Composable { modifier: Modifier ->
-        Text(title.orEmpty(), modifier.semantics { heading() }, style = titleStyle, maxLines = if (stacked) 4 else 2, overflow = TextOverflow.Ellipsis)
+        Text(title.orEmpty(), modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = if (stacked) 4 else 2, overflow = TextOverflow.Ellipsis)
     }
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         Row(

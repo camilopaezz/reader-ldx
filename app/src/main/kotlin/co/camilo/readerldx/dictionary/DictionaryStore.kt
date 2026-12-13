@@ -25,6 +25,7 @@ internal class DictionaryStore(private val context: Context) {
     private val root = context.noBackupFilesDir.resolve("dictionaries")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val preferences = context.getSharedPreferences("dictionaries", Context.MODE_PRIVATE)
+    val history = LookupHistory(preferences)
     val installed = MutableStateFlow<List<InstalledDictionary>>(emptyList())
     val busy = MutableStateFlow(true)
     val failed = MutableStateFlow(false)

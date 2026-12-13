@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,34 +108,53 @@ fun BoxScope.LookUpSheet(controller: ReaderController, onDictionary: (String, St
     var voiced by remember { mutableStateOf(false) }
     if (visible && !voiced) SideEffect { voiced = true }
     val speaker = if (voiced) rememberSpeaker(locale) else null
+    GlassSheet(
+        visible, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f,
+        topBar = { LookUpHeader(query, speaker, controller) },
+    ) {
+        if (query.isNotEmpty()) LookUpBody(controller, selection, query, locale, onDictionary, onSearchBook)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LookUpHeader(query: String, speaker: Speaker?, controller: ReaderController) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
-    // The word is the sheet's title, in the book's font; the button that reads it aloud takes the top bar's
-    // action slot, which keeps its 48 dp even before the voice turns out to be ready.
-    GlassSheet(
-        visible, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f,
-        title = query.ifEmpty { null },
-        titleStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = ReaderFonts.family(controller.style.font)),
-        confirm = {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                // Qualified: inside the Row, the RowScope overload would be picked and can't be called from a Box.
-                androidx.compose.animation.AnimatedVisibility(speaker?.ready == true, enter = fadeIn(effects) + scaleIn(spatial, initialScale = .6f), exit = fadeOut(effects)) {
-                    IconButton(onClick = { speaker?.speak(query) }) {
-                        Icon(Icons.AutoMirrored.Outlined.VolumeUp, stringResource(R.string.speak))
-                    }
+    val wordStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = ReaderFonts.family(controller.style.font))
+    // One line: the speaker centers on the lowercase letters (half an x-height above the baseline), not on
+    // the line box that accents and descenders stretch. Two lines: it centers on the block.
+    var oneLine by remember(query) { mutableStateOf(true) }
+    val xHalf = with(LocalDensity.current) { (wordStyle.fontSize * .23f).roundToPx() }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(48.dp).then(if (oneLine) Modifier.alignBy { it.measuredHeight / 2 + xHalf } else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Qualified: inside the Row, the RowScope overload would be picked and can't be called from a Box.
+            androidx.compose.animation.AnimatedVisibility(speaker?.ready == true, enter = fadeIn(effects) + scaleIn(spatial, initialScale = .6f), exit = fadeOut(effects)) {
+                IconButton(onClick = { speaker?.speak(query) }) {
+                    Icon(Icons.AutoMirrored.Outlined.VolumeUp, stringResource(R.string.speak))
                 }
             }
-        },
-    ) {
-        if (query.isNotEmpty()) LookUpBody(controller, selection, query, locale, onDictionary, onSearchBook)
+        }
+        Text(
+            query, Modifier.semantics { heading() }.weight(1f, fill = false).then(if (oneLine) Modifier.alignBy(FirstBaseline) else Modifier),
+            style = wordStyle, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            onTextLayout = { oneLine = it.lineCount == 1 },
+        )
+        Spacer(Modifier.size(48.dp))
     }
 }
 
 @Composable
 private fun ColumnScope.LookUpBody(controller: ReaderController, selection: String, query: String, locale: Locale?, onDictionary: (String, String) -> Unit, onSearchBook: (String) -> Unit) {
     val context = LocalContext.current
-    DictionaryCards(controller.settings, selection, query, locale?.language, onDictionary)
+    DictionaryCards(controller, selection, query, locale?.language, onDictionary)
     if (controller.settings.wikipedia) {
         WikipediaCard(query, Wikipedia.wiki(locale?.language))
         Spacer(Modifier.height(12.dp))
@@ -167,15 +187,24 @@ private fun Chevron(turned: Boolean = false, description: String? = null) {
 }
 
 @Composable
-private fun DictionaryCards(settings: Settings, selection: String, query: String, language: String?, onDictionary: (String, String) -> Unit) {
-    val dictionaries by settings.dictionaries.installed.collectAsState()
+private fun DictionaryCards(controller: ReaderController, selection: String, query: String, language: String?, onDictionary: (String, String) -> Unit) {
+    val store = controller.settings.dictionaries
+    val dictionaries by store.installed.collectAsState()
     if (dictionaries.none { it.enabled }) {
         TextButton({ onDictionary("", query) }) { Text(stringResource(R.string.open_dictionary)) }
         return
     }
     val entries by produceState<List<DictionaryResult>?>(null, dictionaries, selection, language) {
         value = null
-        value = definitions(dictionaries, selection, query, language)
+        val results = definitions(dictionaries, selection, query, language)
+        value = results
+        if (controller.lookupPending && controller.sheet == ReaderSheet.LookUp) {
+            controller.lookupPending = false
+            results.firstOrNull { !it.lines.isNullOrEmpty() }?.let { match ->
+                val source = dictionaries.first { it.dictionary.name == match.name }
+                store.history.record(source.id, match.word)
+            }
+        }
     }
     val matches = entries
     when {

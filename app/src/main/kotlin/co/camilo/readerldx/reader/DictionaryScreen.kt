@@ -14,9 +14,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +33,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
@@ -61,6 +65,8 @@ internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", 
     BackHandler(onBack = onBack)
     val installed by store.installed.collectAsState()
     val enabled = installed.filter { it.enabled }
+    val history = store.history
+    val recent by history.recent.collectAsState()
     var name by rememberSaveable { mutableStateOf(initialName) }
     var query by rememberSaveable { mutableStateOf(initialWord) }
     val dict = (enabled.find { it.dictionary.name == name } ?: enabled.firstOrNull())?.dictionary
@@ -79,27 +85,47 @@ internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", 
         return
     }
 
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text(stringResource(R.string.clear_lookups_title)) },
+        confirmButton = {
+            TextButton({ history.clear(); confirmClear = false }) { Text(stringResource(R.string.clear_lookups)) }
+        },
+        dismissButton = { TextButton({ confirmClear = false }) { Text(stringResource(R.string.cancel)) } },
+    )
+
+    var typing by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val manager = LocalFocusManager.current
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
     fun open(word: String) {
+        typing = false
         manager.clearFocus()
         query = word
     }
     val term = remember(query) { dictionaryKey(query.replace(Regex("\\s+"), " ")) }
     val result by produceState<Result<Entry>?>(null, dict, term) {
         value = null
+        if (term.isEmpty()) return@produceState
         delay(100)
-        value = withContext(Dispatchers.IO) {
+        val loaded = withContext(Dispatchers.IO) {
             runCatching {
                 val words = dict.headwords.nearby(term)
                 Entry(words, words.exact?.let(dict::lookup).orEmpty())
             }
         }
+        value = loaded
+        val entry = loaded.getOrNull()
+        if (entry != null && entry.lines.isNotEmpty()) {
+            // A prefix can itself be a word. Give typing time to continue.
+            if (typing) delay(500)
+            history.record(dict.dir.name, term)
+        }
     }
     Box(Modifier.imePadding()) {
         PaneList(resetKey = dict to term, header = {
-            FloatingSearchHeader(query, { query = it }, stringResource(R.string.search_dictionary),
+            FloatingSearchHeader(query, { typing = true; query = it }, stringResource(R.string.search_dictionary),
                 back, backLabel, onBack, focusRequester = focus, clearLabel = stringResource(R.string.clear_search))
         }) {
             item {
@@ -120,6 +146,29 @@ internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", 
                         }
                     }
                 }
+            }
+            if (term.isEmpty()) {
+                val rows = recent.mapNotNull { lookup ->
+                    enabled.find { it.id == lookup.dictionaryId }?.let { lookup to it.dictionary.name }
+                }
+                if (rows.isEmpty()) return@PaneList
+                item {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.recent_lookups), Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton({ manager.clearFocus(); confirmClear = true }) { Text(stringResource(R.string.clear_lookups)) }
+                    }
+                }
+                itemsIndexed(rows, key = { _, row -> row.first.word }) { index, (lookup, source) ->
+                    SegmentedRow(index, rows.size, lookup.word, supporting = source.takeIf { enabled.size > 1 },
+                        rowModifier = Modifier.clickable(role = Role.Button) { name = source; open(lookup.word) },
+                        trailing = {
+                            IconButton({ history.remove(lookup) }) {
+                                Icon(Icons.Outlined.Close, stringResource(R.string.remove_lookup, lookup.word))
+                            }
+                        })
+                }
+                return@PaneList
             }
             val entry = result?.getOrNull()
             if (entry == null) {
@@ -147,13 +196,13 @@ internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", 
                         }
                     }
                 }
-            } else if (term.isNotEmpty() && suggestions.isEmpty()) {
+            } else if (suggestions.isEmpty()) {
                 item { Text(stringResource(R.string.no_entry), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
             }
             val nearby = suggestions.ifEmpty { words.before + words.after }
             if (nearby.isNotEmpty()) {
                 item {
-                    val label = if (suggestions.isNotEmpty() && term.isNotEmpty()) R.string.dictionary_suggestions else R.string.nearby_words
+                    val label = if (suggestions.isNotEmpty()) R.string.dictionary_suggestions else R.string.nearby_words
                     SegmentedSectionLabel(stringResource(label))
                 }
                 itemsIndexed(nearby) { index, word ->
