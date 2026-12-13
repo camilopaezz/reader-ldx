@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -14,6 +16,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +34,8 @@ import co.camilo.readerldx.remote.CatalogScreen
 import co.camilo.readerldx.remote.LibrariesScreen
 import co.camilo.readerldx.settings.SettingsScreen
 import co.camilo.readerldx.shelf.ShelfScreen
+import co.camilo.readerldx.ui.common.LocalScreenScope
+import co.camilo.readerldx.ui.common.LocalSharedTransitionScope
 import co.camilo.readerldx.ui.common.screenTransition
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import java.io.File
@@ -44,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private var readerOpen = false
     private val app get() = application as App
 
+    @OptIn(ExperimentalSharedTransitionApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -94,11 +100,12 @@ class MainActivity : ComponentActivity() {
                         setOpenBook(null)
                         books = store.recent()
                     }
-                } else AnimatedContent(
+                // The top bar and dock morph into the next screen's while the screens slide (see Morph).
+                } else SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransitionScope provides this) { AnimatedContent(
                     screen, label = "screen",
                     // Screens are declared shallow to deep, so a deeper one slides in from the end and Back reverses it.
                     transitionSpec = screenTransition { targetState.ordinal > initialState.ordinal },
-                ) { shown -> when {
+                ) { shown -> CompositionLocalProvider(LocalScreenScope provides this) { when {
                     shown == Screen.Dictionary -> DictionaryScreen(settings.dictionaries) { screen = Screen.Shelf }
                     shown == Screen.Settings -> SettingsScreen(settings) { screen = Screen.Shelf }
                     shown == Screen.Libraries -> LibrariesScreen(
@@ -129,7 +136,7 @@ class MainActivity : ComponentActivity() {
                         onSettings = { screen = Screen.Settings },
                         onLibraries = { screen = Screen.Libraries },
                     )
-                } }
+                } } } } }
             }
         }
     }

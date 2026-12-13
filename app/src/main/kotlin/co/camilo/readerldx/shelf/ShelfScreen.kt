@@ -59,6 +59,7 @@ import co.camilo.readerldx.ui.common.DockPrimaryButton
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
+import co.camilo.readerldx.ui.common.Morph
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.MenuAction
@@ -93,7 +94,7 @@ fun ShelfScreen(
         ScrollEdgeBand(top = true, visible = canScrollBack, height = bars.calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + DockClearance + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
         Row(Modifier.align(Alignment.TopEnd).floatingHeaderPadding(), horizontalArrangement = Arrangement.End) {
-            GlassSurface {
+            GlassSurface(morph = Morph.TopBar) {
                 Row {
                     IconButton(onClick = onDictionary, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) {
                         Icon(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.dictionary))
@@ -105,7 +106,7 @@ fun ShelfScreen(
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).floatingBottomPadding(), contentAlignment = Alignment.Center) {
-            GlassSurface { Row(verticalAlignment = Alignment.CenterVertically) {
+            GlassSurface(morph = Morph.Dock, morphAlignment = Alignment.Center) { Row(verticalAlignment = Alignment.CenterVertically) {
                 // The primary gives up width first, so the libraries button stays in the dock at any text size.
                 DockPrimaryButton(Icons.Outlined.FileOpen, stringResource(R.string.open_book), onPick, Modifier.weight(1f, fill = false), singleLine = true)
                 IconButton(onClick = onLibraries, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(end = 4.dp).size(48.dp)) { Icon(Icons.Outlined.LocalLibrary, stringResource(R.string.libraries)) }

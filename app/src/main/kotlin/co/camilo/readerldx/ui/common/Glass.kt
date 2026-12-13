@@ -130,17 +130,22 @@ fun GlassScaffold(
     }
 }
 
-/** One glass surface per control; children inside are distinguished with tonal fills, never a second glass. */
+/**
+ * One glass surface per control; children inside are distinguished with tonal fills, never a second glass. With a
+ * [morph] key it morphs into the same control on the next screen, its content held at [morphAlignment].
+ */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = CircleShape,
     blurred: Boolean = true,
     tintAlpha: Float = GlassTokens.TintAlpha,
+    morph: Morph? = null,
+    morphAlignment: Alignment = Alignment.CenterStart,
     content: @Composable () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    val source = if (blurred) LocalBackdrop.current else null
+    val source = if (blurred && !isMorphing()) LocalBackdrop.current else null
     val rim = remember(c.surface, c.surfaceContainerHigh, c.outlineVariant) {
         Brush.verticalGradient(listOf(
             lerp(c.surfaceContainerHigh, Color.White, .55f).copy(alpha = if (c.surface.luminance() < .5f) .55f else .85f),
@@ -156,12 +161,12 @@ fun GlassSurface(
         fallbackTint = HazeTint(c.surfaceContainerHigh.copy(alpha = GlassTokens.FallbackTintAlpha)),
     )) else Modifier
     Surface(
-        modifier = modifier.then(effect),
+        modifier = (if (morph != null) modifier.morph(morph) else modifier).then(effect),
         shape = shape,
         color = if (source != null) Color.Transparent else c.surfaceContainerHigh,
         contentColor = c.onSurface,
         border = BorderStroke(1.dp, rim),
-        content = content,
+        content = if (morph == null) content else {{ Box(Modifier.morphContent(morphAlignment)) { content() } }},
     )
 }
 
@@ -221,7 +226,7 @@ fun FloatingHeader(
         horizontalArrangement = Arrangement.spacedBy(GlassTokens.CapsuleGap),
     ) {
         // The title takes the free width (wrapping its capsule to its text), so actions always sit at the end edge.
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { GlassSurface {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { GlassSurface(morph = Morph.TopBar) {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
                 // A new title (a catalog folder, say) crossfades while the capsule resizes to it.
@@ -251,19 +256,21 @@ fun FloatingActionPanel(modifier: Modifier = Modifier, inline: Boolean = false, 
 
 /**
  * The dock's primary action: a `primaryContainer` pill inside the dock's glass whose corners tighten while it is
- * pressed (the Expressive press morph). With [singleLine] it gives up width before anything beside it, ellipsizing
+ * pressed (the Expressive press morph), and which morphs into the next screen's dock pill. With [singleLine] it gives up width before anything beside it, ellipsizing
  * its label; otherwise the label wraps.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DockPrimaryButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, singleLine: Boolean = false) {
     Button(
-        onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier.padding(6.dp).heightIn(min = 48.dp),
+        onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier.padding(6.dp).morph(Morph.DockPrimary, layer = 1).heightIn(min = 48.dp),
         colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer),
         contentPadding = PaddingValues(horizontal = 20.dp),
     ) {
-        Icon(icon, null)
-        Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = if (singleLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.morphContent(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null)
+            Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = if (singleLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -282,7 +289,7 @@ fun FloatingSearchHeader(
     clearLabel: String? = null,
 ) {
     Row(modifier.floatingHeaderPadding()) {
-        GlassSurface(Modifier.fillMaxWidth()) {
+        GlassSurface(Modifier.fillMaxWidth(), morph = Morph.TopBar) {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = if (clearLabel != null && query.isNotEmpty()) 0.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
                 // The field owns what is typed. [query] is pushed back into it only when it changes from outside

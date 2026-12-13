@@ -80,6 +80,7 @@ import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassSheet
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
+import co.camilo.readerldx.ui.common.Morph
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.MenuAction
 import co.camilo.readerldx.ui.common.OverflowMenu
@@ -176,7 +177,7 @@ fun LibrariesScreen(
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + DockClearance + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
         FloatingHeader(stringResource(R.string.libraries), Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onBack, Modifier.align(Alignment.TopCenter))
         Box(Modifier.align(Alignment.BottomCenter).floatingBottomPadding(), contentAlignment = Alignment.Center) {
-            GlassSurface {
+            GlassSurface(morph = Morph.Dock, morphAlignment = Alignment.Center) {
                 DockPrimaryButton(Icons.Outlined.Add, stringResource(R.string.add_library), { editing = NewServer })
             }
         }
