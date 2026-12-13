@@ -218,6 +218,7 @@ fun FloatingHeader(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     titleMaxLines: Int = 1,
+    morph: Morph? = Morph.TopBar,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
@@ -226,7 +227,7 @@ fun FloatingHeader(
         horizontalArrangement = Arrangement.spacedBy(GlassTokens.CapsuleGap),
     ) {
         // The title takes the free width (wrapping its capsule to its text), so actions always sit at the end edge.
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { GlassSurface(morph = Morph.TopBar) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { GlassSurface(morph = morph) {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
                 // A new title (a catalog folder, say) crossfades while the capsule resizes to it.
@@ -287,9 +288,10 @@ fun FloatingSearchHeader(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     clearLabel: String? = null,
+    morph: Morph? = Morph.TopBar,
 ) {
     Row(modifier.floatingHeaderPadding()) {
-        GlassSurface(Modifier.fillMaxWidth(), morph = Morph.TopBar) {
+        GlassSurface(Modifier.fillMaxWidth(), morph = morph) {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = if (clearLabel != null && query.isNotEmpty()) 0.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
                 // The field owns what is typed. [query] is pushed back into it only when it changes from outside

@@ -85,6 +85,7 @@ import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassSheet
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.Morph
 import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.SegmentedGroupGap
@@ -237,16 +238,18 @@ fun CatalogScreen(
         ScrollEdgeBand(top = true, visible = canScrollBack, height = top + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
         AnimatedContent(searching, Modifier.align(Alignment.TopCenter), transitionSpec = crossfadeTransition(), label = "search header") { inSearch ->
+            // Only the header being shown morphs into the next screen's, even mid-crossfade.
+            val morph = if (inSearch == searching) Morph.TopBar else null
             if (inSearch) {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                 FloatingSearchHeader(
                     query, { query = it }, stringResource(R.string.search_library, server.name),
                     Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back,
-                    focusRequester = focus, clearLabel = stringResource(R.string.clear_search),
+                    focusRequester = focus, clearLabel = stringResource(R.string.clear_search), morph = morph,
                 )
             } else FloatingHeader(
-                title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back,
+                title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back, morph = morph,
                 actions = if (search != null) {{
                     IconButton(onClick = { searching = true }, shapes = IconButtonDefaults.shapes(), Modifier.size(48.dp)) { Icon(Icons.Outlined.Search, stringResource(R.string.search_library, server.name)) }
                 }} else null,
