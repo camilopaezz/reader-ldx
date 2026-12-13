@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,8 +44,10 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -67,14 +68,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
+import co.camilo.readerldx.ui.common.DockPrimaryButton
 import co.camilo.readerldx.ui.common.FloatingHeader
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassSheet
@@ -177,15 +177,7 @@ fun LibrariesScreen(
         FloatingHeader(stringResource(R.string.libraries), Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onBack, Modifier.align(Alignment.TopCenter))
         Box(Modifier.align(Alignment.BottomCenter).floatingBottomPadding(), contentAlignment = Alignment.Center) {
             GlassSurface {
-                Surface(
-                    onClick = { editing = NewServer }, modifier = Modifier.padding(6.dp).semantics { role = Role.Button }, shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.Add, null)
-                        Text(stringResource(R.string.add_library), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
+                DockPrimaryButton(Icons.Outlined.Add, stringResource(R.string.add_library), { editing = NewServer })
             }
         }
         GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DockClearance))
@@ -208,7 +200,7 @@ fun LibrariesScreen(
                         Text(stringResource(R.string.libraries_empty_title), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.libraries_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(
-                            onClick = { servers.save(Server(servers.newId(), resources.getString(R.string.gutenberg), GutenbergUrl, "", "")) },
+                            onClick = { servers.save(Server(servers.newId(), resources.getString(R.string.gutenberg), GutenbergUrl, "", "")) }, shapes = ButtonDefaults.shapes(),
                             modifier = Modifier.heightIn(min = 48.dp).align(Alignment.Start),
                         ) { Text(stringResource(R.string.add_gutenberg)) }
                     }
@@ -264,7 +256,7 @@ private class ServerForm(existing: Server?) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ConnectButton(connecting: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = 40.dp)) {
+    Button(onClick = onClick, shapes = ButtonDefaults.shapes(), enabled = enabled, modifier = Modifier.heightIn(min = 40.dp)) {
         AnimatedContent(connecting, transitionSpec = crossfadeTransition(), label = "connect") { busy ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (busy) LoadingIndicator(Modifier.size(20.dp), color = LocalContentColor.current)
@@ -299,7 +291,7 @@ private fun ServerEditor(form: ServerForm, onDone: () -> Unit) {
     )
     Footer(stringResource(R.string.library_address_footer))
     // The per-server paths are a reference, folded away until asked for.
-    TextButton(onClick = { form.showHints = !form.showHints }, Modifier.heightIn(min = 48.dp)) {
+    TextButton(onClick = { form.showHints = !form.showHints }, shapes = ButtonDefaults.shapes(), Modifier.heightIn(min = 48.dp)) {
         Text(stringResource(R.string.library_address_where))
         Icon(if (form.showHints) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.padding(start = 4.dp).size(20.dp))
     }
@@ -324,7 +316,7 @@ private fun ServerEditor(form: ServerForm, onDone: () -> Unit) {
                 visualTransformation = if (form.showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false), keyboardActions = done,
                 trailing = {
-                    IconButton(onClick = { form.showPassword = !form.showPassword }) {
+                    IconButton(onClick = { form.showPassword = !form.showPassword }, shapes = IconButtonDefaults.shapes()) {
                         Icon(if (form.showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, stringResource(if (form.showPassword) R.string.hide_password else R.string.show_password))
                     }
                 },

@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material3.ButtonDefaults
 import co.camilo.readerldx.ui.common.GlassSheet
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.Settings
@@ -141,7 +143,7 @@ private fun LookUpHeader(query: String, speaker: Speaker?, controller: ReaderCon
         ) {
             // Qualified: inside the Row, the RowScope overload would be picked and can't be called from a Box.
             androidx.compose.animation.AnimatedVisibility(speaker?.ready == true, enter = fadeIn(effects) + scaleIn(spatial, initialScale = .6f), exit = fadeOut(effects)) {
-                IconButton(onClick = { speaker?.speak(query) }) {
+                IconButton(onClick = { speaker?.speak(query) }, shapes = IconButtonDefaults.shapes()) {
                     Icon(Icons.AutoMirrored.Outlined.VolumeUp, stringResource(R.string.speak))
                 }
             }
@@ -195,7 +197,7 @@ private fun DictionaryCards(controller: ReaderController, selection: String, que
     val store = controller.settings.dictionaries
     val dictionaries by store.installed.collectAsState()
     if (dictionaries.none { it.enabled }) {
-        TextButton({ onDictionary("", query) }) { Text(stringResource(R.string.open_dictionary)) }
+        TextButton({ onDictionary("", query) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.open_dictionary)) }
         return
     }
     val entries by produceState<List<DictionaryResult>?>(null, dictionaries, selection, language) {
@@ -222,7 +224,7 @@ private fun DictionaryCards(controller: ReaderController, selection: String, que
                     stringResource(R.string.no_definition), Modifier.padding(horizontal = 16.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton({ onDictionary(dictionaries.first { it.enabled }.dictionary.name, query) }) {
+                TextButton({ onDictionary(dictionaries.first { it.enabled }.dictionary.name, query) }, shapes = ButtonDefaults.shapes()) {
                     Text(stringResource(R.string.open_dictionary))
                 }
             }
@@ -319,7 +321,7 @@ private fun NestedDictionary(result: DictionaryResult, selection: String, onOpen
 private fun OpenDictionaryButton(onOpen: () -> Unit) {
     // A short action beside the name, like the Wikipedia card's, so the definition starts right under the header.
     val description = stringResource(R.string.open_dictionary)
-    TextButton(onOpen, Modifier.semantics { contentDescription = description }) { Text(stringResource(R.string.open)) }
+    TextButton(onOpen, shapes = ButtonDefaults.shapes(), Modifier.semantics { contentDescription = description }) { Text(stringResource(R.string.open)) }
 }
 
 @Composable
@@ -386,7 +388,7 @@ private fun WikipediaCard(query: String, lang: String) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.wikipedia), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AnimatedContent(label, transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) }, label = "wikipedia action") { l ->
-                    if (l != null) TextButton(action, Modifier.offset(x = 12.dp)) { Text(l) }
+                    if (l != null) TextButton(action, shapes = ButtonDefaults.shapes(), Modifier.offset(x = 12.dp)) { Text(l) }
                     else LoadingIndicator(Modifier.size(24.dp).semantics { contentDescription = loading })
                 }
             }

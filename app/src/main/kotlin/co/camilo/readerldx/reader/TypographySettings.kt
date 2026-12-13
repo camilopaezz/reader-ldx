@@ -26,7 +26,9 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.RadioButton
@@ -131,14 +133,14 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val sizes = ReaderStyle.FontSizes
         val i = sizes.indexOfFirst { it >= style.fontSize }.takeIf { it >= 0 } ?: sizes.lastIndex
-        OutlinedIconButton(onClick = { update(style.copy(fontSize = sizes[(i - 1).coerceAtLeast(0)])) }, enabled = i > 0, modifier = Modifier.size(48.dp)) {
+        OutlinedIconButton(onClick = { update(style.copy(fontSize = sizes[(i - 1).coerceAtLeast(0)])) }, shapes = IconButtonDefaults.shapes(), enabled = i > 0, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Remove, stringResource(R.string.smaller_text))
         }
         Text(
             stringResource(R.string.text_size_value, style.fontSize.toInt()), Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
         )
-        OutlinedIconButton(onClick = { update(style.copy(fontSize = sizes[(i + 1).coerceAtMost(sizes.lastIndex)])) }, enabled = i < sizes.lastIndex, modifier = Modifier.size(48.dp)) {
+        OutlinedIconButton(onClick = { update(style.copy(fontSize = sizes[(i + 1).coerceAtMost(sizes.lastIndex)])) }, shapes = IconButtonDefaults.shapes(), enabled = i < sizes.lastIndex, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Add, stringResource(R.string.larger_text))
         }
     }
@@ -205,9 +207,9 @@ fun ColumnScope.TypographySettings(controller: ReaderController) {
     // Reset offers its own undo until the sheet closes.
     var beforeReset by remember { mutableStateOf<ReaderStyle?>(null) }
     val undo = beforeReset
-    if (undo != null) TextButton(onClick = { update(undo); beforeReset = null }, Modifier.padding(start = 4.dp, top = 12.dp).heightIn(min = 48.dp)) {
+    if (undo != null) TextButton(onClick = { update(undo); beforeReset = null }, shapes = ButtonDefaults.shapes(), Modifier.padding(start = 4.dp, top = 12.dp).heightIn(min = 48.dp)) {
         Text(stringResource(R.string.undo_reset))
-    } else if (style != ReaderStyle()) TextButton(onClick = { beforeReset = style; update(ReaderStyle()) }, Modifier.padding(start = 4.dp, top = 12.dp).heightIn(min = 48.dp)) {
+    } else if (style != ReaderStyle()) TextButton(onClick = { beforeReset = style; update(ReaderStyle()) }, shapes = ButtonDefaults.shapes(), Modifier.padding(start = 4.dp, top = 12.dp).heightIn(min = 48.dp)) {
         Text(stringResource(R.string.reset_text_settings))
     }
 }

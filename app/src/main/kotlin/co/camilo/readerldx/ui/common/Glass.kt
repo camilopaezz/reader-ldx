@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,9 +34,12 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -219,7 +223,7 @@ fun FloatingHeader(
         // The title takes the free width (wrapping its capsule to its text), so actions always sit at the end edge.
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { GlassSurface {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
+                IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
                 // A new title (a catalog folder, say) crossfades while the capsule resizes to it.
                 AnimatedContent(title, transitionSpec = crossfadeTransition(), label = "header title") { text ->
                     Text(
@@ -245,6 +249,23 @@ fun FloatingActionPanel(modifier: Modifier = Modifier, inline: Boolean = false, 
     }
 }
 
+/**
+ * The dock's primary action: a `primaryContainer` pill inside the dock's glass whose corners tighten while it is
+ * pressed (the Expressive press morph). It gives up width before anything beside it, ellipsizing its label.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun DockPrimaryButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier.padding(6.dp).heightIn(min = 48.dp),
+        colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+    ) {
+        Icon(icon, null)
+        Text(label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 
 /** Search field as a glass capsule beside a back control (joined header shape). */
 @Composable
@@ -262,7 +283,7 @@ fun FloatingSearchHeader(
     Row(modifier.floatingHeaderPadding()) {
         GlassSurface(Modifier.fillMaxWidth()) {
             Row(Modifier.heightIn(min = GlassTokens.HeaderHeight).padding(end = if (clearLabel != null && query.isNotEmpty()) 0.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
+                IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) { Icon(backIcon, backLabel) }
                 // The field owns what is typed. [query] is pushed back into it only when it changes from outside
                 // (cleared, say), never when it is just catching up with typing, or keystrokes would be lost.
                 val field = rememberTextFieldState(query)
@@ -285,7 +306,7 @@ fun FloatingSearchHeader(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     )
                 }
-                if (clearLabel != null && query.isNotEmpty()) IconButton(onClick = { onQueryChange(""); focusRequester?.requestFocus() }, modifier = Modifier.size(GlassTokens.HeaderHeight)) {
+                if (clearLabel != null && query.isNotEmpty()) IconButton(onClick = { onQueryChange(""); focusRequester?.requestFocus() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) {
                     Icon(Icons.Default.Close, clearLabel)
                 }
             }

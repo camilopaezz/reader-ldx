@@ -17,10 +17,12 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -99,9 +101,9 @@ internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", 
         onDismissRequest = { confirmClear = false },
         title = { Text(stringResource(R.string.clear_lookups_title)) },
         confirmButton = {
-            TextButton({ history.clear(); confirmClear = false }) { Text(stringResource(R.string.clear_lookups)) }
+            TextButton({ history.clear(); confirmClear = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.clear_lookups)) }
         },
-        dismissButton = { TextButton({ confirmClear = false }) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton({ confirmClear = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel)) } },
     )
 
     var typing by remember { mutableStateOf(false) }
@@ -145,7 +147,7 @@ internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", 
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else Box {
                     var expanded by remember { mutableStateOf(false) }
-                    TextButton({ expanded = true }) {
+                    TextButton({ expanded = true }, shapes = ButtonDefaults.shapes()) {
                         Text(dictionaryTitle(dict.name), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Icon(Icons.Default.ArrowDropDown, null)
                     }
@@ -168,14 +170,14 @@ internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", 
                     Row(listItemMotion().fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.recent_lookups), Modifier.weight(1f).semantics { heading() },
                             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton({ manager.clearFocus(); confirmClear = true }) { Text(stringResource(R.string.clear_lookups)) }
+                        TextButton({ manager.clearFocus(); confirmClear = true }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.clear_lookups)) }
                     }
                 }
                 itemsIndexed(rows, key = { _, row -> "r:" + row.first.word }) { index, (lookup, source) ->
                     SegmentedRow(index, rows.size, lookup.word, listItemMotion(), supporting = dictionaryTitle(source).takeIf { enabled.size > 1 },
                         rowModifier = Modifier.clickable(role = Role.Button) { name = source; open(lookup.word) },
                         trailing = {
-                            IconButton({ history.remove(lookup) }) {
+                            IconButton({ history.remove(lookup) }, shapes = IconButtonDefaults.shapes()) {
                                 Icon(Icons.Outlined.Close, stringResource(R.string.remove_lookup, lookup.word))
                             }
                         })
@@ -237,7 +239,7 @@ private fun HeadwordEntry(entry: Entry, open: (String, Step) -> Unit) {
 
 @Composable
 private fun Neighbor(word: String, previous: Boolean, modifier: Modifier, open: (String, Step) -> Unit) {
-    TextButton({ open(word, if (previous) Step.Back else Step.Forward) }, modifier) {
+    TextButton({ open(word, if (previous) Step.Back else Step.Forward) }, shapes = ButtonDefaults.shapes(), modifier) {
         if (previous) Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.previous_entry))
         Text(word, Modifier.weight(1f, fill = false))
         if (!previous) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.next_entry))
