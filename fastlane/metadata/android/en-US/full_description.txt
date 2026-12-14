@@ -1,4 +1,4 @@
-<p>readerldx is a reader for DRM-free EPUB books that puts the reading experience first. Tap the edges to turn pages, tap the middle for controls, and otherwise the page is all you see.</p>
+<p>Lumbre is a reader for DRM-free EPUB books that puts the reading experience first. Tap the edges to turn pages, tap the middle for controls, and otherwise the page is all you see.</p>
 <ul>
 <li>Native page renderer: the book opens on your chapter right away while the rest is laid out in the background.</li>
 <li>Themes (white, sepia, green, black or follow the system), six fonts including Atkinson Hyperlegible and OpenDyslexic, size, line spacing, margins, justification and hyphenation, globally or per book.</li>

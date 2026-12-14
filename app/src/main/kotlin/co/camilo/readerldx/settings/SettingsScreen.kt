@@ -1,19 +1,25 @@
 package co.camilo.readerldx.settings
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Apps
@@ -30,6 +36,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -45,6 +53,7 @@ import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.SegmentedRow
 import co.camilo.readerldx.ui.common.SegmentedSectionLabel
+import co.camilo.readerldx.ui.theme.LumbreFont
 
 private data class Toggle(val title: String, val supporting: String?, val value: Boolean, val onChange: (Boolean) -> Unit)
 
@@ -75,6 +84,15 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                     )
                 }
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                item {
+                    SegmentedSectionLabel(stringResource(R.string.colors))
+                    ToggleGroup(listOf(Toggle(
+                        stringResource(R.string.material_you_colors), stringResource(R.string.material_you_body),
+                        settings.dynamicColor, settings::updateDynamicColor,
+                    )))
+                }
+            }
             item {
                 SegmentedSectionLabel(stringResource(R.string.reading))
                 ToggleGroup(listOf(
@@ -93,7 +111,16 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                 SegmentedSectionLabel(stringResource(R.string.about))
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.about_title, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.titleMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Image(
+                                painterResource(R.drawable.lumbre), contentDescription = null,
+                                modifier = Modifier.size(48.dp).background(colorResource(R.color.lumbre_ink), CircleShape),
+                            )
+                            Column {
+                                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontFamily = LumbreFont)
+                                Text(BuildConfig.VERSION_NAME, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         Text(stringResource(R.string.about_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(stringResource(R.string.licenses_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

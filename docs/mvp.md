@@ -54,7 +54,7 @@ The reader is the product. Everything else exists only to get a book open and ba
 
 ### App
 - Settings: default reading prefs, page-turn options, theme, about/licenses.
-- Material 3 Expressive with dynamic color; glass control layer everywhere.
+- Material 3 Expressive with Lumbre colors by default and optional Material You colors on Android 12+; glass control layer everywhere.
 - TalkBack-usable library and reader, font scale up to 200 % in the app chrome.
 - Network only for library servers the reader adds (see Remote libraries below) and the opt-in Wikipedia summary; nothing else goes online.
 - Distribution: GitHub releases + F-Droid.
@@ -100,7 +100,7 @@ Jellyfin 12 has no built-in OPDS; a native Jellyfin client would be the fallback
 
 | Choice | Decision |
 | --- | --- |
-| Name / package | readerldx / `co.camilo.readerldx` (working name) |
+| Name / package | Lumbre / `co.camilo.readerldx` |
 | License | GPL-3.0-or-later |
 | Language / UI | Kotlin, Jetpack Compose, Material 3 Expressive |
 | Glass | `dev.chrisbanes.haze` per the glass UI system |

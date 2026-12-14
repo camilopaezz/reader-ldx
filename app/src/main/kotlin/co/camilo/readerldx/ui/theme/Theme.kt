@@ -19,20 +19,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-/** Fallback palette below Android 12: warm paper and ink, seeded from a bookbinding brown. */
+/** Lumbre uses burnt orange for readable accents on light paper and bright amber on dark surfaces. */
 internal val LightColors = lightColorScheme(
-    primary = Color(0xFF805533), onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFDCC2), onPrimaryContainer = Color(0xFF2E1500),
-    secondary = Color(0xFF735943), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFDCC2), onSecondaryContainer = Color(0xFF291806),
+    primary = Color(0xFF994508), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFEDBF), onPrimaryContainer = Color(0xFF452416),
+    secondary = Color(0xFF74452A), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFFD5A3), onSecondaryContainer = Color(0xFF291806),
     tertiary = Color(0xFF5B6237), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFE0E7B1), onTertiaryContainer = Color(0xFF181E00),
-    surface = Color(0xFFFFF8F4), onSurface = Color(0xFF211A15),
-    background = Color(0xFFFFF8F4), onBackground = Color(0xFF211A15),
-    surfaceVariant = Color(0xFFF3DFD2), onSurfaceVariant = Color(0xFF52443A),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFEF1EA),
-    surfaceContainer = Color(0xFFF8EBE4), surfaceContainerHigh = Color(0xFFF2E6DE),
-    surfaceContainerHighest = Color(0xFFECE0D8),
+    surface = Color(0xFFFFF9EF), onSurface = Color(0xFF281A12),
+    background = Color(0xFFFFF9EF), onBackground = Color(0xFF281A12),
+    surfaceVariant = Color(0xFFF4E2CD), onSurfaceVariant = Color(0xFF52443A),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFF3E1),
+    surfaceContainer = Color(0xFFF9EBD8), surfaceContainerHigh = Color(0xFFF4E5D1),
+    surfaceContainerHighest = Color(0xFFEFDEC8),
+    inverseSurface = Color(0xFF39281E), inverseOnSurface = Color(0xFFFFF3E1), inversePrimary = Color(0xFFFF9549),
     outline = Color(0xFF857468), outlineVariant = Color(0xFFD7C3B6),
     error = Color(0xFFBA1A1A), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
@@ -60,18 +61,19 @@ val SepiaColors = lightColorScheme(
 )
 
 internal val DarkColors = darkColorScheme(
-    primary = Color(0xFFF4BB91), onPrimary = Color(0xFF4A2808),
-    primaryContainer = Color(0xFF653E1D), onPrimaryContainer = Color(0xFFFFDCC2),
-    secondary = Color(0xFFE2C0A5), onSecondary = Color(0xFF412C18),
-    secondaryContainer = Color(0xFF5A422D), onSecondaryContainer = Color(0xFFFFDCC2),
+    primary = Color(0xFFFF9549), onPrimary = Color(0xFF452416),
+    primaryContainer = Color(0xFF803B0C), onPrimaryContainer = Color(0xFFFFEDBF),
+    secondary = Color(0xFFF3C694), onSecondary = Color(0xFF412C18),
+    secondaryContainer = Color(0xFF684326), onSecondaryContainer = Color(0xFFFFEDBF),
     tertiary = Color(0xFFC4CB97), onTertiary = Color(0xFF2D330D),
     tertiaryContainer = Color(0xFF434A22), onTertiaryContainer = Color(0xFFE0E7B1),
-    surface = Color(0xFF19120D), onSurface = Color(0xFFEFE0D7),
-    background = Color(0xFF19120D), onBackground = Color(0xFFEFE0D7),
+    surface = Color(0xFF19110D), onSurface = Color(0xFFFFF0DB),
+    background = Color(0xFF19110D), onBackground = Color(0xFFFFF0DB),
     surfaceVariant = Color(0xFF52443A), onSurfaceVariant = Color(0xFFD7C3B6),
-    surfaceContainerLowest = Color(0xFF130D08), surfaceContainerLow = Color(0xFF211A15),
-    surfaceContainer = Color(0xFF261E19), surfaceContainerHigh = Color(0xFF312823),
-    surfaceContainerHighest = Color(0xFF3C332D),
+    surfaceContainerLowest = Color(0xFF130D08), surfaceContainerLow = Color(0xFF281A12),
+    surfaceContainer = Color(0xFF2D2018), surfaceContainerHigh = Color(0xFF39281E),
+    surfaceContainerHighest = Color(0xFF463427),
+    inverseSurface = Color(0xFFF9EBD8), inverseOnSurface = Color(0xFF281A12), inversePrimary = Color(0xFF994508),
     outline = Color(0xFFA08D81), outlineVariant = Color(0xFF52443A),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
@@ -84,7 +86,7 @@ internal val AppShapes = Shapes(
 )
 
 @Composable
-fun appColorScheme(darkTheme: Boolean, dynamicColor: Boolean = true): ColorScheme =
+private fun appColorScheme(darkTheme: Boolean, dynamicColor: Boolean): ColorScheme =
     if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (darkTheme) dynamicDarkColorScheme(LocalContext.current) else dynamicLightColorScheme(LocalContext.current)
     } else if (darkTheme) DarkColors else LightColors
@@ -93,7 +95,7 @@ fun appColorScheme(darkTheme: Boolean, dynamicColor: Boolean = true): ColorSchem
 @Composable
 fun ReaderLdxTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean,
     colorScheme: ColorScheme? = null,
     content: @Composable () -> Unit,
 ) {

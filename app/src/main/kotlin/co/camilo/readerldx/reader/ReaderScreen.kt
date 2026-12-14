@@ -174,7 +174,11 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
 
     // Chrome follows the page: light scheme on light pages, dark on black (override 1). Sepia has its own
     // scheme built from the paper, so cool wallpaper colors don't sit on a warm page.
-    ReaderLdxTheme(darkTheme = theme.dark, colorScheme = if (theme == ReaderTheme.Sepia) SepiaColors else null) {
+    ReaderLdxTheme(
+        darkTheme = theme.dark,
+        dynamicColor = app.settings.dynamicColor,
+        colorScheme = if (theme == ReaderTheme.Sepia) SepiaColors else null,
+    ) {
         // The dictionary arrives over the book like a deeper screen. The book stays composed underneath, so Back
         // returns to it exactly as it was, Look up sheet and all, without laying it out or looking up again.
         val request = dictionary

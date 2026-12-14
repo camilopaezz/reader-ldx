@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">readerldx</string>
+    <string name="app_name">Lumbre</string>
 
     <!-- Shelf -->
     <string name="shelf_title">Reading</string>
@@ -201,6 +201,9 @@
 
     <!-- Settings -->
     <string name="settings">Settings</string>
+    <string name="colors">Colors</string>
+    <string name="material_you_colors">Material You colors</string>
+    <string name="material_you_body">Use your system colors instead of Lumbre’s palette.</string>
     <string name="app_theme">App theme</string>
     <string name="theme_system">System default</string>
     <string name="theme_light">Light</string>
@@ -223,7 +226,6 @@
     <string name="retry">Retry</string>
     <string name="expand">Expand</string>
     <string name="collapse">Collapse</string>
-    <string name="about_title">readerldx %1$s</string>
     <string name="about_body">An open source ebook reader for DRM-free EPUBs. Free software under the GNU GPL v3 or later.</string>
     <string name="licenses_body">Built with the Readium Kotlin toolkit (BSD-3-Clause), Haze (Apache 2.0), Jsoup (MIT), Apache Commons Compress (Apache 2.0), XZ for Java (public domain) and Morfologik (BSD-3-Clause). English and Spanish word forms adapted from Michal Měchura’s Lemmatization Lists (github.com/michmech/lemmatization-lists), available under the Open Database License 1.0 (opendatacommons.org/licenses/odbl/1-0/). Fonts: Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic and Adwaita Sans, all under the SIL Open Font License 1.1.</string>
 
