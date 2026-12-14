@@ -1,7 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Release signing comes from an untracked signing.local.properties at the repo root (CI writes it from
+// secrets). Without it, assembleRelease produces an unsigned APK.
+val localSigning = Properties().apply {
+    val file = rootDir.resolve("signing.local.properties")
+    if (file.isFile) file.inputStream().use(::load)
+}
+val signingFields = listOf("STORE_FILE", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+val signingConfigured = signingFields.all { !localSigning.getProperty(it).isNullOrBlank() }
+require(localSigning.isEmpty || signingConfigured) { "Incomplete release signing configuration" }
 
 android {
     namespace = "co.camilo.readerldx"
@@ -14,13 +26,23 @@ android {
         applicationId = "co.camilo.readerldx"
         minSdk = 28
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.1.0"
+        versionCode = 11
+        versionName = "1.0.0-beta.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (signingConfigured) create("permanentRelease") {
+            storeFile = rootDir.resolve(localSigning.getProperty("STORE_FILE"))
+            storePassword = localSigning.getProperty("STORE_PASSWORD")
+            keyAlias = localSigning.getProperty("KEY_ALIAS")
+            keyPassword = localSigning.getProperty("KEY_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
+            if (signingConfigured) signingConfig = signingConfigs.getByName("permanentRelease")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
