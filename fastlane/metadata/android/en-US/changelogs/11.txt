@@ -1,0 +1,1 @@
+First public beta: native EPUB renderer, themes and fonts, time left, bookmarks, highlights, notes, notebook export, search, offline dictionaries, footnotes, and OPDS remote libraries.
