@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -276,7 +277,7 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (filtered) {
                         Text(stringResource(R.string.notebook_no_match), style = MaterialTheme.typography.titleMedium)
-                        FilledTonalButton(onClick = { filter = NotebookFilter.All; color = null }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.clear_filters)) }
+                        FilledTonalButton(onClick = { filter = NotebookFilter.All; color = null }, shapes = ButtonDefaults.shapes(), Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.clear_filters)) }
                     } else {
                         Text(stringResource(R.string.notebook_empty_title), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.notebook_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

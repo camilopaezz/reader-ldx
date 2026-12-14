@@ -34,9 +34,11 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +85,7 @@ import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassSheet
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.Morph
 import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.SegmentedGroupGap
@@ -235,18 +238,20 @@ fun CatalogScreen(
         ScrollEdgeBand(top = true, visible = canScrollBack, height = top + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
         AnimatedContent(searching, Modifier.align(Alignment.TopCenter), transitionSpec = crossfadeTransition(), label = "search header") { inSearch ->
+            // Only the header being shown morphs into the next screen's, even mid-crossfade.
+            val morph = if (inSearch == searching) Morph.TopBar else null
             if (inSearch) {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                 FloatingSearchHeader(
                     query, { query = it }, stringResource(R.string.search_library, server.name),
                     Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back,
-                    focusRequester = focus, clearLabel = stringResource(R.string.clear_search),
+                    focusRequester = focus, clearLabel = stringResource(R.string.clear_search), morph = morph,
                 )
             } else FloatingHeader(
-                title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back,
+                title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::back, morph = morph,
                 actions = if (search != null) {{
-                    IconButton(onClick = { searching = true }, Modifier.size(48.dp)) { Icon(Icons.Outlined.Search, stringResource(R.string.search_library, server.name)) }
+                    IconButton(onClick = { searching = true }, shapes = IconButtonDefaults.shapes(), Modifier.size(48.dp)) { Icon(Icons.Outlined.Search, stringResource(R.string.search_library, server.name)) }
                 }} else null,
             )
         }
@@ -264,8 +269,8 @@ fun CatalogScreen(
                 is Load.Failed -> item(key = "failed") {
                     QuietCard(if (s.error is SearchUnavailable) stringResource(R.string.search_unavailable) else errorText(s.error), listItemMotion()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { if (searching) searchRetry++ else reload++ }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.retry)) }
-                            if (s.error is RemoteError.Unauthorized) TextButton(onClick = onEditServer, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.edit_library)) }
+                            TextButton(onClick = { if (searching) searchRetry++ else reload++ }, shapes = ButtonDefaults.shapes(), Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.retry)) }
+                            if (s.error is RemoteError.Unauthorized) TextButton(onClick = onEditServer, shapes = ButtonDefaults.shapes(), Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.edit_library)) }
                         }
                     }
                 }
@@ -277,7 +282,7 @@ fun CatalogScreen(
                     if (s.loadingMore) item(key = "more-loading") { Box(listItemMotion().fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
                     if (s.moreFailed) item(key = "more-failed") {
                         Box(listItemMotion().fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                            TextButton(onClick = { updateShown(s.copy(moreFailed = false)); scope.launch { list.scrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 6)) } }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.retry)) }
+                            TextButton(onClick = { updateShown(s.copy(moreFailed = false)); scope.launch { list.scrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 6)) } }, shapes = ButtonDefaults.shapes(), Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.retry)) }
                         }
                     }
                 }
@@ -384,7 +389,7 @@ private fun PublicationSheet(server: Server, publication: Publication, remote: R
         }
         // Download turns into the progress row and back (on cancel) with a crossfade while the space resizes.
         AnimatedContent(action, transitionSpec = crossfadeTransition(), label = "sheet action") { shown -> when (shown) {
-            SheetAction.Read -> Button(onClick = { file?.let(onRead) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.read_now)) }
+            SheetAction.Read -> Button(onClick = { file?.let(onRead) }, shapes = ButtonDefaults.shapes(), Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.read_now)) }
             SheetAction.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val p = download?.progress
                 DownloadProgress(p ?: if (download == null) 1f else null)
@@ -393,10 +398,10 @@ private fun PublicationSheet(server: Server, publication: Publication, remote: R
                         if (p != null) stringResource(R.string.downloading_percent, (p * 100).toInt()) else stringResource(R.string.downloading),
                         Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(onClick = { remote.cancel(server, publication) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel_download)) }
+                    TextButton(onClick = { remote.cancel(server, publication) }, shapes = ButtonDefaults.shapes(), Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel_download)) }
                 }
             }
-            SheetAction.Download -> Button(onClick = onDownload, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.download_and_read)) }
+            SheetAction.Download -> Button(onClick = onDownload, shapes = ButtonDefaults.shapes(), Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.download_and_read)) }
             SheetAction.Unavailable -> {
                 val formats = publication.acquisitions.mapNotNull { it.format }.distinct()
                 Text(

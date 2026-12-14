@@ -3,7 +3,6 @@ package co.camilo.readerldx.ui.common
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.heading
-import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -62,6 +61,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.core.animate
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -331,9 +333,9 @@ private fun GlassSnackbar(data: SnackbarData) {
         Row(Modifier.fillMaxWidth().heightIn(min = GlassTokens.HeaderHeight).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(data.visuals.message, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
             data.visuals.actionLabel?.let { label ->
-                TextButton(onClick = { data.performAction() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(label, color = MaterialTheme.colorScheme.primary) }
+                TextButton(onClick = { data.performAction() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) { Text(label, color = MaterialTheme.colorScheme.primary) }
             }
-            if (data.visuals.withDismissAction) IconButton(onClick = { data.dismiss() }) { Icon(Icons.Default.Close, stringResource(R.string.dismiss)) }
+            if (data.visuals.withDismissAction) IconButton(onClick = { data.dismiss() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Default.Close, stringResource(R.string.dismiss)) }
         }
     }
 }
@@ -354,9 +356,10 @@ private fun SheetTopBar(title: String?, closeLabel: String, onClose: () -> Unit,
             Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(onClick = onClose, Modifier.size(SheetCloseSize), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, closeLabel, Modifier.size(20.dp)) }
-            }
+            FilledTonalIconButton(
+                onClick = onClose, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(SheetCloseSize),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface),
+            ) { Icon(Icons.Filled.Close, closeLabel, Modifier.size(20.dp)) }
             if (stacked) Spacer(Modifier.weight(1f)) else heading(Modifier.weight(1f))
             confirm?.invoke(this)
         }

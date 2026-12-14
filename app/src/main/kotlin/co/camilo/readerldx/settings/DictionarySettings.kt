@@ -15,10 +15,12 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,7 +63,7 @@ internal fun DictionarySettings(store: DictionaryStore) {
                     Switch(item.enabled, { store.setEnabled(item, it) }, enabled = !busy,
                         modifier = Modifier.semantics { contentDescription = dict.name })
                     Box {
-                        IconButton(onClick = { menu = true }, enabled = !busy) {
+                        IconButton(onClick = { menu = true }, shapes = IconButtonDefaults.shapes(), enabled = !busy) {
                             Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_for, dict.name))
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -92,15 +94,15 @@ internal fun DictionarySettings(store: DictionaryStore) {
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         TextButton(onClick = {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://freedict.org/downloads/"))) }
-        }, modifier = Modifier.padding(start = 8.dp)) { Text(stringResource(R.string.find_dictionaries)) }
+        }, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(start = 8.dp)) { Text(stringResource(R.string.find_dictionaries)) }
     }
     removing?.let { dict ->
         AlertDialog(onDismissRequest = { removing = null },
             title = { Text(stringResource(R.string.remove_dictionary, dict.name)) },
             text = { Text(stringResource(R.string.remove_dictionary_body)) },
             confirmButton = {
-                TextButton(onClick = { removing = null; store.remove(dict) }) { Text(stringResource(R.string.remove)) }
+                TextButton(onClick = { removing = null; store.remove(dict) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.remove)) }
             },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) } })
+            dismissButton = { TextButton(onClick = { removing = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel)) } })
     }
 }

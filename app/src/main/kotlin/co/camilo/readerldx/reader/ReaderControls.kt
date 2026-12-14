@@ -197,8 +197,8 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         exit = fadeOut(effects) + slideOutVertically(spatial) { -it / 3 },
     ) {
         FloatingHeader(controller.book.book.title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close_book), onClose, titleMaxLines = 2) {
-            IconButton(onClick = { controller.sheet = ReaderSheet.Typography; controller.chromeVisible = false }) { Icon(Icons.Outlined.TextFields, stringResource(R.string.reader_typography)) }
-            IconButton(onClick = { controller.pane = ReaderPane.Search; controller.chromeVisible = false }) { Icon(Icons.Outlined.Search, stringResource(R.string.reader_search)) }
+            IconButton(onClick = { controller.sheet = ReaderSheet.Typography; controller.chromeVisible = false }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.TextFields, stringResource(R.string.reader_typography)) }
+            IconButton(onClick = { controller.pane = ReaderPane.Search; controller.chromeVisible = false }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Search, stringResource(R.string.reader_search)) }
         }
     }
 
@@ -229,30 +229,30 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
                     val backLabel = origin?.let { stringResource(R.string.reader_back_to_page, it + 1) }
                     if (searchIndex != null) {
                         // Search mode: step through results, "4 of 53"; going back is an icon to leave room.
-                        IconButton(onClick = { controller.stepSearch(-1) }, enabled = searchIndex > 0) {
+                        IconButton(onClick = { controller.stepSearch(-1) }, shapes = IconButtonDefaults.shapes(), enabled = searchIndex > 0) {
                             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(R.string.previous_result))
                         }
                         Text(
                             stringResource(R.string.search_position, searchIndex + 1, count),
                             style = MaterialTheme.typography.labelLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
-                        IconButton(onClick = { controller.stepSearch(1) }, enabled = searchIndex < count - 1) {
+                        IconButton(onClick = { controller.stepSearch(1) }, shapes = IconButtonDefaults.shapes(), enabled = searchIndex < count - 1) {
                             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(R.string.next_result))
                         }
                         if (origin != null && backLabel != null) TextButton(
-                            onClick = controller::returnToOrigin,
+                            onClick = controller::returnToOrigin, shapes = ButtonDefaults.shapes(),
                             modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = backLabel },
                         ) {
                             Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
                             Text(stringResource(R.string.back_short, origin + 1), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
                         }
                     } else if (backLabel != null) {
-                        TextButton(onClick = controller::returnToOrigin, modifier = Modifier.heightIn(min = 48.dp).padding(start = 4.dp)) {
+                        TextButton(onClick = controller::returnToOrigin, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp).padding(start = 4.dp)) {
                             Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
                             Text(backLabel, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    IconButton(onClick = controller::clearJump) { Icon(Icons.Outlined.Close, stringResource(R.string.dismiss)) }
+                    IconButton(onClick = controller::clearJump, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Close, stringResource(R.string.dismiss)) }
                 }
             }
         }
@@ -268,7 +268,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         controller.sheet == ReaderSheet.Note, { controller.dismissNote() }, stringResource(R.string.close),
         title = stringResource(if (controller.activeHighlight?.note.isNullOrEmpty()) R.string.add_note else R.string.edit_note),
         onClose = { controller.sheet = ReaderSheet.None }, closeLabel = stringResource(R.string.cancel),
-        confirm = { Button(onClick = { controller.saveNote(controller.noteDraft) }, Modifier.heightIn(min = 40.dp)) { Text(stringResource(R.string.save)) } },
+        confirm = { Button(onClick = { controller.saveNote(controller.noteDraft) }, shapes = ButtonDefaults.shapes(), Modifier.heightIn(min = 40.dp)) { Text(stringResource(R.string.save)) } },
     ) {
         NoteEditor(controller, theme)
     }
@@ -299,7 +299,7 @@ private fun FootnoteCard(controller: ReaderController, note: Footnote) {
             controller.sheet = ReaderSheet.None
             controller.flash = note.target
             controller.jumpTo(note.target.start)
-        },
+        }, shapes = ButtonDefaults.shapes(),
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp),
     ) { Text(stringResource(R.string.footnote_go_to)) }
 }
@@ -377,11 +377,11 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
         val buttons: @Composable (Modifier) -> Unit = { m ->
             val padding = if (stacked) ButtonDefaults.ContentPadding else PaddingValues(horizontal = 12.dp)
             // Navigation reads lighter than state: outlined, so the panel's one filled control is the bookmark when set.
-            OutlinedButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
+            OutlinedButton(onClick = { controller.pane = ReaderPane.Contents; controller.chromeVisible = false }, shapes = ButtonDefaults.shapes(), m.heightIn(min = 48.dp), contentPadding = padding) {
                 if (stacked) Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, null, Modifier.size(24.dp))
                 Text(stringResource(R.string.reader_contents), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, m.heightIn(min = 48.dp), contentPadding = padding) {
+            OutlinedButton(onClick = { controller.pane = ReaderPane.Notebook; controller.chromeVisible = false }, shapes = ButtonDefaults.shapes(), m.heightIn(min = 48.dp), contentPadding = padding) {
                 if (stacked) Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, Modifier.size(24.dp))
                 Text(stringResource(R.string.reader_notebook), Modifier.padding(start = if (stacked) 8.dp else 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -394,13 +394,13 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                 Icon(bookmarkIcon, null, Modifier.size(24.dp))
                 Text(stringResource(if (bookmarked) R.string.bookmark_remove_short else R.string.bookmark_short), Modifier.padding(start = 8.dp))
             }
-            if (bookmarked) FilledTonalButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = colors, content = content)
-            else OutlinedButton(onClick = onToggleBookmark, Modifier.fillMaxWidth().heightIn(min = 48.dp), content = content)
+            if (bookmarked) FilledTonalButton(onClick = onToggleBookmark, shapes = ButtonDefaults.shapes(), Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = colors, content = content)
+            else OutlinedButton(onClick = onToggleBookmark, shapes = ButtonDefaults.shapes(), Modifier.fillMaxWidth().heightIn(min = 48.dp), content = content)
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             buttons(Modifier.weight(1f))
             // Outlined when off, filled primary when set: the fill itself says "this page is bookmarked".
             OutlinedIconToggleButton(
-                bookmarked, { onToggleBookmark() }, Modifier.size(48.dp),
+                bookmarked, { onToggleBookmark() }, shapes = IconButtonDefaults.toggleableShapes(), Modifier.size(48.dp),
                 colors = IconButtonDefaults.outlinedIconToggleButtonColors(
                     checkedContainerColor = MaterialTheme.colorScheme.primary, checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
@@ -610,7 +610,7 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                     scope.launch {
                         if (snackbar.showSnackbar(deletedLabel, undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) controller.book.annotations.restoreHighlight(active)
                     }
-                }) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight)) }
+                }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight)) }
             }
             // An opened highlight's note reads right here; tapping it edits.
             active?.note?.let { note ->

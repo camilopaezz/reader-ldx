@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Delete
@@ -31,6 +30,7 @@ import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -50,16 +50,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.StoredBook
+import co.camilo.readerldx.ui.common.DockPrimaryButton
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
+import co.camilo.readerldx.ui.common.Morph
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.MenuAction
@@ -94,30 +94,22 @@ fun ShelfScreen(
         ScrollEdgeBand(top = true, visible = canScrollBack, height = bars.calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + DockClearance + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
         Row(Modifier.align(Alignment.TopEnd).floatingHeaderPadding(), horizontalArrangement = Arrangement.End) {
-            GlassSurface {
+            GlassSurface(morph = Morph.TopBar) {
                 Row {
-                    IconButton(onClick = onDictionary, modifier = Modifier.size(GlassTokens.HeaderHeight)) {
+                    IconButton(onClick = onDictionary, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) {
                         Icon(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.dictionary))
                     }
-                    IconButton(onClick = onSettings, modifier = Modifier.size(GlassTokens.HeaderHeight)) {
+                    IconButton(onClick = onSettings, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(GlassTokens.HeaderHeight)) {
                         Icon(Icons.Outlined.Settings, stringResource(R.string.settings))
                     }
                 }
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).floatingBottomPadding(), contentAlignment = Alignment.Center) {
-            GlassSurface { Row(verticalAlignment = Alignment.CenterVertically) {
+            GlassSurface(morph = Morph.Dock, morphAlignment = Alignment.Center) { Row(verticalAlignment = Alignment.CenterVertically) {
                 // The primary gives up width first, so the libraries button stays in the dock at any text size.
-                Surface(
-                    onClick = onPick, modifier = Modifier.weight(1f, fill = false).padding(6.dp).semantics { role = Role.Button }, shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.FileOpen, null)
-                        Text(stringResource(R.string.open_book), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                IconButton(onClick = onLibraries, modifier = Modifier.padding(end = 4.dp).size(48.dp)) { Icon(Icons.Outlined.LocalLibrary, stringResource(R.string.libraries)) }
+                DockPrimaryButton(Icons.Outlined.FileOpen, stringResource(R.string.open_book), onPick, Modifier.weight(1f, fill = false), singleLine = true)
+                IconButton(onClick = onLibraries, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(end = 4.dp).size(48.dp)) { Icon(Icons.Outlined.LocalLibrary, stringResource(R.string.libraries)) }
             } }
         }
         GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = DockClearance))
