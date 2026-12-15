@@ -42,6 +42,9 @@ class Settings(context: Context) {
         private set
     var animatePageTurns by mutableStateOf(prefs.getBoolean("animatePageTurns", true))
         private set
+    /** Whether glass controls blur what scrolls behind them (API 31+); off, they draw a solid fill. */
+    var glassBlur by mutableStateOf(prefs.getBoolean("glassBlur", true))
+        private set
     /** Package of the AI app Look up's "Ask" row sends to; null until the reader picks one, [AskEachTime] for a menu every time. */
     var askAi by mutableStateOf(prefs.getString("askAi", null))
         private set
@@ -61,6 +64,7 @@ class Settings(context: Context) {
     fun updateProgressMode(v: ProgressMode) { progressMode = v; prefs.edit().putString("progressMode", v.name).apply() }
     fun updateWikipedia(v: Boolean) { wikipedia = v; prefs.edit().putBoolean("wikipedia", v).apply() }
     fun updateAskAi(v: String?) { askAi = v; prefs.edit().putString("askAi", v).apply() }
+    fun updateGlassBlur(v: Boolean) { glassBlur = v; prefs.edit().putBoolean("glassBlur", v).apply() }
     fun updateAnimatePageTurns(v: Boolean) { animatePageTurns = v; prefs.edit().putBoolean("animatePageTurns", v).apply() }
 
     /**

@@ -2,7 +2,11 @@ package co.camilo.readerldx.ui.common
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -60,16 +64,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -83,7 +89,6 @@ object GlassTokens {
     const val TintAlpha = .60f
     /** Large sheets over dense text: enough tint that blurred glyphs don't show as smudges. */
     const val SheetTintAlpha = .80f
-    const val FallbackTintAlpha = .94f
     val HeaderHeight = 52.dp
     val Gutter = 20.dp
     val HeaderTop = 16.dp
@@ -99,6 +104,35 @@ object GlassTokens {
     const val ShortWindowDp = 480
 }
 
+/** Every effect samples at this scale (about 2.6 % of the pixels); Haze's default blurs at full resolution. */
+val GlassInputScale = HazeInputScale.Fixed(.16f)
+
+/** Marks a live glass effect, so the glass effect test can find and count them (docs/performance). */
+val GlassEffectKey = SemanticsPropertyKey<Unit>("GlassEffect")
+
+/** The app's blur switch (Settings → Glass blur). Off, every control draws its solid fill and no screen has a source. */
+val LocalBlurAllowed = compositionLocalOf { true }
+
+/**
+ * Glass draws solid where it would fade through partial alpha (a crossfade, a covered or leaving screen): a
+ * half-transparent blur shows the sharp content through it as doubled text, and a solid fill costs no blur.
+ */
+val LocalGlassSolid = compositionLocalOf { false }
+
+/** Glass inside [content] draws solid while this scope's transition runs (see [LocalGlassSolid]). */
+@Composable
+fun Transition<*>.SolidWhileRunning(content: @Composable () -> Unit) {
+    val solid = LocalGlassSolid.current || currentState != targetState
+    CompositionLocalProvider(LocalGlassSolid provides solid, content = content)
+}
+
+/** Glass inside [content] draws solid while this visibility scope is leaving, so an exit fade never doubles text. */
+@Composable
+fun Transition<EnterExitState>.SolidWhileLeaving(content: @Composable () -> Unit) {
+    val solid = LocalGlassSolid.current || targetState == EnterExitState.PostExit
+    CompositionLocalProvider(LocalGlassSolid provides solid, content = content)
+}
+
 val LocalBackdrop = compositionLocalOf<HazeState?> { null }
 val LocalFloatingInsets = compositionLocalOf { WindowInsets(0, 0, 0, 0) }
 
@@ -106,13 +140,15 @@ val DefaultFloatingInsets: WindowInsets
     @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
 
 /**
- * The content slot is the only blur source. Controls passed in [controls] draw as siblings above it,
- * so nothing feeds back into its own blur.
+ * The content slot is the screen's only blur source, attached only while blur is on and something can sample it
+ * (not while the screen is covered, morphing or drawn solid). Controls passed in [controls] draw as siblings above
+ * it, so nothing feeds back into its own blur. [backdrop]'s `blurEnabled` is the screen's one blur switch: API 31+
+ * and [LocalBlurAllowed].
  */
 @Composable
 fun GlassScaffold(
     modifier: Modifier = Modifier,
-    backdrop: HazeState = rememberHazeState(),
+    backdrop: HazeState = rememberHazeState(blurEnabled = Build.VERSION.SDK_INT >= 31 && LocalBlurAllowed.current),
     insets: WindowInsets = DefaultFloatingInsets,
     background: Color = MaterialTheme.colorScheme.surface,
     controls: @Composable BoxScope.() -> Unit = {},
@@ -124,7 +160,8 @@ fun GlassScaffold(
         LocalContentColor provides MaterialTheme.colorScheme.contentColorFor(background),
     ) {
         Box(modifier.fillMaxSize().background(background)) {
-            Box(Modifier.fillMaxSize().hazeSource(backdrop)) { content() }
+            val source = backdrop.blurEnabled && !LocalCovered.current && !LocalGlassSolid.current && !isMorphing()
+            Box(Modifier.fillMaxSize().then(if (source) Modifier.hazeSource(backdrop) else Modifier)) { content() }
             controls()
         }
     }
@@ -145,7 +182,9 @@ fun GlassSurface(
     content: @Composable () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    val source = if (blurred && !isMorphing()) LocalBackdrop.current else null
+    val source = if (blurred && !LocalGlassSolid.current && !LocalCovered.current && !isMorphing()) {
+        LocalBackdrop.current?.takeIf { it.blurEnabled } // the scaffold's one blur switch
+    } else null
     val rim = remember(c.surface, c.surfaceContainerHigh, c.outlineVariant) {
         Brush.verticalGradient(listOf(
             lerp(c.surfaceContainerHigh, Color.White, .55f).copy(alpha = if (c.surface.luminance() < .5f) .55f else .85f),
@@ -158,8 +197,9 @@ fun GlassSurface(
         tint = HazeTint(c.surfaceContainerHigh.copy(alpha = tintAlpha)),
         blurRadius = GlassTokens.BlurRadius,
         noiseFactor = 0f,
-        fallbackTint = HazeTint(c.surfaceContainerHigh.copy(alpha = GlassTokens.FallbackTintAlpha)),
-    )) else Modifier
+    )) { inputScale = GlassInputScale }
+        .semantics { this[GlassEffectKey] = Unit }
+    else Modifier
     Surface(
         modifier = (if (morph != null) modifier.morph(morph) else modifier).then(effect),
         shape = shape,
@@ -170,31 +210,23 @@ fun GlassSurface(
     )
 }
 
-/** Uniform blur faded by a mask to the outer half, under a surface scrim. Passes touches through. */
+/**
+ * A `surface` gradient scrim, no blur, softening content as it passes under floating controls: opaque at the outer
+ * edge, 90 % at the middle, clear at the inner edge. Passes touches through, fades in the draw layer and leaves
+ * composition once faded out, so it never recomposes per frame.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ScrollEdgeBand(top: Boolean, visible: Boolean, height: Dp, modifier: Modifier = Modifier, blurred: Boolean = true) {
-    val alpha by animateFloatAsState(if (visible) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "edgeBand")
-    val backdrop = LocalBackdrop.current
-    if (alpha <= 0f) return
+fun ScrollEdgeBand(top: Boolean, visible: Boolean, height: Dp, modifier: Modifier = Modifier) {
     val surface = MaterialTheme.colorScheme.surface
-    // Unblurred where the band sits inside the backdrop it would blur (the reader overlay).
-    val effect = if (blurred && backdrop != null && Build.VERSION.SDK_INT >= 31) Modifier.hazeEffect(backdrop, HazeStyle(
-        backgroundColor = surface, tint = HazeTint(Color.Transparent), blurRadius = GlassTokens.BlurRadius, noiseFactor = 0f,
-    )) {
-        this.alpha = alpha
-        mask = Brush.verticalGradient(*if (top) arrayOf(0f to Color.Black, .5f to Color.Transparent)
-            else arrayOf(.5f to Color.Transparent, 1f to Color.Black))
-    } else Modifier
-    // Without blur the scrim alone has to turn passing text into soft color, so it holds longer and stronger.
-    val mid = if (effect === Modifier) .9f else .6f
-    val stop = if (effect === Modifier) .5f else .35f
-    val scrim = Brush.verticalGradient(*if (top) arrayOf(
-        0f to surface.copy(alpha = alpha), stop to surface.copy(alpha = mid * alpha), 1f to Color.Transparent,
-    ) else arrayOf(
-        0f to Color.Transparent, (1f - stop) to surface.copy(alpha = mid * alpha), 1f to surface.copy(alpha = alpha),
-    ))
-    Box(modifier.fillMaxWidth().height(height).clip(RectangleShape).then(effect).background(scrim))
+    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val brush = remember(surface, top) {
+        if (top) Brush.verticalGradient(0f to surface, .5f to surface.copy(alpha = .9f), 1f to Color.Transparent)
+        else Brush.verticalGradient(0f to Color.Transparent, .5f to surface.copy(alpha = .9f), 1f to surface)
+    }
+    AnimatedVisibility(visible, modifier, enter = fadeIn(fade), exit = fadeOut(fade)) {
+        Box(Modifier.fillMaxWidth().height(height).background(brush))
+    }
 }
 
 @Composable

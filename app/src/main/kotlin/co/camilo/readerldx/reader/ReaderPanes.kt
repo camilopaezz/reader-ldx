@@ -116,7 +116,7 @@ import co.camilo.readerldx.ui.common.FloatingSearchHeader
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassTokens
-import co.camilo.readerldx.ui.common.LocalBackdrop
+import co.camilo.readerldx.ui.common.LocalGlassSolid
 import co.camilo.readerldx.ui.common.MenuAction
 import co.camilo.readerldx.ui.common.OverflowMenu
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
@@ -149,10 +149,10 @@ internal fun PaneList(
         if (!inline) ScrollEdgeBand(top = true, visible = canScrollBack, height = top + GlassTokens.EdgeBandExtra,
             modifier = Modifier.align(Alignment.TopCenter))
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bottom + GlassTokens.EdgeBandExtra,
-            modifier = Modifier.align(Alignment.BottomCenter), blurred = !inline)
+            modifier = Modifier.align(Alignment.BottomCenter))
         // Keep the text field mounted when the keyboard opens so focus and composing text survive.
         Box(Modifier.align(Alignment.TopCenter).onSizeChanged { height = it.height }) {
-            CompositionLocalProvider(LocalBackdrop provides if (inline) null else LocalBackdrop.current) { header() }
+            CompositionLocalProvider(LocalGlassSolid provides (inline || LocalGlassSolid.current)) { header() }
         }
         if (snackbar != null) GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }) {
