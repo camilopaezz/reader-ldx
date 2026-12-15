@@ -14,6 +14,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -53,7 +55,11 @@ class GlassBudgetTest {
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit()
         // Enough books that the shelf scrolls, each a different file so each is its own book.
         if (app.store.recent().none { it.title.startsWith(BookPrefix) }) runBlocking {
-            repeat(12) { i -> app.store.adopt(epub("$BookPrefix ${i + 1}", chapters = if (i == 0) 3 else 1), "budget-$i.epub") }
+            // A book reaches the shelf once it has been opened.
+            repeat(12) { i ->
+                val file = app.store.adopt(epub("$BookPrefix ${i + 1}", chapters = if (i == 0) 3 else 1), "budget-$i.epub")
+                app.store.open(file).getOrThrow().content.publication.close()
+            }
         }
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
@@ -73,7 +79,8 @@ class GlassBudgetTest {
         back()
 
         open(R.string.dictionary)
-        checkScreen("dictionary", expected = 1, scroll = false)
+        // The search field takes focus; with the keyboard up the header drops inline and solid (no effect).
+        checkScreen("dictionary", expected = if (keyboardOpen()) 0 else 1, scroll = false)
         back()
 
         open(R.string.libraries)
@@ -81,7 +88,7 @@ class GlassBudgetTest {
         back()
 
         // Reader: the page alone draws no glass (hidden chrome leaves composition).
-        compose.onAllNodesWithText("$BookPrefix 1").onFirst().performClick()
+        compose.onAllNodesWithText(BookPrefix, substring = true).onFirst().performClick()
         // The shelf has gone once its settings button has.
         compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription(string(R.string.settings)).fetchSemanticsNodes().isEmpty() }
         checkScreen("reader page", expected = 0, scroll = false)
@@ -108,6 +115,16 @@ class GlassBudgetTest {
     private fun back() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { scenarioActivity()?.onBackPressedDispatcher?.onBackPressed() }
         compose.waitForIdle()
+    }
+
+    private fun keyboardOpen(): Boolean {
+        compose.waitForIdle()
+        var open = false
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = scenarioActivity()?.window?.decorView
+            open = view?.let { ViewCompat.getRootWindowInsets(it)?.isVisible(WindowInsetsCompat.Type.ime()) } == true
+        }
+        return open
     }
 
     private fun scenarioActivity(): MainActivity? {
