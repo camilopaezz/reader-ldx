@@ -88,6 +88,7 @@ import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.Morph
 import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
+import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.SegmentedGroupGap
 import co.camilo.readerldx.ui.common.SegmentedRow
 import co.camilo.readerldx.ui.common.crossfadeTransition
@@ -237,7 +238,7 @@ fun CatalogScreen(
     GlassScaffold(controls = {
         ScrollEdgeBand(top = true, visible = canScrollBack, height = top + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))
-        AnimatedContent(searching, Modifier.align(Alignment.TopCenter), transitionSpec = crossfadeTransition(), label = "search header") { inSearch ->
+        AnimatedContent(searching, Modifier.align(Alignment.TopCenter), transitionSpec = crossfadeTransition(), label = "search header") { inSearch -> transition.SolidWhileRunning {
             // Only the header being shown morphs into the next screen's, even mid-crossfade.
             val morph = if (inSearch == searching) Morph.TopBar else null
             if (inSearch) {
@@ -254,7 +255,7 @@ fun CatalogScreen(
                     IconButton(onClick = { searching = true }, shapes = IconButtonDefaults.shapes(), Modifier.size(48.dp)) { Icon(Icons.Outlined.Search, stringResource(R.string.search_library, server.name)) }
                 }} else null,
             )
-        }
+        } }
         GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         GlassSheet(selected != null, onDismiss = { selectedId = null }, dismissLabel = stringResource(R.string.close)) {
             if (selected != null) key(selected.id, downloadedVersion) {
