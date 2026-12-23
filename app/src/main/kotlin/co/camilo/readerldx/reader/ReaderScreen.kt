@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -50,7 +53,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
@@ -78,6 +85,7 @@ import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.LocalCovered
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import co.camilo.readerldx.ui.theme.SepiaColors
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 
@@ -90,6 +98,9 @@ private val PageMarginBottom = 40.dp
 
 /** Left and right tap zones turn pages; the middle toggles chrome (override 6). */
 const val TapEdgeFraction = .3f
+
+/** Per second, as the finger lifts: slower is a drag, not a flick. The same speed the pager goes by. */
+private val FlickSpeed = 400.dp
 
 /** How far from a link a tap still follows it: a note call is a superscript digit or two. */
 private val LinkSlop = 12.dp
@@ -310,7 +321,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                         )
                 }
                 HorizontalPager(
-                    pagerState, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it },
+                    pagerState, Modifier.fillMaxSize().turnsWhileSliding(controller, pagerState), beyondViewportPageCount = 1, key = { it },
                     userScrollEnabled = controller.selection == null,
                 ) { index ->
                     val page = pages[index]
@@ -328,6 +339,43 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 ProgressFooter(controller, theme, pages, pagerState.currentPage, Modifier.align(Alignment.BottomCenter).padding(bottom = safe.calculateBottomPadding()))
             }
         }
+    }
+}
+
+/**
+ * An edge tap or a flick while a page still slides turns one more page from where that slide was heading. The pager
+ * takes the touch as a finger catching the slide, and it has to: it may be the start of a drag. So this only
+ * watches, and turns once a quick touch lifts; one that stays down or lifts without speed is a drag, and the pager's alone.
+ */
+private fun Modifier.turnsWhileSliding(controller: ReaderController, pager: PagerState): Modifier = pointerInput(controller, pager) {
+    awaitEachGesture {
+        // Before the pager sees the touch and stops the slide.
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (!pager.isScrollInProgress) return@awaitEachGesture
+        val heading = controller.heading ?: return@awaitEachGesture
+        val velocity = VelocityTracker().apply { addPointerInputChange(down) }
+        val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            var change: PointerInputChange?
+            do {
+                change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                change?.let(velocity::addPointerInputChange)
+            } while (change?.pressed == true)
+            change
+        } ?: return@awaitEachGesture
+        val moved = up.position - down.position
+        val fraction = down.position.x / size.width
+        val delta = when {
+            moved.getDistance() > viewConfiguration.touchSlop -> {
+                val speed = velocity.calculateVelocity().x
+                if (abs(speed) < FlickSpeed.toPx()) return@awaitEachGesture
+                if (speed < 0) 1 else -1
+            }
+            fraction < TapEdgeFraction -> -1
+            fraction > 1 - TapEdgeFraction -> 1
+            // The middle turns nothing; the slide it stopped still finishes.
+            else -> 0
+        }
+        controller.turn(delta, caught = heading)
     }
 }
 

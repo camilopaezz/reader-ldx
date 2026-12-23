@@ -81,6 +81,14 @@ class PlatformText(val layout: TextLayoutResult) : TextBox {
     }
 }
 
+/** A list item's paragraph with its [marker] drawn at [x], in the room its first line leaves for it. */
+class MarkedText(private val box: TextBox, private val marker: TextLayoutResult, private val x: Float) : TextBox by box {
+    override fun draw(scope: DrawScope, first: Int, last: Int, color: Color) {
+        box.draw(scope, first, last, color)
+        if (first == 0) scope.drawText(marker, color = color, topLeft = Offset(x, box.lineTop(0)))
+    }
+}
+
 /**
  * A paragraph set by [LineBreaker]: [pos] is every character's x as if the paragraph were one line, which
  * places lines and answers hit tests; each line is drawn from its own measure, its spaces widened or

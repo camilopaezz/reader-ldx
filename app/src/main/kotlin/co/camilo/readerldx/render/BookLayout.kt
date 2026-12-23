@@ -23,6 +23,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.AbsoluteUrl
@@ -41,6 +43,8 @@ data class TocEntry(val title: String, val depth: Int, val anchor: Anchor)
 
 /** Reads chapters, stylesheets and images out of a parsed publication. Readium does the container work. */
 private const val ParsedCharsBudget = 4_000_000
+/** Enough of a chapter file to reach its body tag and the element that wraps the text. */
+private const val ChapterHeadBytes = 16_384L
 private const val ImageBytesBudget = 48 * 1024 * 1024
 
 private val linkTag = Regex("<link[^>]+>", RegexOption.IGNORE_CASE)
@@ -151,10 +155,35 @@ class BookContent(val publication: Publication) {
         }
     }?.also { bitmap -> imageLock.withLock { images.put(href, bitmap) } }
 
-    private suspend fun read(url: Url): ByteArray? = withContext(Dispatchers.IO) {
+    /**
+     * Where the book declares notes, an index or other back matter (see [BackMatter]); empty when it declares none.
+     * Readium keeps neither the types of landmarks nor the guide, so the package and navigation documents are read here.
+     */
+    suspend fun backMatter(): List<TextSpan> = withContext(Dispatchers.Default) {
+        val chapterTypes = publication.readingOrder.map { link -> read(link.url(), ChapterHeadBytes)?.decodeToString()?.let(BackMatter::chapterTypes).orEmpty() }
+        val container = Url("META-INF/container.xml")?.let { read(it) }?.decodeToString()
+        val opfUrl = container?.let { Jsoup.parse(it, "", Parser.xmlParser()).selectFirst("rootfile[full-path]") }?.let { Url.fromDecodedPath(it.attr("full-path")) }
+        val opf = opfUrl?.let { read(it) }?.decodeToString()
+        val declared = if (opf == null) emptyList() else {
+            val nav = Jsoup.parse(opf, "", Parser.xmlParser()).selectFirst("item[properties~=(^|\\s)nav(\\s|$)]")
+                ?.let { Url(it.attr("href")) }?.let(opfUrl::resolve)
+            val landmarks = nav?.let { read(it) }?.decodeToString()?.let(BackMatter::landmarks).orEmpty()
+            landmarks.map { nav!! to it } + BackMatter.guide(opf).map { opfUrl to it }
+        }
+        BackMatter.spans(chapterTypes, declared.mapNotNull { (base, reference) ->
+            val url = Url(reference.href)?.let(base::resolve) ?: return@mapNotNull null
+            val chapter = chapterIndex(url.removeFragment().toString()) ?: return@mapNotNull null
+            // A fragment the chapter doesn't have says nothing about where the part starts.
+            val block = url.fragment?.takeIf { it.isNotEmpty() }?.let { chapter(chapter).ids[it] ?: return@mapNotNull null } ?: 0
+            BackMatter.Declared(Anchor(chapter, block, 0), reference.types)
+        })
+    }
+
+    /** The resource at [url], or just its first [limit] bytes. */
+    private suspend fun read(url: Url, limit: Long? = null): ByteArray? = withContext(Dispatchers.IO) {
         val resource = publication.get(url) ?: return@withContext null
         try {
-            resource.read().getOrElse { null }
+            resource.read(limit?.let { 0L until it }).getOrElse { null }
         } finally {
             resource.close()
         }
@@ -319,4 +348,4 @@ class BookLayout(
 }
 
 /** Bump when a change to parsing or layout moves page breaks: it invalidates every cached layout. */
-private const val LayoutVersion = 2
+private const val LayoutVersion = 3

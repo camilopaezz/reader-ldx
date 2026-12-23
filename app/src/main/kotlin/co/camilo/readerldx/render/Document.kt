@@ -65,7 +65,18 @@ data class TextBlock(
     val marginBottomEm: Float? = null,
     val fontScale: Float? = null,
     val pageBreakBefore: Boolean = false,
+    /**
+     * The list marker ("• ", "3. ") of an item whose text is in a paragraph of its own, drawn at the head of its
+     * first line. It is not part of [text], so positions in the paragraph are the same with or without it.
+     */
+    val marker: String? = null,
 ) : Block
+
+/**
+ * Stands before a [TextBlock] that carries a [TextBlock.marker] and takes no space. The marker used to be a block
+ * here; keeping its place keeps saved positions, highlights and bookmarks on the text they were made on.
+ */
+data object MarkerBlock : Block
 
 /** [src] is publication-absolute after [BookContent] resolves it. */
 data class ImageBlock(val src: String, val alt: String?, val pageBreakBefore: Boolean = false) : Block
@@ -139,16 +150,39 @@ object ChapterParser {
         /** Inline styles still open; a block or image inside them splits the run and the next one reopens them. */
         private val openStyles = ArrayList<SpanStyle>()
 
+        /** Length of the list marker the current run opens with. */
+        private var markerLength = 0
+        /** The marker of the item being read, as a block of its own, until the item's first text takes it. */
+        private var heldMarker: TextBlock? = null
+
+        /** Nothing came to share the held marker's line (an image did, or the item ended): it stands alone. */
+        private fun releaseMarker() {
+            val held = heldMarker ?: return
+            heldMarker = null
+            blocks[blocks.lastIndex] = held
+            if (held.pageBreakBefore) pendingBreak = false
+        }
+
         fun flush() {
             val text = builder.toAnnotatedString()
-            if (text.text.isNotBlank()) {
+            if (markerLength > 0 && text.text.substring(markerLength).isBlank()) {
+                val held = text.subSequence(0, text.text.trimEnd().length)
+                heldMarker = TextBlock(
+                    held, context.kind, context.align, context.textIndentEm, false, context.indentEm,
+                    context.marginTopEm, context.marginBottomEm, context.fontScale, pendingBreak,
+                )
+                blocks += MarkerBlock
+            } else if (text.text.isNotBlank()) {
+                val marker = heldMarker
+                heldMarker = null
                 val final = text.subSequence(0, text.text.trimEnd().length)
                 val previous = blocks.lastOrNull()
                 val conventional = context.kind == BlockKind.Body && context.align == null &&
                     previous is TextBlock && previous.kind == BlockKind.Body && previous.align == null
                 blocks += TextBlock(
                     final, context.kind, context.align, context.textIndentEm, conventional, context.indentEm,
-                    context.marginTopEm, context.marginBottomEm, context.fontScale, context.pageBreakBefore || pendingBreak,
+                    listOfNotNull(context.marginTopEm, marker?.marginTopEm).maxOrNull(), context.marginBottomEm, context.fontScale,
+                    context.pageBreakBefore || pendingBreak, marker?.let { "${it.text.text} " },
                 )
                 pendingBreak = false
                 // Margins and breaks belong to the first block an element produces.
@@ -156,6 +190,7 @@ object ChapterParser {
             }
             builder = AnnotatedString.Builder()
             openStyles.forEach { builder.pushStyle(it) }
+            markerLength = 0
             pendingSpace = false
             lastChar = null
         }
@@ -178,7 +213,7 @@ object ChapterParser {
             if (id != null && isNote(el)) noteIds += id
             when (tag) {
                 "br" -> { builder.append('\n'); lastChar = '\n'; pendingSpace = false; return }
-                "hr" -> { flush(); blocks += RuleBlock; return }
+                "hr" -> { flush(); releaseMarker(); blocks += RuleBlock; return }
                 "svg" -> {
                     // Covers are often an SVG wrapper around one <image>; other SVG drawings are not supported yet.
                     el.getElementsByTag("image").forEach { element(it, ctx) }
@@ -188,6 +223,7 @@ object ChapterParser {
                     val src = el.attr("src").ifEmpty { el.attr("xlink:href").ifEmpty { el.attr("href") } }
                     if (src.isNotEmpty()) {
                         flush()
+                        releaseMarker()
                         blocks += ImageBlock(src, el.attr("alt").ifBlank { null }, pendingBreak || breakBefore(props))
                         pendingBreak = false
                     }
@@ -248,12 +284,16 @@ object ChapterParser {
             }
             context = ctx
             if (tag == "li") {
-                val number = el.elementSiblingIndex() + 1
-                builder.append(if (parent.listOrdered) "$number. " else "• ")
+                releaseMarker()
+                val first = el.parent()?.attr("start")?.trim()?.toIntOrNull() ?: 1
+                val marker = if (parent.listOrdered) "${first + el.elementSiblingIndex()}. " else "• "
+                builder.append(marker)
+                markerLength = builder.length
                 lastChar = ' '
             }
             el.childNodes().forEach { walk(it, ctx) }
             flush()
+            if (tag == "li") releaseMarker()
             // A bottom margin belongs to the last block an element produced.
             if (ctx.marginBottomEm != null) (blocks.lastOrNull() as? TextBlock)?.let { blocks[blocks.lastIndex] = it.copy(marginBottomEm = ctx.marginBottomEm) }
             context = parent.copy(marginTopEm = null, marginBottomEm = parent.marginBottomEm, pageBreakBefore = false)

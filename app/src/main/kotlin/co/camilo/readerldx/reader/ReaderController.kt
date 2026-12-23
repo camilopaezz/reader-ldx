@@ -5,6 +5,8 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -21,6 +23,7 @@ import co.camilo.readerldx.book.ProgressMode
 import co.camilo.readerldx.book.ReadingPosition
 import co.camilo.readerldx.book.Settings
 import co.camilo.readerldx.render.Anchor
+import co.camilo.readerldx.render.BackMatter
 import co.camilo.readerldx.render.BookLayout
 import co.camilo.readerldx.render.Chapter
 import co.camilo.readerldx.render.ImageItem
@@ -37,6 +40,8 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -98,6 +103,7 @@ class ReaderController(
     private var pagerPages: List<Page>? by mutableStateOf(null)
 
     fun attach(state: PagerState, list: List<Page>) {
+        if (state !== pager) turning = null
         pager = state
         pagerPages = list
     }
@@ -212,12 +218,38 @@ class ReaderController(
         scope.launch { pager?.scrollToPage(origin) }
     }
 
-    fun turn(delta: Int) {
+    /** Where the turn under way is heading; null once it lands or a drag or jump takes over from it. */
+    private var turning: Turn? by mutableStateOf(null)
+
+    /** The page the pager shows, or the one it is sliding to. */
+    val heading: Int? get() = turning?.target ?: pager?.targetPage
+
+    private class Turn(val target: Int)
+
+    /**
+     * Turns [delta] pages. A turn made during the previous one's slide counts from where that one is heading:
+     * the pager's own current page only changes halfway through the slide. [caught] is where the slide was
+     * heading when the finger that asks for this turn stopped it.
+     */
+    fun turn(delta: Int, caught: Int? = null) {
         val pager = pager ?: return
-        val target = (pager.currentPage + delta).coerceIn(0, (pages?.size ?: 1) - 1)
-        if (target == pager.currentPage) return
+        val from = caught ?: heading ?: return
+        val target = (from + delta).coerceIn(0, (pages?.size ?: 1) - 1)
+        if (target == from && caught == null) return
+        val turn = Turn(target)
+        turning = turn
         scope.launch {
-            if (settings.animatePageTurns) pager.animateScrollToPage(target, animationSpec = PageTurnSpec) else pager.scrollToPage(target)
+            try {
+                if (caught != null) {
+                    // The pager answers that finger's lift with a slide of its own; this turn has to come after it.
+                    withFrameNanos {}
+                    if (turning !== turn) return@launch
+                }
+                if (settings.animatePageTurns) pager.animateScrollToPage(target, animationSpec = PageTurnSpec) else pager.scrollToPage(target)
+            } finally {
+                // The next turn cancels this one and is already heading further on.
+                if (turning === turn) turning = null
+            }
         }
     }
 
@@ -357,6 +389,7 @@ class ReaderController(
             if (trimmed.isEmpty()) continue
             val lead = kept.text.indexOf(trimmed)
             if (length > 0) append("\n\n")
+            (chapter.blocks[b] as TextBlock).marker?.let(::append)
             append(kept.subSequence(lead, lead + trimmed.length))
         }
     }
@@ -463,19 +496,19 @@ class ReaderController(
                     val chapter = book.content.chapter(c)
                     chapter.blocks.forEachIndexed { b, block ->
                         val text = (block as? TextBlock)?.text?.text ?: return@forEachIndexed
-                        var i = text.indexOf(needle, ignoreCase = true)
-                        while (i >= 0 && out.size < MaxSearchResults) {
+                        for (match in FoldedText(text).matches(needle).take(MaxSearchResults - out.size)) {
+                            val i = match.first
+                            val end = match.last + 1
                             // Snippets start and end on word boundaries.
                             var s = (i - 50).coerceAtLeast(0)
                             if (s > 0) text.indexOf(' ', s).let { sp -> if (sp in s until i) s = sp + 1 }
-                            var e = (i + needle.length + 70).coerceAtMost(text.length)
-                            if (e < text.length) text.lastIndexOf(' ', e).let { sp -> if (sp > i + needle.length) e = sp }
+                            var e = (end + 70).coerceAtMost(text.length)
+                            if (e < text.length) text.lastIndexOf(' ', e).let { sp -> if (sp > end) e = sp }
                             out += SearchResult(
-                                TextSpan(Anchor(c, b, i), Anchor(c, b, i + needle.length)), chapterTitle(c),
-                                (if (s > 0) "…" else "") + text.substring(s, i), text.substring(i, i + needle.length),
-                                text.substring(i + needle.length, e) + if (e < text.length) "…" else "",
+                                TextSpan(Anchor(c, b, i), Anchor(c, b, end)), chapterTitle(c),
+                                (if (s > 0) "…" else "") + text.substring(s, i), text.substring(i, end),
+                                text.substring(end, e) + if (e < text.length) "…" else "",
                             )
-                            i = text.indexOf(needle, i + needle.length, ignoreCase = true)
                         }
                     }
                     if (out.size >= MaxSearchResults) break
@@ -487,19 +520,25 @@ class ReaderController(
         }
     }
 
-    /** Characters left after the current page: in its chapter, and in the book (null until fully paginated). */
+    /** Notes, index and the like after the body text, where the book declares them; "time left in book" stops short of them. Null until read. */
+    var backMatter by mutableStateOf<List<TextSpan>?>(null)
+        private set
+
+    init {
+        scope.launch {
+            // It opens every chapter file, so it waits for the first page, and for the page count it is used with.
+            snapshotFlow { layout?.takeIf { it.flat != null } }.filterNotNull().first().measure(anchor.chapter)
+            backMatter = book.content.backMatter()
+        }
+    }
+
+    /** Characters left after the current page: in its chapter, and in the book's body text (null until fully paginated and [backMatter] is read). */
     fun charsLeft(list: List<Page>, index: Int): Pair<Int?, Int?> {
         val page = list.getOrNull(index) ?: return null to null
         var inChapter = page.chars / 2
         var i = index + 1
         while (i < list.size && list[i].chapter == page.chapter) inChapter += list[i++].chars
-        var inBook: Int? = null
-        if (list === layout?.flat) {
-            var total = inChapter
-            while (i < list.size) total += list[i++].chars
-            inBook = total
-        }
-        return inChapter to inBook
+        return inChapter to if (list === layout?.flat) backMatter?.let { BackMatter.charsLeft(list, index, it) } else null
     }
 
     companion object {

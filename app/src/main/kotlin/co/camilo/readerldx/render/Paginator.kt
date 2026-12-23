@@ -116,6 +116,18 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
     fun measure(block: TextBlock): TextBox {
         val w = (width - indentPx(block)).toInt().coerceAtLeast(1)
         val style = textStyle(block)
+        val marker = block.marker ?: return measure(block, style, w)
+        // The first line starts where the text would after the marker, as it does when both are in one run.
+        val markerStyle = style.copy(textIndent = TextIndent.None, textAlign = TextAlign.Start)
+        val room = measurer.measure(marker + "x", markerStyle, density = geometry.density, skipCache = true).getHorizontalPosition(marker.length, true)
+        val fontPx = with(geometry.density) { style.fontSize.toPx() }
+        val indent = style.textIndent ?: TextIndent.None
+        val first = if (indent.firstLine.isEm) indent.firstLine.value else 0f
+        val text = measure(block, style.copy(textIndent = TextIndent((first + room / fontPx).em, indent.restLine)), w)
+        return MarkedText(text, measurer.measure(marker.trimEnd(), markerStyle, density = geometry.density, skipCache = true), first * fontPx)
+    }
+
+    private fun measure(block: TextBlock, style: TextStyle, w: Int): TextBox {
         if (!justified(block) || block.text.text.any(::isRtl)) {
             // Fixed width: centred and right-aligned lines align within the page, not their own text.
             return PlatformText(measurer.measure(block.text, style, constraints = Constraints(minWidth = w, maxWidth = w), density = geometry.density, skipCache = true))
@@ -430,17 +442,21 @@ class Paginator(private val typesetter: Typesetter, private val imageSize: (src:
             y = 0f
         }
 
+        /** Where the page that opens with block [index] starts: a list item's page includes the place of its marker. */
+        fun startOf(index: Int) = Anchor(chapter.index, if (chapter.blocks.getOrNull(index - 1) == MarkerBlock) index - 1 else index, 0)
+
         chapter.blocks.forEachIndexed { index, block ->
             when (block) {
+                MarkerBlock -> Unit
                 is TextBlock -> {
-                    if (block.pageBreakBefore && y > 0f) newPage(Anchor(chapter.index, index, 0))
+                    if (block.pageBreakBefore && y > 0f) newPage(startOf(index))
                     val (before, after) = typesetter.spacing(block)
                     if (y > 0f) y += before
                     val indent = typesetter.indentPx(block)
                     val layout = typesetter.measure(block)
                     // Keep headings with what follows: start a new page if fewer than three body lines would fit after it.
-                    if (block.kind.isHeading && y > 0f && y + layout.height + 3 * em * 1.5f > height) newPage(Anchor(chapter.index, index, 0))
-                    if (items.isEmpty()) anchor = Anchor(chapter.index, index, 0)
+                    if (block.kind.isHeading && y > 0f && y + layout.height + 3 * em * 1.5f > height) newPage(startOf(index))
+                    if (items.isEmpty()) anchor = startOf(index)
                     var line = 0
                     while (line < layout.lineCount) {
                         val top = layout.lineTop(line)
@@ -453,7 +469,7 @@ class Paginator(private val typesetter: Typesetter, private val imageSize: (src:
                         // Orphan control: don't leave a single line of a multi-line paragraph at the bottom of a page.
                         val orphan = last == line && remaining > 1 && y > 0f
                         if ((!fits || orphan) && y > 0f) {
-                            newPage(Anchor(chapter.index, index, layout.lineStart(line)))
+                            newPage(if (line == 0) startOf(index) else Anchor(chapter.index, index, layout.lineStart(line)))
                             continue
                         }
                         val start = layout.lineStart(line)
