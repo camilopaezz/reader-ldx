@@ -201,9 +201,11 @@
 
     <!-- Settings -->
     <string name="settings">Settings</string>
-    <string name="colors">Colors</string>
+    <string name="colors">Appearance</string>
     <string name="material_you_colors">Material You colors</string>
     <string name="material_you_body">Use your system colors instead of Lumbre’s palette.</string>
+    <string name="glass_blur">Glass blur</string>
+    <string name="glass_blur_body">Blur the page behind floating controls. Turn off for solid controls, which use less power.</string>
     <string name="app_theme">App theme</string>
     <string name="theme_system">System default</string>
     <string name="theme_light">Light</string>

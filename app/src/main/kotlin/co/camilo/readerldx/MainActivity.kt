@@ -35,7 +35,9 @@ import co.camilo.readerldx.remote.LibrariesScreen
 import co.camilo.readerldx.settings.SettingsScreen
 import co.camilo.readerldx.shelf.ShelfScreen
 import co.camilo.readerldx.ui.common.LocalScreenScope
+import co.camilo.readerldx.ui.common.LocalBlurAllowed
 import co.camilo.readerldx.ui.common.LocalSharedTransitionScope
+import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.screenTransition
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import java.io.File
@@ -90,7 +92,7 @@ class MainActivity : ComponentActivity() {
                 incoming.collect { uri -> if (uri != null) { incoming.value = null; importUri(uri) } }
             }
 
-            ReaderLdxTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) {
+            ReaderLdxTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) { CompositionLocalProvider(LocalBlurAllowed provides settings.glassBlur) {
                 val book = open
                 if (book != null) {
                     // The publication holds the EPUB open; it closes when the reader leaves or the activity goes.
@@ -105,7 +107,8 @@ class MainActivity : ComponentActivity() {
                     screen, label = "screen",
                     // Screens are declared shallow to deep, so a deeper one slides in from the end and Back reverses it.
                     transitionSpec = screenTransition { targetState.ordinal > initialState.ordinal },
-                ) { shown -> CompositionLocalProvider(LocalScreenScope provides this) { when {
+                // Screens fade while they slide, so their glass draws solid until the change settles.
+                ) { shown -> CompositionLocalProvider(LocalScreenScope provides this) { transition.SolidWhileRunning { when {
                     shown == Screen.Dictionary -> DictionaryScreen(settings.dictionaries) { screen = Screen.Shelf }
                     shown == Screen.Settings -> SettingsScreen(settings) { screen = Screen.Shelf }
                     shown == Screen.Libraries -> LibrariesScreen(
@@ -136,8 +139,8 @@ class MainActivity : ComponentActivity() {
                         onSettings = { screen = Screen.Settings },
                         onLibraries = { screen = Screen.Libraries },
                     )
-                } } } } }
-            }
+                } } } } } }
+            } }
         }
     }
 

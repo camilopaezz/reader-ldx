@@ -151,6 +151,7 @@ import co.camilo.readerldx.ui.common.FloatingHeader
 import co.camilo.readerldx.ui.common.GlassSheet
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassSurface
+import co.camilo.readerldx.ui.common.SolidWhileLeaving
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.SheetExitMillis
@@ -166,6 +167,7 @@ import kotlinx.coroutines.launch
 fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, highlights: List<Highlight>, pagePadding: PaddingValues, onClose: () -> Unit, onDictionary: (String, String) -> Unit) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val scale = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val snackbar = remember { SnackbarHostState() }
     var panelHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -178,23 +180,21 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
 
     // Behind the header and panel the page fades out, so lines under them aren't cut in half.
     val statusTop = with(density) { WindowInsets.systemBars.getTop(this).toDp() }
-    val fade by animateFloatAsState(if (controller.chromeVisible) 1f else 0f, effects, label = "chromeFade")
-    if (fade > 0f) {
-        val bg = theme.background
-        Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(statusTop + 120.dp).graphicsLayer { alpha = fade }
-                .background(Brush.verticalGradient(0f to bg, .55f to bg.copy(alpha = .85f), 1f to bg.copy(alpha = 0f))),
-        )
-        if (pages != null) Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(density) { panelHeight.toDp() } + 40.dp).graphicsLayer { alpha = fade }
-                .background(Brush.verticalGradient(0f to bg.copy(alpha = 0f), .3f to bg.copy(alpha = .85f), 1f to bg)),
-        )
+    // Scrims, not glass: they fade in the draw layer and leave composition once hidden.
+    val bg = theme.background
+    val topScrim = remember(bg) { Brush.verticalGradient(0f to bg, .55f to bg.copy(alpha = .85f), 1f to bg.copy(alpha = 0f)) }
+    val bottomScrim = remember(bg) { Brush.verticalGradient(0f to bg.copy(alpha = 0f), .3f to bg.copy(alpha = .85f), 1f to bg) }
+    AnimatedVisibility(controller.chromeVisible, Modifier.align(Alignment.TopCenter), enter = fadeIn(effects), exit = fadeOut(effects)) {
+        Box(Modifier.fillMaxWidth().height(statusTop + 120.dp).background(topScrim))
+    }
+    AnimatedVisibility(controller.chromeVisible && pages != null, Modifier.align(Alignment.BottomCenter), enter = fadeIn(effects), exit = fadeOut(effects)) {
+        Box(Modifier.fillMaxWidth().height(with(density) { panelHeight.toDp() } + 40.dp).background(bottomScrim))
     }
 
+    // Glass slides in and out without fading: a half-transparent blur shows the sharp page through it (doubled text).
     AnimatedVisibility(
         controller.chromeVisible, Modifier.align(Alignment.TopCenter),
-        enter = fadeIn(effects) + slideInVertically(spatial) { -it / 3 },
-        exit = fadeOut(effects) + slideOutVertically(spatial) { -it / 3 },
+        enter = slideInVertically(spatial) { -it }, exit = slideOutVertically(spatial) { -it },
     ) {
         FloatingHeader(controller.book.book.title, Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close_book), onClose, titleMaxLines = 2) {
             IconButton(onClick = { controller.sheet = ReaderSheet.Typography; controller.chromeVisible = false }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.TextFields, stringResource(R.string.reader_typography)) }
@@ -204,8 +204,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
 
     AnimatedVisibility(
         controller.chromeVisible && pages != null, Modifier.align(Alignment.BottomCenter).onSizeChanged { panelHeight = it.height },
-        enter = fadeIn(effects) + slideInVertically(spatial) { it / 3 },
-        exit = fadeOut(effects) + slideOutVertically(spatial) { it / 3 },
+        enter = slideInVertically(spatial) { it }, exit = slideOutVertically(spatial) { it },
     ) {
         if (pages != null) ProgressPanel(controller, currentPage, pages.size, bookmarked) { page?.let(controller::toggleBookmark) }
     }
@@ -216,8 +215,9 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
     AnimatedVisibility(
         (origin != null || searchIndex != null) && controller.selection == null && controller.sheet == ReaderSheet.None,
         Modifier.align(Alignment.BottomCenter),
-        enter = fadeIn(effects), exit = fadeOut(effects),
-    ) {
+        // Grows in like the selection menu; leaving, it draws solid for its short fade.
+        enter = scaleIn(scale, initialScale = .85f), exit = scaleOut(scale, targetScale = .9f) + fadeOut(tween(80)),
+    ) { transition.SolidWhileLeaving {
         // The panel's measured height already includes the bottom inset, so sit 12 dp above it; otherwise float above the inset.
         // Without the chrome it takes the progress line's 40 dp band (the line hides meanwhile), clear of the text.
         val safeBottom = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateBottomPadding()
@@ -256,7 +256,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
                 }
             }
         }
-    }
+    } }
 
     SelectionLayer(controller, theme, pagePadding, snackbar, rememberCoroutineScope())
 
@@ -567,12 +567,12 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
             layout(p.width, p.height) { p.place(0, y.roundToInt()) }
         },
         // Glass grows in rather than fading: a half-transparent blur shows the sharp page through it, which
-        // reads as doubled text. Leaving, only the last few frames fade.
+        // reads as doubled text. Leaving, only the last few frames fade, drawn solid.
         enter = scaleIn(spatial, initialScale = .85f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)),
         exit = scaleOut(spatial, targetScale = .9f, transformOrigin = TransformOrigin(.5f, if (placedAbove.value) 1f else 0f)) + fadeOut(tween(80)),
     ) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            SelectionMenu(controller, theme, snackbar, scope)
+            transition.SolidWhileLeaving { SelectionMenu(controller, theme, snackbar, scope) }
         }
     }
 }

@@ -87,10 +87,10 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 item {
                     SegmentedSectionLabel(stringResource(R.string.colors))
-                    ToggleGroup(listOf(Toggle(
-                        stringResource(R.string.material_you_colors), stringResource(R.string.material_you_body),
-                        settings.dynamicColor, settings::updateDynamicColor,
-                    )))
+                    ToggleGroup(listOf(
+                        Toggle(stringResource(R.string.material_you_colors), stringResource(R.string.material_you_body), settings.dynamicColor, settings::updateDynamicColor),
+                        Toggle(stringResource(R.string.glass_blur), stringResource(R.string.glass_blur_body), settings.glassBlur, settings::updateGlassBlur),
+                    ))
                 }
             }
             item {

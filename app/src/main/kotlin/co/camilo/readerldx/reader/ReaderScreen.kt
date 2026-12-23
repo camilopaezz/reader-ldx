@@ -74,6 +74,7 @@ import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageView
 import co.camilo.readerldx.render.TextSpan
 import co.camilo.readerldx.ui.common.GlassScaffold
+import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.LocalCovered
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import co.camilo.readerldx.ui.theme.SepiaColors
@@ -204,7 +205,10 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
             ) {
                 // Swallows touches the dictionary leaves unhandled, so none reach the page underneath.
                 Box(Modifier.pointerInput(Unit) {}) {
-                    shown?.let { (name, word) -> DictionaryScreen(app.settings.dictionaries, name, word) { dictionary = null } }
+                    // It fades while it slides, so its glass draws solid until it settles.
+                    transition.SolidWhileRunning {
+                        shown?.let { (name, word) -> DictionaryScreen(app.settings.dictionaries, name, word) { dictionary = null } }
+                    }
                 }
             }
         }
