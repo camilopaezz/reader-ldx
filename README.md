@@ -32,6 +32,8 @@ Requires JDK 21 and the Android SDK with platform 37.1.
 ./gradlew :app:testDebugUnitTest
 ```
 
+Debug, preview and release builds install side by side, each with its own icon and name: Lumbre (brown) is the release, Lumbre preview is blue with a PREVIEW band, and Lumbre debug is green with a DEBUG band.
+
 Signed APKs are on the [releases page](https://github.com/camilopaezz/reader-ldx/releases). To publish one, set `versionName` in `app/build.gradle.kts`, add `docs/releases/v<version>.md`, and push the tag `v<version>`. The release workflow needs the `ANDROID_SIGNING_KEYSTORE` (base64), `ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` and `ANDROID_SIGNING_KEY_PASSWORD` secrets. Tags with a suffix such as `-beta.1` publish as prereleases.
 
 Minimum Android version: 9 (API 28). Glass blur needs Android 12; older versions get a tinted fallback.
