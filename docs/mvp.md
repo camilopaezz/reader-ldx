@@ -107,7 +107,7 @@ Jellyfin 12 has no built-in OPDS; a native Jellyfin client would be the fallback
 | EPUB parsing | Readium Kotlin toolkit 3.4 (`readium-shared` + `readium-streamer`, BSD-3): container, OPF, TOC, resources. No navigator, no WebView |
 | EPUB rendering | Native: Jsoup → block model → paragraphs measured with Compose `TextMeasurer` → pages drawn on a `Canvas` |
 | Toolchain | AGP 9.5, Gradle 9.9, Kotlin 2.4, compileSdk 37.1, Compose BOM 2026.12 |
-| Storage | Books, covers and per-book annotation JSON in the app files dir; positions and settings in SharedPreferences; page layouts cached as JSON per geometry and style. A database comes with the full library |
+| Storage | Books, covers and per-book annotation JSON in the app files dir; positions and settings in SharedPreferences; page layouts cached in one checksummed binary file per book, valid for one geometry and style. A database comes with the full library |
 | Min / target SDK | 28 / latest; blur on API 31+, fallback tint below |
 | Modules | One `app` module with packages `book` (storage, positions), `render` (parser, paginator, page drawing), `reader`, `shelf`, `ui`; split into Gradle modules when build time or boundaries call for it |
 | CI | GitHub Actions: build and unit tests. Screenshot tests later |
@@ -125,8 +125,8 @@ Each chapter's XHTML becomes a list of blocks (paragraphs, headings, quotes, lis
 ## Risks (from M0)
 
 1. **Glass over the page.** Resolved: the page is plain Compose content, and the glass header and panel blur it like any other screen.
-2. **Pagination time.** Resolved in M1: the current chapter is paginated first and opens immediately (Pride and Prejudice: 0.25 s), the rest follows in parallel (864 pages in 3.1 s on the emulator), and the result is cached per geometry and style so the next open is instant.
-3. **Memory.** Resolved in M1: page lists hold only line ranges; measured paragraphs are kept for the four most recent chapters and re-measured on demand.
+2. **Pagination time.** Resolved in M1: the current chapter is paginated first and opens immediately (Pride and Prejudice: 0.25 s), the rest follows in parallel (864 pages in 3.1 s on the emulator), and the result is cached per geometry and style so the next open is instant. Since then the page being read shows before its chapter is finished, and only the blocks on it are measured; see [opening a book](performance/2026-12-23-book-open.md).
+3. **Memory.** Resolved in M1: page lists hold only line ranges; paragraphs are measured for drawing only as pages show them (plus the next few pages), and kept for the eight most recent chapters.
 4. **Page-turn feel.** The pager slide is smooth on the emulator; still to check on a mid-range physical device. Interactive page curl is not planned.
 5. **CSS coverage.** The subset above covers headings, scene breaks and poetry indentation in Standard Ebooks and Gutenberg books. Books that lean on floats, tables or absolute positioning still render plainly.
 

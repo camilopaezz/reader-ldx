@@ -74,6 +74,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import co.camilo.readerldx.App
 import co.camilo.readerldx.book.OpenBook
 import co.camilo.readerldx.book.Orientation
+import co.camilo.readerldx.render.AfterDelay
 import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.Mark
 import co.camilo.readerldx.render.Page
@@ -88,6 +89,7 @@ import co.camilo.readerldx.ui.theme.SepiaColors
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 
 /** Page turns never overshoot (override 4 in docs/android-design.md). */
 val PageTurnSpec = MotionScheme.standard().fastSpatialSpec<Float>()
@@ -101,6 +103,9 @@ const val TapEdgeFraction = .3f
 
 /** Per second, as the finger lifts: slower is a drag, not a flick. The same speed the pager goes by. */
 private val FlickSpeed = 400.dp
+
+/** Pages measured beyond the ones composed, relative to the current one: mostly forward, as people read. */
+private val PreparedPages = intArrayOf(2, 3, -2)
 
 /** How far from a link a tap still follows it: a note call is a superscript digit or two. */
 private val LinkSlop = 12.dp
@@ -117,7 +122,8 @@ private val BookmarkCorner = 56.dp
 fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as App
-    val scope = rememberCoroutineScope()
+    // The controller's work ends with its book, also when the same one is opened again over itself.
+    val scope = key(book) { rememberCoroutineScope() }
     val controller = remember(book) { ReaderController(context, book, app.settings, app.store, scope) }
     val theme = ReaderTheme.resolve(app.settings.readerTheme, systemDark)
 
@@ -282,19 +288,29 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 // Book text follows the reader's own size setting, not the system font scale (that one is for the chrome).
                 PageGeometry(IntSize(constraints.maxWidth - left - right, constraints.maxHeight - top - bottom), Density(density.density, 1f))
             }
-            LaunchedEffect(geometry, style) { controller.relayout(geometry) }
+            LaunchedEffect(controller, geometry, style) { controller.relayout(geometry) }
 
             val layout = controller.layout
             val pages = layout?.flat ?: layout?.partial
             if (layout == null || pages == null) {
-                LoadingIndicator(Modifier.align(Alignment.Center))
+                AfterDelay { LoadingIndicator(Modifier.align(Alignment.Center)) }
                 return@BoxWithConstraints
             }
-            // The pager is rebuilt when the full book replaces the first chapter, at the same page.
+            // The pager is rebuilt when the full book replaces the first chapter, at the same page. That chapter growing
+            // to its end only adds pages after these.
             key(layout, layout.flat != null) {
-                val pagerState = rememberPagerState(initialPage = controller.indexOf(controller.anchor)) { pages.size }
+                val pagerState = rememberPagerState(initialPage = controller.startPage()) { pages.size }
                 SideEffect { controller.attach(pagerState, pages) }
-                LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { controller.onSettled(it, pages) } }
+                LaunchedEffect(pagerState, pages) {
+                    controller.finishJump(pagerState)
+                    snapshotFlow { pagerState.settledPage }.collect { controller.onSettled(it, pages) }
+                }
+                // The pager composes one page each way; the next ones are measured ahead so quick turns find them ready.
+                LaunchedEffect(pagerState, pages) {
+                    snapshotFlow { pagerState.currentPage }.collectLatest { current ->
+                        for (ahead in PreparedPages) pages.getOrNull(current + ahead)?.let { layout.measure(it) }
+                    }
+                }
                 // A jump target (search hit, notebook entry) flashes, then fades so it can't pass for a selection.
                 val flash = controller.flash
                 val flashAlpha = remember { Animatable(0f) }

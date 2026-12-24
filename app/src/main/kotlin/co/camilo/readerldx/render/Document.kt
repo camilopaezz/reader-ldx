@@ -108,9 +108,21 @@ object ChapterParser {
      * self-closed page-break span then took the whole chapter with it (page breaks are skipped). So write out
      * the end tag first.
      */
-    internal fun closeSelfClosed(xhtml: String): String = selfClosedTag.replace(xhtml) { m ->
-        val tag = m.groupValues[1]
-        if (tag.lowercase() in voidTags) m.value else "<$tag${m.groupValues[2]}></$tag>"
+    internal fun closeSelfClosed(xhtml: String): String {
+        val out = StringBuilder(xhtml.length + 256)
+        var from = 0
+        // Few tags close themselves, so look for "/>" and check the tag before it rather than match at every tag.
+        var close = xhtml.indexOf("/>")
+        while (close >= 0) {
+            val open = xhtml.lastIndexOf('<', close)
+            val m = if (open >= from) selfClosedTag.matchEntire(xhtml.substring(open, close + 2)) else null
+            if (m != null && m.groupValues[1].lowercase() !in voidTags) {
+                out.append(xhtml, from, open).append('<').append(m.groupValues[1]).append(m.groupValues[2]).append("></").append(m.groupValues[1]).append('>')
+                from = close + 2
+            }
+            close = xhtml.indexOf("/>", close + 2)
+        }
+        return if (from == 0) xhtml else out.append(xhtml, from, xhtml.length).toString()
     }
 
     /** [stylesheet] loads a linked stylesheet by its href attribute (relative to the chapter). */
@@ -337,15 +349,18 @@ object ChapterParser {
 
         private fun appendText(raw: String, preformatted: Boolean) {
             if (preformatted) { builder.append(raw); lastChar = raw.lastOrNull() ?: lastChar; return }
-            for (ch in raw) {
-                if (ch.isWhitespace() && ch != ' ') {
-                    pendingSpace = true
-                } else {
-                    if (pendingSpace && lastChar != null && lastChar != '\n' && lastChar != ' ') builder.append(' ')
-                    pendingSpace = false
-                    builder.append(ch)
-                    lastChar = ch
-                }
+            // Appended in runs, not characters: single spaces between words go in with them.
+            fun collapses(ch: Char) = ch.isWhitespace() && ch != '\u00A0'
+            var i = 0
+            while (i < raw.length) {
+                if (collapses(raw[i])) { pendingSpace = true; i++; continue }
+                var end = i + 1
+                while (end < raw.length && (!collapses(raw[end]) || raw[end] == ' ' && end + 1 < raw.length && !collapses(raw[end + 1]))) end++
+                if (pendingSpace && lastChar != null && lastChar != '\n' && lastChar != ' ') builder.append(' ')
+                pendingSpace = false
+                builder.append(raw, i, end)
+                lastChar = raw[end - 1]
+                i = end
             }
         }
     }

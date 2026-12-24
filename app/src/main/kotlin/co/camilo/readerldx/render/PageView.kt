@@ -4,10 +4,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +30,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import co.camilo.readerldx.R
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** A range of book text between two anchors (end exclusive). */
 data class TextSpan(val start: Anchor, val end: Anchor) {
@@ -52,8 +56,9 @@ fun PageView(
     modifier: Modifier = Modifier,
     onLink: (PageText.PageLink) -> Unit = {},
 ) {
-    val measured by produceState<MeasuredChapter?>(null, page.chapter, layout) { value = layout.measure(page.chapter) }
-    val bitmaps by produceState<Map<String, ImageBitmap>>(emptyMap(), page) {
+    // A page already measured draws in its first frame; nothing blinks when the pager is rebuilt around it.
+    val measured by produceState(remember(page, layout) { layout.peek(page) }, page, layout) { value = layout.measure(page) }
+    val bitmaps by produceState(remember(page) { page.items.filterIsInstance<ImageItem>().mapNotNull { item -> layout.content.peekImage(item.src)?.let { item.src to it } }.toMap() }, page) {
         value = page.items.filterIsInstance<ImageItem>().mapNotNull { item -> layout.content.image(item.src, item.width.roundToInt())?.let { item.src to it } }.toMap()
     }
     val spoken = remember(page, measured) { measured?.let { PageText.of(page, it) }.orEmpty() }
@@ -69,14 +74,14 @@ fun PageView(
     }
     // A far jump can land on a chapter that is still being measured; say so instead of a blank page.
     if (measured == null) {
-        Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator(color = textColor.copy(alpha = .5f)) }
+        Box(modifier, contentAlignment = Alignment.Center) { AfterDelay { CircularProgressIndicator(color = textColor.copy(alpha = .5f)) } }
         return
     }
     Canvas(modifier.semantics { text = AnnotatedString(spoken); if (linkActions.isNotEmpty()) customActions = linkActions }) {
         val m = measured ?: return@Canvas
         for (item in page.items) when (item) {
             is TextItem -> {
-                val box = m.layouts.getOrNull(item.block) ?: continue
+                val box = m[item.block] ?: continue
                 val top = box.lineTop(item.firstLine)
                 translate(item.x, item.y - top) {
                     for (mark in marks) {
@@ -108,6 +113,16 @@ fun PageView(
     }
 }
 
+/** Shows [content] once the wait is long enough to need explaining; a book that opens at once never flashes it. */
+@Composable
+fun AfterDelay(content: @Composable () -> Unit) {
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(LoadingDelayMillis); waited = true }
+    if (waited) content()
+}
+
+private const val LoadingDelayMillis = 250L
+
 /** Text queries over a laid-out page: hit testing, word ranges, selection rectangles, plain text. */
 object PageText {
     fun of(page: Page, m: MeasuredChapter): String = page.items.filterIsInstance<TextItem>().joinToString(" ") { item ->
@@ -128,10 +143,10 @@ object PageText {
 
     /** The text position under [point] (page coordinates), snapped to the nearest line on the page. */
     fun anchorAt(page: Page, m: MeasuredChapter, point: Offset): Anchor? {
-        val items = page.items.filterIsInstance<TextItem>().filter { m.layouts.getOrNull(it.block) != null }
+        val items = page.items.filterIsInstance<TextItem>().filter { m[it.block] != null }
         if (items.isEmpty()) return null
         val item = items.minBy { item ->
-            val l = m.layouts[item.block]!!
+            val l = m[item.block]!!
             val bottom = item.y + l.lineBottom(item.lastLine) - l.lineTop(item.firstLine)
             when {
                 point.y < item.y -> item.y - point.y
@@ -139,7 +154,7 @@ object PageText {
                 else -> 0f
             }
         }
-        val l = m.layouts[item.block]!!
+        val l = m[item.block]!!
         val top = l.lineTop(item.firstLine)
         val local = Offset(point.x - item.x, (point.y - item.y + top).coerceIn(top, l.lineBottom(item.lastLine) - 1f))
         val offset = l.offsetAt(local).coerceIn(item.startChar, item.endChar)
@@ -190,7 +205,7 @@ object PageText {
         var bestDistance = Float.MAX_VALUE
         for (link in links(page, m)) for (item in page.items.filterIsInstance<TextItem>()) {
             val (s, e) = overlap(link.span, page.chapter, item) ?: continue
-            val l = m.layouts.getOrNull(item.block) ?: continue
+            val l = m[item.block] ?: continue
             val dy = item.y - l.lineTop(item.firstLine)
             for (r in l.rects(s, e)) {
                 val rect = r.translate(item.x, dy)
@@ -209,7 +224,7 @@ object PageText {
         var last: Rect? = null
         for (item in page.items.filterIsInstance<TextItem>()) {
             val (s, e) = overlap(span, page.chapter, item) ?: continue
-            val l = m.layouts.getOrNull(item.block) ?: continue
+            val l = m[item.block] ?: continue
             val dy = item.y - l.lineTop(item.firstLine)
             if (first == null) first = l.box(s).translate(item.x, dy)
             last = l.box((e - 1).coerceAtLeast(s)).translate(item.x, dy)

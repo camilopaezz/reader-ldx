@@ -7,22 +7,25 @@ import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.IntSize
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicReferenceArray
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import org.readium.r2.shared.publication.Link
@@ -58,6 +61,8 @@ class BookContent(val publication: Publication) {
         override fun sizeOf(key: Int, value: Chapter) = 1 + value.blocks.sumOf { (it as? TextBlock)?.text?.length ?: 0 }
     }
     private val chapterLock = Mutex()
+    /** One per chapter: whoever asks while it is being parsed waits for that parse instead of starting another. */
+    private val parsing = Array(chapterCount) { Mutex() }
     private val stylesheets = ConcurrentHashMap<String, String>()
     private val imageSizes = ConcurrentHashMap<String, IntSize>()
     /** Decoded images, bounded by memory. */
@@ -113,7 +118,11 @@ class BookContent(val publication: Publication) {
         return out
     }
 
-    suspend fun chapter(index: Int): Chapter = chapterLock.withLock { chapters[index] } ?: run {
+    suspend fun chapter(index: Int): Chapter = chapterLock.withLock { chapters[index] } ?: parsing[index].withLock {
+        chapterLock.withLock { chapters[index] } ?: parse(index)
+    }
+
+    private suspend fun parse(index: Int): Chapter = withContext(Dispatchers.Default) {
         val link = publication.readingOrder[index]
         val base = link.url()
         val bytes = read(base)
@@ -121,7 +130,9 @@ class BookContent(val publication: Publication) {
             val xhtml = bytes.decodeToString()
             val css = mutableMapOf<String, String?>()
             // Stylesheets are prefetched here because the parser runs synchronously.
-            linkTag.findAll(xhtml).forEach { m ->
+            // They sit in the head; the rest of a long chapter is only searched if it has one too.
+            val head = xhtml.indexOf("<body").let { if (it < 0 || xhtml.indexOf("<link", it) >= 0) xhtml else xhtml.substring(0, it) }
+            linkTag.findAll(head).forEach { m ->
                 val href = hrefAttribute.find(m.value)?.groupValues?.get(1) ?: return@forEach
                 if (!m.value.contains("stylesheet", ignoreCase = true)) return@forEach
                 val url = Url(href)?.let { base.resolve(it) } ?: return@forEach
@@ -143,6 +154,9 @@ class BookContent(val publication: Publication) {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outWidth > 0 && options.outHeight > 0) IntSize(options.outWidth, options.outHeight).also { imageSizes[href] = it } else null
     }
+
+    /** The image if it is already decoded. */
+    fun peekImage(href: String): ImageBitmap? = images[href]
 
     /** The image decoded at no less than [width] px wide, halving the source as far as that allows. */
     suspend fun image(href: String, width: Int): ImageBitmap? = imageLock.withLock { images[href] } ?: withContext(Dispatchers.IO) {
@@ -190,8 +204,22 @@ class BookContent(val publication: Publication) {
     }
 }
 
-/** A chapter with every text block measured, used to draw and hit-test its pages. */
-class MeasuredChapter(val chapter: Chapter, val layouts: Array<TextBox?>)
+/**
+ * A chapter and the text blocks measured so far, used to draw and hit-test its pages. Blocks are measured as
+ * pages need them: measuring for drawing is slow, and a long chapter has thousands of blocks.
+ */
+class MeasuredChapter(val chapter: Chapter) {
+    // Written by the drawing thread, read by the main one.
+    private val boxes = AtomicReferenceArray<TextBox?>(chapter.blocks.size)
+
+    /** The measured block, or null if it isn't text or no page has needed it yet. */
+    operator fun get(block: Int): TextBox? = if (block in 0 until boxes.length()) boxes.get(block) else null
+
+    internal operator fun set(block: Int, box: TextBox) = boxes.set(block, box)
+
+    /** Whether every text block on [page] is measured, so it can be drawn. */
+    fun covers(page: Page) = page.items.all { it !is TextItem || it.block >= chapter.blocks.size || boxes.get(it.block) != null }
+}
 
 /**
  * Every page of the book for one geometry and style. Pages are computed per chapter: the chapter being
@@ -213,49 +241,102 @@ class BookLayout(
     var chapterStarts: IntArray = IntArray(0)
         private set
 
-    /** Pages of the first chapter to finish, available before [flat]. */
+    /** Pages from the start of the chapter being read, available before [flat]: up to a little past the reader, then all of them. */
     var partial by mutableStateOf<List<Page>?>(null)
         private set
+    /** Whether [partial] reaches the end of its chapter. */
+    var partialComplete by mutableStateOf(false)
+        private set
 
-    private val drawDispatcher = Dispatchers.Default.limitedParallelism(1)
+    // Beside the default pool, not in it: paginating the book keeps that one full, and the page on screen can't wait for it.
+    private val drawDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val drawTypesetter by lazy { Typesetter(context, geometry, style, content.locale, forDrawing = true) }
 
     /** Justification is on but this size and margin leave too few words a line for it; text is ragged. */
     val justifyFallsBack get() = style.justify && drawTypesetter.bodyTooNarrowToJustify
-    private val measured = LruCache<Int, MeasuredChapter>(4)
-    private val measureLock = Mutex()
+    private val measured = LruCache<Int, MeasuredChapter>(MeasuredChapters)
 
-    suspend fun build(startChapter: Int) = withContext(Dispatchers.Default) {
+    /** Lays the book out, the chapter at [start] first; the page showing [start] is measured before any other work. */
+    suspend fun build(start: Anchor) = withContext(Dispatchers.Default) {
         val started = System.currentTimeMillis()
         if (loadCache()) {
             finish()
             Log.i(Tag, "Loaded ${flat?.size} pages from cache in ${System.currentTimeMillis() - started} ms")
+            flat?.getOrNull(pageOf(start))?.let { measure(it) }
             return@withContext
         }
-        val first = startChapter.coerceIn(0, (content.chapterCount - 1).coerceAtLeast(0))
+        val first = start.chapter.coerceIn(0, (content.chapterCount - 1).coerceAtLeast(0))
         if (content.chapterCount > 0) {
-            chapters[first] = paginate(first)
-            partial = chapters[first]
+            val pages = paginateAround(first, start)
+            chapters[first] = pages
+            Snapshot.withMutableSnapshot { partial = pages; partialComplete = true }
             Log.i(Tag, "Chapter $first ready in ${System.currentTimeMillis() - started} ms")
+            measure(pages.pageAt(start))
         }
-        // One limited view shared by every chapter, so at most four paginate at once.
-        val workers = Dispatchers.Default.limitedParallelism(4)
+        // Four workers taking the next chapter each, so at most four are read and parsed at once too.
+        val rest = ConcurrentLinkedQueue((0 until content.chapterCount).filter { chapters[it] == null })
         coroutineScope {
-            (0 until content.chapterCount).filter { chapters[it] == null }.map { index ->
-                async(workers) { chapters[index] = paginate(index) }
-            }.awaitAll()
+            repeat(4) { launch { while (true) { val index = rest.poll() ?: break; chapters[index] = paginate(index) } } }
         }
+        typesetters.clear()
         finish()
         Log.i(Tag, "Paginated ${content.chapterCount} chapters into ${flat?.size} pages in ${System.currentTimeMillis() - started} ms")
         withContext(Dispatchers.IO) { runCatching { saveCache() }.onFailure { Log.w(Tag, "Cannot cache layout", it) } }
     }
 
+    /** Typesetters not in use: each loads its own fonts, so chapters share them. */
+    private val typesetters = ConcurrentLinkedQueue<Typesetter>()
+
+    private inline fun <T> typesetting(work: (Typesetter) -> T): T {
+        val typesetter = typesetters.poll() ?: Typesetter(context, geometry, style, content.locale)
+        return try { work(typesetter) } finally { typesetters.offer(typesetter) }
+    }
+
     private suspend fun paginate(index: Int): List<Page> {
         val chapter = content.chapter(index)
-        val sizes = chapter.blocks.filterIsInstance<ImageBlock>().associate { it.src to content.imageSize(it.src) }
-        val typesetter = Typesetter(context, geometry, style, content.locale)
-        return Paginator(typesetter, { sizes[it] }, geometry.density.density).paginate(chapter)
+        val sizes = imageSizes(chapter)
+        return typesetting { Paginator(it, { src -> sizes[src] }, geometry.density.density).paginate(chapter) }
     }
+
+    private suspend fun imageSizes(chapter: Chapter) = chapter.blocks.filterIsInstance<ImageBlock>().associate { it.src to content.imageSize(it.src) }
+
+    /**
+     * Paginates the chapter being read, publishing [partial] as soon as it reaches just past [start] and as it grows: page
+     * breaks depend only on the text before them, so those pages are final. Blocks are measured in parallel, ahead of the pages.
+     */
+    private suspend fun paginateAround(index: Int, start: Anchor): List<Page> = coroutineScope {
+        val chapter = content.chapter(index)
+        val sizes = imageSizes(chapter)
+        val workers = Dispatchers.Default.limitedParallelism(4)
+        val blocks = chapter.blocks.chunked(BatchBlocks)
+        val batches = arrayOfNulls<Deferred<List<TextBox?>>>(blocks.size)
+        var started = 0
+        val measured: suspend (Int, TextBlock) -> TextBox = { i, _ ->
+            val batch = i / BatchBlocks
+            // A few batches ahead, no more: the pages wait for the nearest ones, and measured text is large.
+            while (started < blocks.size && started <= batch + BatchesAhead) {
+                val next = blocks[started]
+                batches[started++] = async(workers) { typesetting { t -> next.map { block -> ensureActive(); (block as? TextBlock)?.let(t::measure) } } }
+            }
+            if (batch > 0) batches[batch - 1] = null
+            batches[batch]!!.await()[i % BatchBlocks]!!
+        }
+        var past = PagesPastReader
+        typesetting { typesetter ->
+            Paginator(typesetter, { src -> sizes[src] }, geometry.density.density).paginate(chapter, measured) { pages ->
+                if (pages.size > past && pages[pages.size - past].anchor > start) {
+                    val first = partial == null
+                    val ready = pages.toList()
+                    partial = ready
+                    // Then twice as many each time, so quick turns don't run out of pages.
+                    past *= 2
+                    if (first) measure(ready.pageAt(start))
+                }
+            }
+        }
+    }
+
+    private fun List<Page>.pageAt(anchor: Anchor) = lastOrNull { it.anchor <= anchor } ?: first()
 
     private fun finish() {
         val starts = IntArray(chapters.size)
@@ -274,17 +355,32 @@ class BookLayout(
         return result.coerceAtMost((pages.size - 1).coerceAtLeast(0))
     }
 
-    /** The measured chapter if it is already cached (it is for any page on screen). */
+    /** The chapter as measured so far, if it is cached (it is for any page on screen). */
     fun peek(chapter: Int): MeasuredChapter? = measured[chapter]
 
-    suspend fun measure(chapter: Int): MeasuredChapter = measureLock.withLock { measured[chapter] } ?: withContext(drawDispatcher) {
-        measureLock.withLock { measured[chapter] } ?: run {
-            val started = System.currentTimeMillis()
-            val parsed = content.chapter(chapter)
-            val layouts = Array(parsed.blocks.size) { i -> (parsed.blocks[i] as? TextBlock)?.let(drawTypesetter::measure) }
-            Log.i(Tag, "Measured chapter $chapter for drawing in ${System.currentTimeMillis() - started} ms")
-            MeasuredChapter(parsed, layouts).also { m -> measureLock.withLock { measured.put(chapter, m) } }
+    /** The measured chapter if [page] can be drawn from it right now. */
+    fun peek(page: Page): MeasuredChapter? = measured[page.chapter]?.takeIf { it.covers(page) }
+
+    /** The chapter's text, with whatever blocks its pages have measured. */
+    suspend fun chapter(index: Int): MeasuredChapter {
+        measured[index]?.let { return it }
+        val parsed = content.chapter(index)
+        // Only the drawing thread adds chapters, so two callers never hold different copies.
+        return withContext(drawDispatcher) { measured[index] ?: MeasuredChapter(parsed).also { measured.put(index, it) } }
+    }
+
+    /** Measures what [page] shows. Nothing suspends while measuring, so pages are ready in the order they were asked for. */
+    suspend fun measure(page: Page): MeasuredChapter {
+        peek(page)?.let { return it }
+        val chapter = chapter(page.chapter)
+        withContext(drawDispatcher) {
+            for (item in page.items) {
+                ensureActive()
+                if (item !is TextItem || chapter[item.block] != null) continue
+                (chapter.chapter.blocks.getOrNull(item.block) as? TextBlock)?.let { chapter[item.block] = drawTypesetter.measure(it) }
+            }
         }
+        return chapter
     }
 
     // The version changes whenever parsing or layout would place pages differently, so a cache written by an
@@ -292,58 +388,22 @@ class BookLayout(
     private val cacheKey get() = "$LayoutVersion|${geometry.key}|${style.key}"
 
     private fun loadCache(): Boolean = runCatching {
-        if (!cacheFile.exists()) return false
-        val root = JSONObject(cacheFile.readText())
-        if (root.getString("key") != cacheKey) return false
-        val list = root.getJSONArray("chapters")
-        if (list.length() != chapters.size) return false
-        for (c in 0 until list.length()) {
-            val pages = list.getJSONArray(c)
-            chapters[c] = (0 until pages.length()).map { p ->
-                val a = pages.getJSONArray(p)
-                val items = a.getJSONArray(5)
-                Page(
-                    c,
-                    (0 until items.length()).map { i ->
-                        val it = items.getJSONArray(i)
-                        when (it.getString(0)) {
-                            "t" -> TextItem(it.getInt(1), it.getInt(2), it.getInt(3), it.getInt(4), it.getInt(5), it.getDouble(6).toFloat(), it.getDouble(7).toFloat())
-                            "i" -> ImageItem(it.getInt(1), it.getString(2), it.getDouble(3).toFloat(), it.getDouble(4).toFloat(), it.getDouble(5).toFloat(), it.getDouble(6).toFloat())
-                            else -> RuleItem(it.getDouble(1).toFloat())
-                        }
-                    },
-                    Anchor(c, a.getInt(0), a.getInt(1)), Anchor(c, a.getInt(2), a.getInt(3)), a.getInt(4),
-                )
-            }
-        }
+        val cached = LayoutCache.read(cacheFile, cacheKey, chapters.size) ?: return false
+        cached.forEachIndexed { i, pages -> chapters[i] = pages }
         true
     }.getOrElse { Log.w(Tag, "Ignoring layout cache", it); false }
 
-    private fun saveCache() {
-        val list = JSONArray()
-        for (pages in chapters) {
-            val ps = JSONArray()
-            pages.orEmpty().forEach { page ->
-                val items = JSONArray()
-                page.items.forEach { item ->
-                    items.put(when (item) {
-                        is TextItem -> JSONArray().put("t").put(item.block).put(item.firstLine).put(item.lastLine).put(item.startChar).put(item.endChar).put(item.x.toDouble()).put(item.y.toDouble())
-                        is ImageItem -> JSONArray().put("i").put(item.block).put(item.src).put(item.x.toDouble()).put(item.y.toDouble()).put(item.width.toDouble()).put(item.height.toDouble())
-                        is RuleItem -> JSONArray().put("r").put(item.y.toDouble())
-                    })
-                }
-                ps.put(JSONArray().put(page.anchor.block).put(page.anchor.char).put(page.end.block).put(page.end.char).put(page.chars).put(items))
-            }
-            list.put(ps)
-        }
-        cacheFile.parentFile?.mkdirs()
-        val tmp = File(cacheFile.path + ".tmp")
-        tmp.writeText(JSONObject().put("key", cacheKey).put("chapters", list).toString())
-        tmp.renameTo(cacheFile)
-    }
+    private fun saveCache() = LayoutCache.write(cacheFile, cacheKey, chapters.map { it.orEmpty() })
 
     private companion object {
         const val Tag = "BookLayout"
+        /** Text blocks measured at a time while paginating the chapter being read. */
+        const val BatchBlocks = 16
+        const val BatchesAhead = 7
+        /** Pages ready beyond the reader's before the first one shows, so there is somewhere to turn to. */
+        const val PagesPastReader = 3
+        /** Chapters kept measured: those of the pages on screen and prepared around them, even when each is one page. */
+        const val MeasuredChapters = 8
     }
 }
 
