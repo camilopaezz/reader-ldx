@@ -28,7 +28,7 @@ The reader is the product. Everything else exists only to get a book open and ba
   - bottom: chapter name, page x of y, progress slider with chapter ticks, Contents, Notebook and the bookmark toggle.
 - A quiet progress line under the text cycles on tap between *time left in chapter*, *time left in book*, *page x of y*, *percent* and off.
 - Slider, contents, notebook and search jumps leave a "back to page N" chip until the reader turns a page.
-- Reading speed is learned locally from page-turn timing and drives the time-left estimates.
+- Reading speed is learned locally from page-turn timing and drives the time-left estimates. Time left in book leaves out the notes, index, bibliography, glossary and colophon the book declares (EPUB 3 landmarks or `epub:type`, EPUB 2 guide); a general "backmatter" or "appendix" label is not enough, since books put conclusions under them.
 - Position saved continuously; reopening a book returns to the exact spot.
 
 ### Aa panel (typography)
@@ -44,7 +44,7 @@ The reader is the product. Everything else exists only to get a book open and ba
 - Text selection → highlight in four colors, add a note, copy, share quote, search in book, look up.
 - Notebook: per-book list of highlights, notes and bookmarks, filterable by type and color; tap to jump.
 - Export a book's notebook as Markdown.
-- Full-text search in book with result snippets and chapter names.
+- Full-text search in book with result snippets and chapter names; case, accents and curly or straight quotes don't matter.
 
 ### Look up
 - "Look up" opens a sheet over the page: the selection read aloud (system text-to-speech), offline dictionary entries, its optional Wikipedia summary, one "Ask AI" row, search in the book and on the web.

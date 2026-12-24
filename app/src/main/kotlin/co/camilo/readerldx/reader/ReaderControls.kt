@@ -422,7 +422,7 @@ fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List
     // Covers and plates stay clean; a short text page (a chapter's last lines) keeps its line.
     val page = pages.getOrNull(currentPage) ?: return
     if (page.items.none { it is TextItem } || page.items.any { it is ImageItem } && page.chars < MinFooterChars) return
-    val (chapterChars, bookChars) = remember(pages, currentPage) { controller.charsLeft(pages, currentPage) }
+    val (chapterChars, bookChars) = remember(pages, currentPage, controller.backMatter) { controller.charsLeft(pages, currentPage) }
     val speed = controller.settings.charsPerSecond
     val flat = pages.takeIf { it === controller.layout?.flat }
     // Times start from a typical speed (250 wpm) and refine as this reader's pace is learned.

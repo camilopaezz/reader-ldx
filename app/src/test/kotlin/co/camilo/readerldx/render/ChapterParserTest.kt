@@ -58,6 +58,35 @@ class ChapterParserTest {
         assertEquals(listOf("1. One", "2. Two", "• Dot"), blocks)
     }
 
+    /** Each block as its text, a paragraph's own marker in brackets before it. */
+    private fun outline(body: String) = parse(body).blocks.map { b ->
+        when (b) { is TextBlock -> b.marker?.let { "[$it]" }.orEmpty() + b.text.text; is ImageBlock -> b.src; MarkerBlock -> "marker"; RuleBlock -> "rule" }
+    }
+
+    @Test fun markerSharesTheLineOfAnItemsFirstParagraph() {
+        // The marker keeps the block it had, so positions saved in later blocks still point at the same text.
+        assertEquals(listOf("marker", "[• ]One", "marker", "[• ]Two"), outline("<ul><li><p>One</p></li>\n<li>\n<p>Two</p></li></ul>"))
+        assertEquals(listOf("marker", "[1. ]One", "More", "marker", "[2. ]Two", "After"), outline("<ol><li><div><p>One</p></div><p>More</p></li><li><p>Two</p></li></ol><p>After</p>"))
+    }
+
+    @Test fun markerWithNoTextToJoinStandsAlone() {
+        assertEquals(listOf("•", "x.png", "Caption"), outline("<ul><li><img src='x.png'/><p>Caption</p></li></ul>"))
+        assertEquals(listOf("1.", "2. Two", "Three"), outline("<ol><li></li><li>Two</li></ol><p>Three</p>"))
+        assertEquals(listOf("•", "• Inner"), outline("<ul><li><ul><li>Inner</li></ul></li></ul>"))
+    }
+
+    @Test fun looseItemKeepsItsPageBreakAndMargin() {
+        val block = parse("<p>a</p><ul><li style='page-break-before: always; margin-top: 2em'><p>One</p></li></ul>").blocks.last() as TextBlock
+        assertTrue(block.pageBreakBefore)
+        assertEquals(2f, block.marginTopEm!!, 0.001f)
+    }
+
+    @Test fun orderedListsCountFromTheirStart() {
+        assertEquals(listOf("5. Five", "6. Six"), outline("<ol start='5'><li>Five</li><li>Six</li></ol>"))
+        assertEquals(listOf("marker", "[0. ]Zero"), outline("<ol start='0'><li><p>Zero</p></li></ol>"))
+        assertEquals(listOf("1. One"), outline("<ol start='x'><li>One</li></ol>"))
+    }
+
     @Test fun imageInsideStyledInlineSplitsTheParagraph() {
         val blocks = parse("<p><em>before<img src='x.png'/>after</em></p>").blocks
         assertEquals(listOf("before", "x.png", "after"), blocks.map { (it as? TextBlock)?.text?.text ?: (it as ImageBlock).src })

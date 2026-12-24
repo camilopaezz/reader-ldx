@@ -111,7 +111,9 @@ fun PageView(
 /** Text queries over a laid-out page: hit testing, word ranges, selection rectangles, plain text. */
 object PageText {
     fun of(page: Page, m: MeasuredChapter): String = page.items.filterIsInstance<TextItem>().joinToString(" ") { item ->
-        (m.chapter.blocks.getOrNull(item.block) as? TextBlock)?.text?.text?.let { it.substring(item.startChar.coerceAtMost(it.length), item.endChar.coerceAtMost(it.length)) }.orEmpty()
+        val block = m.chapter.blocks.getOrNull(item.block) as? TextBlock
+        val text = block?.text?.text.orEmpty()
+        block?.marker?.takeIf { item.startChar == 0 }.orEmpty() + text.substring(item.startChar.coerceAtMost(text.length), item.endChar.coerceAtMost(text.length))
     }
 
     /** Character range of [item] covered by [span], or null. */
@@ -158,10 +160,11 @@ object PageText {
 
     fun text(m: MeasuredChapter, span: TextSpan): String = buildString {
         for (b in span.start.block..span.end.block) {
-            val text = (m.chapter.blocks.getOrNull(b) as? TextBlock)?.text?.text ?: continue
+            val block = m.chapter.blocks.getOrNull(b) as? TextBlock ?: continue
+            val text = block.text.text
             val s = if (b == span.start.block) span.start.char else 0
             val e = if (b == span.end.block) span.end.char else text.length
-            if (s < e) { if (isNotEmpty()) append("\n\n"); append(text, s.coerceIn(0, text.length), e.coerceIn(0, text.length)) }
+            if (s < e) { if (isNotEmpty()) { append("\n\n"); block.marker?.let(::append) }; append(text, s.coerceIn(0, text.length), e.coerceIn(0, text.length)) }
         }
     }
 
