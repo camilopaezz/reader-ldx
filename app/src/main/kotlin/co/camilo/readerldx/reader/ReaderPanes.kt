@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -295,6 +296,7 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                         MenuAction(stringResource(if (item.note != null) R.string.edit_note else R.string.add_note), Icons.Outlined.EditNote) { controller.editNote(item) },
                         MenuAction(stringResource(R.string.copy), Icons.Outlined.ContentCopy) { copyText(context, item.text) },
                         MenuAction(stringResource(R.string.action_share), Icons.Outlined.Share) { shareText(context, item.text, book.title, book.author) },
+                        MenuAction(stringResource(R.string.action_share_image), Icons.Outlined.Image) { scope.launch { shareQuoteImage(context, controller, theme, item.text, item.color) } },
                     ),
                     menuTop = { close ->
                         // The highlight's color as one row of dots, like the selection menu's.
