@@ -67,6 +67,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextFields
@@ -119,6 +120,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -127,6 +129,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -622,30 +625,63 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                 )
             }
             HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-            // Labeled actions in one even row; icons only when labels would not fit (large text).
-            val labeled = LocalDensity.current.fontScale < 1.3f
-            Row(Modifier.padding(vertical = 4.dp)) {
-                val action: @Composable RowScope.(ImageVector, String, () -> Unit) -> Unit = { icon, label, onClick ->
-                    Column(
-                        Modifier.width(if (labeled) 64.dp else 48.dp).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick)
-                            .then(if (labeled) Modifier else Modifier.semantics { contentDescription = label })
-                            .padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(icon, null, Modifier.size(22.dp))
-                        if (labeled) Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+            // Labeled actions in one even row, or two where six labels would not fit; icons only with large text.
+            val fontScale = LocalDensity.current.fontScale
+            val labeled = fontScale < 1.3f
+            val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+            val direction = LocalLayoutDirection.current
+            val room = LocalConfiguration.current.screenWidthDp.dp - bars.calculateLeftPadding(direction) - bars.calculateRightPadding(direction) -
+                GlassTokens.Gutter * 2 - 16.dp
+            val actions = listOf(
+                SelectionAction(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { controller.lookupPending = true; controller.sheet = ReaderSheet.LookUp },
+                SelectionAction(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.note)) { controller.sheet = ReaderSheet.Note },
+                SelectionAction(Icons.Outlined.ContentCopy, stringResource(R.string.copy)) { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } },
+                SelectionAction(Icons.Outlined.Share, stringResource(R.string.action_share)) { scope.launch { shareQuote(context, controller); controller.clearSelection() } },
+                SelectionAction(Icons.Outlined.Image, stringResource(R.string.action_share_image_short), stringResource(R.string.action_share_image)) {
+                    scope.launch {
+                        val quote = controller.selectedText()
+                        controller.clearSelection()
+                        // A passage that isn't highlighted yet is drawn in yellow, like a new note's.
+                        shareQuoteImage(context, controller, theme, quote, active?.color ?: HighlightColor.Yellow)
                     }
-                }
-                action(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { controller.lookupPending = true; controller.sheet = ReaderSheet.LookUp }
-                action(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.note)) { controller.sheet = ReaderSheet.Note }
-                action(Icons.Outlined.ContentCopy, stringResource(R.string.copy)) { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } }
-                action(Icons.Outlined.Share, stringResource(R.string.action_share)) { scope.launch { shareQuote(context, controller); controller.clearSelection() } }
-                action(Icons.AutoMirrored.Outlined.ManageSearch, stringResource(R.string.action_search)) {
+                },
+                SelectionAction(Icons.AutoMirrored.Outlined.ManageSearch, stringResource(R.string.action_search)) {
                     scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) }
+                },
+            )
+            val perRow = selectionActionsPerRow(room.value, actions.size, labeled, fontScale)
+            val slot = (room / perRow).coerceAtMost(if (labeled) 64.dp else 48.dp)
+            Column(Modifier.padding(vertical = 4.dp)) {
+                actions.chunked(perRow).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        row.forEach { action ->
+                            Column(
+                                Modifier.width(slot).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = action.onClick)
+                                    .then(if (labeled && action.description == action.label) Modifier else Modifier.semantics { contentDescription = action.description })
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(action.icon, null, Modifier.size(22.dp))
+                                // A label that differs from the description is read once, as the description.
+                                if (labeled) Text(
+                                    action.label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                    modifier = Modifier.padding(top = 4.dp).then(if (action.description == action.label) Modifier else Modifier.clearAndSetSemantics {}),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private class SelectionAction(val icon: ImageVector, val label: String, val description: String = label, val onClick: () -> Unit)
+
+/** All [count] actions in one row when each keeps a readable label (or a 48 dp target without one), else two even rows. */
+internal fun selectionActionsPerRow(roomDp: Float, count: Int, labeled: Boolean, fontScale: Float): Int {
+    val each = if (labeled) (52f * fontScale).coerceAtLeast(48f) else 48f
+    return if (each * count <= roomDp) count else (count + 1) / 2
 }
 
 @Composable

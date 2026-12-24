@@ -129,6 +129,11 @@
     <string name="bookmark_short">Bookmark</string>
     <string name="bookmark_remove_short">Bookmarked</string>
     <string name="action_share">Share</string>
+    <!-- Beside Share in the selection menu, where only a short label fits. -->
+    <string name="action_share_image_short">Image</string>
+    <string name="action_share_image">Share as image</string>
+    <string name="quote_image_shortened">This quote is too long for one image, so the card shows only its beginning</string>
+    <string name="quote_image_failed">Couldn\'t make an image of this quote</string>
     <string name="action_search">Search</string>
     <string name="wikipedia">Wikipedia</string>
     <string name="ask_ai">Ask AI</string>

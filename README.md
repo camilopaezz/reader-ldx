@@ -10,7 +10,7 @@ An open source Android reader for DRM-free EPUBs, built around the reading exper
 - Opens instantly on the current chapter and paginates the rest in the background; layouts are cached.
 - Themes: white, sepia, green, black, or follow the system. Fonts: Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic, system serif and sans. Size, line spacing, margins, justification, hyphenation; settings per book if you want.
 - Progress line under the text: time left in chapter or book, page, or percent. Slider with chapter ticks and "back to page N" after any jump.
-- Contents, bookmarks, highlights in four colors, notes, and a notebook you can filter and export as Markdown.
+- Contents, bookmarks, highlights in four colors, notes, and a notebook you can filter and export as Markdown; share any quote as text or as an image card.
 - Search the whole book. Look up words offline with imported StarDict dictionaries, in another app, or on Wikipedia.
 - Volume-key page turns, orientation lock, keep screen on.
 - Remote libraries: add any OPDS 1.x or 2.0 catalog, browse its folders and groups, search, and download EPUBs into the app. Basic and Digest sign-in; passwords are encrypted with the Android Keystore.

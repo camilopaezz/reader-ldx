@@ -41,7 +41,7 @@ The reader is the product. Everything else exists only to get a book open and ba
 ### Navigation and annotations
 - Table of contents (nested), jumps from TOC and slider.
 - Bookmarks.
-- Text selection → highlight in four colors, add a note, copy, share quote, search in book, look up.
+- Text selection → highlight in four colors, add a note, copy, share the quote as text or as an image card, search in book, look up.
 - Notebook: per-book list of highlights, notes and bookmarks, filterable by type and color; tap to jump.
 - Export a book's notebook as Markdown.
 - Full-text search in book with result snippets and chapter names; case, accents and curly or straight quotes don't matter.
