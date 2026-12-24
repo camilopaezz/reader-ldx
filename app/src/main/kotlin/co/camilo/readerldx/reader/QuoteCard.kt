@@ -128,7 +128,7 @@ internal fun QuoteCard.layout(): QuoteCardLayout? {
     val room = QuoteCardSize.MaxHeight - chrome
     val whole = quote(text, smallest)
     if (whole.height <= room) return result(smallest, whole)
-    // Lines end between words, so cutting at one never splits a word or a character. "…" may need a line more.
+    // Lines end between words (only a word wider than the card is split, never a character). "…" may need a line more.
     val cut = (whole.getLineForVertical(room) downTo 0).firstNotNullOf { line ->
         quote(text.substring(0, whole.getLineEnd(line)).trimEnd() + "…", smallest).takeIf { it.height <= room || line == 0 }
     }
