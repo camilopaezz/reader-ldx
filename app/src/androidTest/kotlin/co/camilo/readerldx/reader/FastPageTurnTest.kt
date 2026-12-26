@@ -7,6 +7,13 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,6 +24,7 @@ import co.camilo.readerldx.render.Anchor
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,7 +57,7 @@ class FastPageTurnTest {
         val epub = File(app.cacheDir, "fast-turns.epub").also(::writeEpub)
         scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(epub)))
         scenario.onActivity { activity = it }
-        waitFor("the whole book to be paginated") { position() != null && app.cacheDir.resolve("layouts/${book()!!.id}.json").exists() }
+        waitFor("the whole book to be paginated") { position() != null && app.cacheDir.resolve("layouts/${book()!!.id}.pages").exists() }
         settle()
     }
 
@@ -134,6 +142,47 @@ class FastPageTurnTest {
         quickVolumeKeysEachTurnAPage()
     }
 
+    /** The first pages show before the rest is laid out: more arrive under the turns, then the whole book replaces its first chapter. */
+    @Test fun quickTurnsWhileTheBookIsLaidOutEachTurnAPage() {
+        scenario.close()
+        book()?.let(app.store::remove)
+        val epub = File(app.cacheDir, "fast-turns-long.epub").also { writeEpub(it, paragraphs = 6000) }
+        val id = runBlocking { app.store.import(Uri.fromFile(epub)) }.nameWithoutExtension
+        val start = Anchor(1, 0, 0)
+        app.store.savePosition(id, ReadingPosition(start, .0))
+        scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(epub)))
+        scenario.onActivity { activity = it }
+        waitFor("the first page") { showing("harbour") }
+        val laidOut = { app.cacheDir.resolve("layouts/$id.pages").exists() }
+        var turns = 0
+        val deadline = SystemClock.uptimeMillis() + 60_000
+        while (!laidOut()) {
+            check(SystemClock.uptimeMillis() < deadline) { "The book was never laid out" }
+            press(KeyEvent.KEYCODE_VOLUME_DOWN); turns++; SystemClock.sleep(70)
+        }
+        assertTrue("only $turns turns before the book was laid out", turns > 10)
+        repeat(3) { press(KeyEvent.KEYCODE_VOLUME_DOWN); turns++; SystemClock.sleep(70) }
+        settle()
+        val reached = position()
+        repeat(turns) { press(KeyEvent.KEYCODE_VOLUME_UP); settle(350) }
+        settle()
+        assertEquals("$turns turns forward, to $reached, and as many back", start, position())
+    }
+
+    /** Its one chapter is the whole book, and too short to show before it is finished: the full list of pages is equal to the first one shown. */
+    @Test fun aBookOfOneChapterKeepsItsPlace() {
+        scenario.close()
+        book()?.let(app.store::remove)
+        val epub = File(app.cacheDir, "fast-turns-one.epub").also { writeEpub(it, chapters = 2..2) }
+        scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(epub)))
+        scenario.onActivity { activity = it }
+        waitFor("the whole book to be paginated") { position() != null && app.cacheDir.resolve("layouts/${book()!!.id}.pages").exists() }
+        settle()
+        val start = position()!!
+        tap(.93f); settle()
+        assertTrue("a turn on from $start, still at ${position()}", position()!! > start)
+    }
+
     /** Unhurried turns say where each page starts; the same number of quick ones has to land there too. */
     private fun quickTurns(forward: () -> Unit, back: () -> Unit) {
         val stops = mutableListOf(position()!!)
@@ -192,13 +241,21 @@ class FastPageTurnTest {
         event.recycle()
     }
 
+    private fun showing(words: String): Boolean {
+        fun SemanticsNode.has(): Boolean = config.getOrNull(SemanticsProperties.Text)?.any { words in it } == true || children.any { it.has() }
+        fun View.has(): Boolean = (this as? RootForTest)?.semanticsOwner?.rootSemanticsNode?.has() == true || (this as? ViewGroup)?.children?.any { it.has() } == true
+        var found = false
+        instrumentation.runOnMainSync { found = activity.window.decorView.has() }
+        return found
+    }
+
     private fun book() = app.store.recent().firstOrNull { it.title == Title }
 
     private fun position(): Anchor? = book()?.let { b ->
         app.getSharedPreferences("books", 0).getString("position.${b.id}", null)?.let(ReadingPosition::fromJson)?.anchor
     }
 
-    private fun settle() = SystemClock.sleep(900)
+    private fun settle(millis: Long = 900) = SystemClock.sleep(millis)
 
     private fun waitFor(what: String, condition: () -> Boolean) {
         val deadline = SystemClock.uptimeMillis() + 15_000
@@ -208,9 +265,8 @@ class FastPageTurnTest {
         }
     }
 
-    private fun writeEpub(file: File) = ZipOutputStream(file.outputStream()).use { zip ->
+    private fun writeEpub(file: File, paragraphs: Int = 4, chapters: IntRange = 1..6) = ZipOutputStream(file.outputStream()).use { zip ->
         fun entry(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
-        val chapters = 1..6
         entry("mimetype", "application/epub+zip")
         entry("META-INF/container.xml", """<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
         entry(
@@ -220,10 +276,10 @@ class FastPageTurnTest {
                 chapters.joinToString("") { """<item id="c$it" href="c$it.xhtml" media-type="application/xhtml+xml"/>""" } +
                 "</manifest><spine>" + chapters.joinToString("") { """<itemref idref="c$it"/>""" } + "</spine></package>",
         )
-        entry("nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li></ol></nav></body></html>""")
+        entry("nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="c${chapters.first}.xhtml">One</a></li></ol></nav></body></html>""")
         // Two or three pages a chapter, so a handful of turns crosses several.
         val paragraph = "<p>" + "The harbour was quiet that morning and the boats lay still against the wall. ".repeat(12) + "</p>"
-        chapters.forEach { entry("c$it.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><h2>$it</h2>${paragraph.repeat(4)}</body></html>""") }
+        chapters.forEach { entry("c$it.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><h2>$it</h2>${paragraph.repeat(if (it == 2) paragraphs else 4)}</body></html>""") }
     }
 
     private companion object {

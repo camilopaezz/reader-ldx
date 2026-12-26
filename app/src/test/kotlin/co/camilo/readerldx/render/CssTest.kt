@@ -1,5 +1,6 @@
 package co.camilo.readerldx.render
 
+import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -27,7 +28,12 @@ class CssTest {
         assertEquals(.5f, Css.lengthEm("50%")!!, 0.001f)
         assertEquals(1f, Css.lengthEm("16px")!!, 0.001f)
         assertEquals(0f, Css.lengthEm("0")!!, 0.001f)
+        assertEquals(-.5f, Css.lengthEm("-.5em")!!, 0.001f)
         assertNull(Css.lengthEm("auto"))
+        assertNull(Css.lengthEm("calc(1em + 2px)"))
+        assertNull(Css.lengthEm("2vw"))
+        assertNull(Css.lengthEm("3"))
+        assertNull(Css.lengthEm(""))
     }
 
     @Test fun marginShorthand() {
@@ -35,6 +41,22 @@ class CssTest {
         assertEquals(1f, Css.marginSide(props, 0)!!, 0.001f)
         assertEquals(3f, Css.marginSide(props, 2)!!, 0.001f)
         assertEquals(2f, Css.marginSide(props, 3)!!, 0.001f)
+    }
+
+    @Test fun everyKindOfSelectorFindsItsElements() {
+        val doc = Jsoup.parse("""<div id="top" class="Chapter one"><p class="first">a</p><p>b</p><section><p class="x-y first">c</p></section></div>""")
+        fun matched(selector: String) = Css.compute(doc, Css.parse("$selector { margin: 1em }")).keys.map { it.ownText() + it.normalName() }.sorted()
+        assertEquals(listOf("ap", "bp", "cp"), matched("p"))
+        assertEquals(listOf("ap", "cp"), matched("p.first"))
+        assertEquals(listOf("cp"), matched("div.chapter section > .first"))
+        assertEquals(listOf("cp"), matched(".first.x-y"))
+        assertEquals(listOf("div"), matched("#top"))
+        assertEquals(listOf("div"), matched("div#top.one"))
+        assertEquals(listOf("bp"), matched("p.first + p"))
+        assertEquals(listOf("bp"), matched("p:not(.first)"))
+        assertEquals(listOf("ap", "cp"), matched("[class~=first]"))
+        assertEquals(listOf("cp"), matched("section *"))
+        assertEquals(emptyList<String>(), matched(".missing"))
     }
 
     @Test fun fontScaleIsClamped() {
