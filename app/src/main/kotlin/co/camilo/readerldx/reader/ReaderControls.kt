@@ -127,14 +127,19 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -470,7 +475,8 @@ fun BookmarkRibbon(modifier: Modifier = Modifier) {
 
 /**
  * Selection handles and the glass selection menu, positioned over the page. Both fade in and out, holding
- * the last extent while they leave. The menu waits until the finger lifts, so it never chases a drag.
+ * the last extent while they leave. The menu waits until the finger lifts, so it never chases a drag. When the
+ * selection goes on to another page, this one shows the menu by its own part of it, and only the handle it has.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -482,14 +488,17 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         if (controller.sheet != ReaderSheet.None) sheetGone = false
         else if (!sheetGone) { delay(SheetExitMillis.toLong()); sheetGone = true }
     }
+    val sliding = controller.pager?.isScrollInProgress == true
     val live = run {
         val span = controller.selection ?: return@run null
-        if (controller.sheet != ReaderSheet.None || !sheetGone) return@run null
+        if (controller.sheet != ReaderSheet.None || !sheetGone || sliding) return@run null
         val page = controller.pages?.getOrNull(index ?: return@run null) ?: return@run null
         val m = controller.layout?.peek(page.chapter) ?: return@run null
-        PageText.ends(page, m, span)
+        PageText.ends(page, m, span)?.let { (first, last) ->
+            SelectionOnPage(first, last, PageText.startsOn(page, span), PageText.endsOn(page, span), controller.wordAtEnd(page, moveEnd = false), controller.wordAtEnd(page, moveEnd = true))
+        }
     }
-    val held = remember { mutableStateOf<Pair<Rect, Rect>?>(null) }
+    val held = remember { mutableStateOf<SelectionOnPage?>(null) }
     SideEffect { if (live != null) held.value = live }
     val ends = live ?: held.value ?: return
     val density = LocalDensity.current
@@ -499,48 +508,69 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
     val handle = with(density) { 22.dp.toPx() }
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val haptics = LocalHapticFeedback.current
 
     // A teardrop whose point sits on the selection edge, inside a 48 dp touch box. The drag follows the
     // finger from the middle of the selected line, so the selection tracks the text the finger is on.
     @Composable
-    fun Handle(edge: Rect, moveEnd: Boolean) {
+    fun Handle(edge: Rect, word: String, moveEnd: Boolean, drawn: Boolean) {
         val label = stringResource(if (moveEnd) R.string.selection_end else R.string.selection_start)
         val x = (if (moveEnd) edge.right else edge.left) + left
         val y = edge.bottom + top
         val current by rememberUpdatedState(Offset(x - left, edge.center.y))
-        val pageIndex by rememberUpdatedState(index ?: 0)
+        val pageLabel = stringResource(if (moveEnd) R.string.selection_next_page else R.string.selection_previous_page)
+        val forwardLabel = stringResource(R.string.selection_word_forward)
+        val backLabel = stringResource(R.string.selection_word_back)
         val touch = with(density) { 48.dp.toPx() }
         Box(
             Modifier.offset { IntOffset((x - touch / 2).roundToInt(), y.roundToInt()) }
                 .size(48.dp)
-                .semantics { contentDescription = label }
+                .semantics {
+                    contentDescription = label
+                    stateDescription = word
+                    // Dragging is no use without seeing the text: the same moves, a word or a page at a time.
+                    customActions = listOf(
+                        CustomAccessibilityAction(forwardLabel) { controller.stepEnd(moveEnd, forward = true); true },
+                        CustomAccessibilityAction(backLabel) { controller.stepEnd(moveEnd, forward = false); true },
+                        CustomAccessibilityAction(pageLabel) { controller.carryEnd(moveEnd); true },
+                    )
+                }
                 .pointerInput(moveEnd) {
                     var origin = Offset.Zero
                     var moved = Offset.Zero
-                    detectDragGestures(
-                        onDragStart = { origin = current; moved = Offset.Zero; controller.selecting = true },
-                        onDragEnd = { controller.selecting = false; controller.finishResize() },
-                        onDragCancel = { controller.selecting = false },
-                    ) { change, delta ->
-                        change.consume()
-                        moved += delta
-                        controller.extendSelection(pageIndex, origin + moved, moveEnd)
+                    try {
+                        detectDragGestures(
+                            onDragStart = { origin = current; moved = Offset.Zero; controller.grabHandle(moveEnd, origin.y) },
+                            onDragEnd = { controller.endDrag() },
+                            onDragCancel = { controller.endDrag() },
+                        ) { change, delta ->
+                            change.consume()
+                            moved += delta
+                            controller.dragSelection(origin + moved) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+                        }
+                    } finally {
+                        // Taken off the screen mid-drag, as when the page is laid out again.
+                        if (controller.heldHandle == moveEnd) controller.endDrag()
                     }
                 },
         ) {
             val point = if (moveEnd) RoundedCornerShape(topStart = 0.dp, topEnd = 50.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
             else RoundedCornerShape(topStart = 50.dp, topEnd = 0.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
-            Box(
+            if (drawn) Box(
                 Modifier.align(Alignment.TopCenter).offset(x = if (moveEnd) 8.dp else (-8).dp, y = 2.dp).size(16.dp)
                     .background(MaterialTheme.colorScheme.primary, point),
             )
         }
     }
     // An opened highlight keeps its handles too: dragging them resizes it.
-    AnimatedVisibility(live != null, Modifier.matchParentSize(), enter = fadeIn(effects), exit = fadeOut(effects)) {
-        Box(Modifier.fillMaxSize()) {
-            Handle(ends.first, moveEnd = false)
-            Handle(ends.second, moveEnd = true)
+    // The one under the finger stays, unseen, while the page turns or its end is elsewhere: it carries the drag.
+    for (moveEnd in listOf(false, true)) {
+        val here = if (moveEnd) ends.endsHere else ends.startsHere
+        val dragged = controller.heldHandle == moveEnd
+        AnimatedVisibility(live != null && here || dragged, Modifier.matchParentSize(), enter = fadeIn(effects), exit = fadeOut(effects)) {
+            Box(Modifier.fillMaxSize()) {
+                Handle(if (moveEnd) ends.last else ends.first, if (moveEnd) ends.lastWord else ends.firstWord, moveEnd, drawn = !dragged || live != null && here)
+            }
         }
     }
 
@@ -552,7 +582,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
     val bottomLimit = screen - WindowInsets.systemBars.getBottom(density) - with(density) { 8.dp.toPx() }
     val ceiling = WindowInsets.systemBars.getTop(density) + with(density) { 8.dp.toPx() }
     val selectionTop = ends.first.top + top
-    val below = ends.second.bottom + top + handle + gap
+    val below = ends.last.bottom + top + handle + gap
     // Grows out of the side that faces the selection.
     val placedAbove = remember { mutableStateOf(true) }
     AnimatedVisibility(
@@ -579,6 +609,9 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         }
     }
 }
+
+/** The part of the selection on the page shown: its first and last characters there, and whether either is a real end of it. */
+private data class SelectionOnPage(val first: Rect, val last: Rect, val startsHere: Boolean, val endsHere: Boolean, val firstWord: String, val lastWord: String)
 
 @Composable
 // [scope] outlives the menu: an undo snackbar must survive the selection closing.
@@ -639,7 +672,7 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
                 SelectionAction(Icons.Outlined.Share, stringResource(R.string.action_share)) { scope.launch { shareQuote(context, controller); controller.clearSelection() } },
                 SelectionAction(Icons.Outlined.Image, stringResource(R.string.action_share_image_short), stringResource(R.string.action_share_image)) {
                     scope.launch {
-                        val quote = controller.selectedText()
+                        val quote = controller.selection?.let { controller.quoteLines(it) }.orEmpty()
                         controller.clearSelection()
                         // A passage that isn't highlighted yet is drawn in yellow, like a new note's.
                         shareQuoteImage(context, controller, theme, quote, active?.color ?: HighlightColor.Yellow)

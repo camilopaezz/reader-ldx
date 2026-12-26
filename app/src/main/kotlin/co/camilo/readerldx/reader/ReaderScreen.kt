@@ -12,7 +12,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,6 +56,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -78,6 +79,7 @@ import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.Mark
 import co.camilo.readerldx.render.Page
 import co.camilo.readerldx.render.PageGeometry
+import co.camilo.readerldx.render.PageText
 import co.camilo.readerldx.render.PageView
 import co.camilo.readerldx.render.TextSpan
 import co.camilo.readerldx.ui.common.GlassScaffold
@@ -309,8 +311,10 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 // In search mode every match is tinted lightly and the current one fully.
                 val searchIndex = controller.searchIndex
                 val results = controller.searchResults
+                val active = controller.activeHighlight
                 val marks = remember(highlights, controller.selection, controller.activeHighlight, flash, flashAlpha.value, theme, searchIndex, results) {
-                    highlights.map { Mark(it.span, theme.highlight(it.color), underline = if (it.note != null) theme.text.copy(alpha = .6f) else null) } +
+                    // One being resized follows its handles, on every page it reaches.
+                    highlights.map { Mark(controller.selection.takeIf { _ -> it.id == active?.id } ?: it.span, theme.highlight(it.color), underline = if (it.note != null) theme.text.copy(alpha = .6f) else null) } +
                         (if (searchIndex != null && results != null) results.mapIndexed { i, r ->
                             // Search hits are a neutral ink tint (the current one with a rule), unlike any highlight color or the selection.
                             if (i == searchIndex) Mark(r.span, theme.text.copy(alpha = .22f), underline = theme.text) else Mark(r.span, theme.text.copy(alpha = .1f))
@@ -320,12 +324,16 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                             controller.selection?.takeIf { controller.activeHighlight == null }?.let { Mark(it, theme.selection) },
                         )
                 }
+                // A selection that fits its page holds the page still. One that goes on elsewhere can be followed there.
+                val swipes = !controller.selecting && controller.selection?.let { span ->
+                    pages.getOrNull(pagerState.currentPage)?.let { !PageText.startsOn(it, span) || !PageText.endsOn(it, span) }
+                } ?: true
                 HorizontalPager(
-                    pagerState, Modifier.fillMaxSize().turnsWhileSliding(controller, pagerState), beyondViewportPageCount = 1, key = { it },
-                    userScrollEnabled = controller.selection == null,
+                    pagerState, Modifier.fillMaxSize().turnsWhileSliding(controller, pagerState).selectsText(controller, pagerState, pagePadding, haptics),
+                    beyondViewportPageCount = 1, key = { it }, userScrollEnabled = swipes,
                 ) { index ->
                     val page = pages[index]
-                    Box(Modifier.fillMaxSize().pageGestures(controller, index, page, pagePadding, haptics)) {
+                    Box(Modifier.fillMaxSize().pageTaps(controller, index, page, pagePadding)) {
                         PageView(
                             page, layout, theme.text, theme.rule, theme.link, marks, Modifier.fillMaxSize().padding(pagePadding),
                             onLink = { controller.followLink(it.span.start, it.href, it.text, it.noteRef) },
@@ -380,10 +388,32 @@ private fun Modifier.turnsWhileSliding(controller: ReaderController, pager: Page
 }
 
 /**
- * Taps: edges turn, middle toggles chrome, the footer cycles the progress line, a tap on a highlight opens it.
- * Long press selects a word; dragging afterwards extends the selection.
+ * Long press selects a word; dragging afterwards extends the selection, over as many pages as it turns. It sits on
+ * the pager, not on a page: the page it began on slides away under the finger and is let go of.
  */
-private fun Modifier.pageGestures(controller: ReaderController, index: Int, page: Page, padding: PaddingValues, haptics: HapticFeedback): Modifier = this
+private fun Modifier.selectsText(controller: ReaderController, pager: PagerState, padding: PaddingValues, haptics: HapticFeedback): Modifier = pointerInput(controller, pager, padding) {
+    val origin = Offset(padding.calculateLeftPadding(LayoutDirection.Ltr).toPx(), padding.calculateTopPadding().toPx())
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+        // A finger that caught a page halfway through its slide holds no text still.
+        if (pager.isScrollInProgress || !controller.selectWordAt(pager.currentPage, press.position - origin)) return@awaitEachGesture
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        try {
+            do {
+                // Before the page underneath, which would take the lift for a tap.
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == press.id } ?: break
+                if (change.pressed && change.positionChanged()) controller.dragSelection(change.position - origin) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+                change.consume()
+            } while (change.pressed)
+        } finally {
+            controller.endDrag()
+        }
+    }
+}
+
+/** Taps: edges turn, middle toggles chrome, the footer cycles the progress line, a tap on a highlight opens it. */
+private fun Modifier.pageTaps(controller: ReaderController, index: Int, page: Page, padding: PaddingValues): Modifier = this
     .pointerInput(index, page, padding) {
         val left = padding.calculateLeftPadding(LayoutDirection.Ltr).toPx()
         val top = padding.calculateTopPadding().toPx()
@@ -408,15 +438,4 @@ private fun Modifier.pageGestures(controller: ReaderController, index: Int, page
             },
         )
     }
-    .pointerInput(index, padding) {
-        val left = padding.calculateLeftPadding(LayoutDirection.Ltr).toPx()
-        val top = padding.calculateTopPadding().toPx()
-        detectDragGesturesAfterLongPress(
-            onDragStart = { offset ->
-                if (controller.selectWordAt(index, Offset(offset.x - left, offset.y - top))) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            },
-            onDragEnd = { controller.selecting = false },
-            onDragCancel = { controller.selecting = false },
-            onDrag = { change, _ -> controller.extendSelection(index, Offset(change.position.x - left, change.position.y - top), moveEnd = true) },
-        )
-    }
+

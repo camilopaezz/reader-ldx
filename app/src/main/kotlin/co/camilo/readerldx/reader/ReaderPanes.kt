@@ -296,7 +296,9 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                         MenuAction(stringResource(if (item.note != null) R.string.edit_note else R.string.add_note), Icons.Outlined.EditNote) { controller.editNote(item) },
                         MenuAction(stringResource(R.string.copy), Icons.Outlined.ContentCopy) { copyText(context, item.text) },
                         MenuAction(stringResource(R.string.action_share), Icons.Outlined.Share) { shareText(context, item.text, book.title, book.author) },
-                        MenuAction(stringResource(R.string.action_share_image), Icons.Outlined.Image) { scope.launch { shareQuoteImage(context, controller, theme, item.text, item.color) } },
+                        MenuAction(stringResource(R.string.action_share_image), Icons.Outlined.Image) { scope.launch {
+                            shareQuoteImage(context, controller, theme, controller.quoteLines(item.span).ifEmpty { quoteLines(item.text) }, item.color)
+                        } },
                     ),
                     menuTop = { close ->
                         // The highlight's color as one row of dots, like the selection menu's.

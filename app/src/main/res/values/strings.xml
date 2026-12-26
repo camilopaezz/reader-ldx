@@ -101,6 +101,11 @@
     <!-- Selection -->
     <string name="selection_start">Selection start</string>
     <string name="selection_end">Selection end</string>
+    <!-- TalkBack actions on a selection handle. -->
+    <string name="selection_word_forward">Move forward one word</string>
+    <string name="selection_word_back">Move back one word</string>
+    <string name="selection_next_page">Extend to the next page</string>
+    <string name="selection_previous_page">Extend to the previous page</string>
     <string name="highlight_color">Highlight %1$s</string>
     <string name="color_yellow">yellow</string>
     <string name="color_blue">blue</string>

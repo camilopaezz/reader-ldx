@@ -55,7 +55,7 @@ internal class SharedImages(private val dir: File) {
 }
 
 /** Draws [quote] on a card that looks like the page it came from and opens the share sheet with it. */
-internal suspend fun shareQuoteImage(context: Context, controller: ReaderController, theme: ReaderTheme, quote: String, color: HighlightColor) {
+internal suspend fun shareQuoteImage(context: Context, controller: ReaderController, theme: ReaderTheme, quote: List<QuoteLine>, color: HighlightColor) {
     val book = controller.book.book
     val font = controller.style.font
     val locale = controller.book.content.locale?.firstOrNull()?.let { Locale.forLanguageTag(it.toLanguageTag()) } ?: Locale.getDefault()

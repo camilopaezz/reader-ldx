@@ -16,7 +16,7 @@ import java.util.Locale
 
 /** What a quote card says, and the page it takes its look from (override 17 in docs/android-design.md). */
 internal class QuoteCard(
-    val quote: String,
+    val quote: List<QuoteLine>,
     val title: String,
     val author: String?,
     val background: Int,
@@ -101,8 +101,8 @@ internal class QuoteCardLayout(
  * quote, at a word and with a visible "…". Null when there is nothing to quote.
  */
 internal fun QuoteCard.layout(): QuoteCardLayout? {
-    val text = tidyQuote(quote)
-    if (text.isEmpty()) return null
+    if (quote.isEmpty()) return null
+    val text = quote.asText()
     val rtl = TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(text, 0, text.length)
     // Lines with no direction of their own (a number, a row of asterisks) follow the card's.
     val direction = if (rtl) TextDirectionHeuristics.FIRSTSTRONG_RTL else TextDirectionHeuristics.FIRSTSTRONG_LTR
@@ -117,7 +117,7 @@ internal fun QuoteCard.layout(): QuoteCardLayout? {
     val authorLayout = attribution(author, QuoteCardSize.AuthorText, quoteFace, AuthorAlpha, QuoteCardSize.AuthorLines)
     val chrome = attributionHeight(titleLayout, authorLayout) + 2 * QuoteCardSize.Margin
 
-    fun quote(text: String, size: Int) = paragraph(text, size, quoteFace, direction)
+    fun quote(text: String, size: Int) = paragraph(quote.indented(text, (LineIndentEm * size).toInt()), size, quoteFace, direction)
     fun result(size: Int, layout: StaticLayout, shortened: Boolean = false) = QuoteCardLayout(this, rtl, size, layout, titleLayout, authorLayout, shortened)
 
     val comfortable = QuoteCardSize.QuoteText.map { it to quote(text, it) }.filter { (_, l) -> l.height + chrome <= QuoteCardSize.ComfortableHeight }
@@ -135,14 +135,11 @@ internal fun QuoteCard.layout(): QuoteCardLayout? {
     return result(smallest, cut, shortened = true)
 }
 
-/** The quote without outer blanks or more than one blank line in a row. */
-internal fun tidyQuote(text: String): String =
-    text.replace("\r\n", "\n").replace(BlankLines, "\n\n").trim()
-
-private val BlankLines = Regex("\n[ \t]*\n\\s*\n")
 private const val AuthorAlpha = .72f
 /** Baseline to baseline, in type sizes. Fonts already set looser than this (Literata) keep their own spacing. */
 private const val LineHeight = 1.45f
+/** How far a line moves in: a paragraph's first, or the rest of a verse that wraps. In type sizes, as on the page. */
+private const val LineIndentEm = 1.5f
 
 private fun attributionHeight(title: StaticLayout?, author: StaticLayout?): Int {
     val lines = listOfNotNull(title, author)
@@ -156,7 +153,7 @@ private fun splitsWord(layout: StaticLayout, locale: Locale): Boolean {
 }
 
 private fun QuoteCard.paragraph(
-    text: String, size: Int, face: Typeface, direction: TextDirectionHeuristic,
+    text: CharSequence, size: Int, face: Typeface, direction: TextDirectionHeuristic,
     alignment: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, alpha: Float = 1f, maxLines: Int = Int.MAX_VALUE,
 ): StaticLayout {
     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {

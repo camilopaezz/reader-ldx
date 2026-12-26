@@ -42,6 +42,13 @@ class QuoteCardTest {
         quote: String, title: String = "Pride and Prejudice", author: String? = "Jane Austen", theme: ReaderTheme = ReaderTheme.Sepia,
         color: HighlightColor = HighlightColor.Yellow, font: ReaderFont = ReaderFont.Literata, locale: Locale = Locale.ENGLISH,
     ): QuoteCard {
+        return card(quoteLines(quote), title, author, theme, color, font, locale)
+    }
+
+    private fun card(
+        quote: List<QuoteLine>, title: String = "Tao Te Ching", author: String? = "Lao-tse", theme: ReaderTheme = ReaderTheme.Green,
+        color: HighlightColor = HighlightColor.Yellow, font: ReaderFont = ReaderFont.Literata, locale: Locale = Locale.ENGLISH,
+    ): QuoteCard {
         val fonts = createFontFamilyResolver(ApplicationProvider.getApplicationContext<Context>())
         fun face(weight: FontWeight) = fonts.resolve(ReaderFonts.family(font), weight).value as Typeface
         return QuoteCard(quote, title, author, theme.background.toArgb(), theme.text.toArgb(), theme.swatch(color).toArgb(), face(FontWeight.Normal), face(FontWeight.SemiBold), locale)
@@ -168,8 +175,51 @@ class QuoteCardTest {
     }
 
     @Test fun `verse and paragraphs keep their breaks`() {
-        assertEquals("one\ntwo\n\nthree", tidyQuote("\n one\ntwo\r\n\r\n \n\nthree \n"))
+        assertEquals("one\ntwo\n\nthree", quoteLines("\n one\ntwo\r\n\r\n \n\nthree \n").asText())
         assertNull(card(" \n ").layout())
+    }
+
+    private val verse = "The softest thing in the world overcomes the hardest thing in the world, and what has no substance enters where there is no crevice."
+
+    /** How far in each line's first character is. ([StaticLayout.getLineLeft] leaves the paragraph's margin out.) */
+    private fun StaticLayout.insets() = (0 until lineCount).map {
+        val x = getPrimaryHorizontal(getLineStart(it))
+        if (getParagraphDirection(it) == Layout.DIR_RIGHT_TO_LEFT) QuoteCardSize.TextWidth - x else x
+    }
+
+    @Test fun `verses follow each other and the rest of a wrapped one moves in`() {
+        for (text in listOf(verse, arabic.repeat(3))) {
+            val l = card(List(3) { QuoteLine(text, indent = LineIndent.Rest) }).layout()!!
+            assertEquals(List(3) { text }.joinToString("\n"), l.quote.string)
+            for (i in 0 until l.quote.lineCount) {
+                val starts = i == 0 || l.quote.text[l.quote.getLineStart(i) - 1] == '\n'
+                assertEquals("line $i of $text", if (starts) 0f else 1.5f * l.quoteSize, l.quote.insets()[i], 2f)
+            }
+            assertTrue(l.quote.lineCount > 3)
+        }
+    }
+
+    @Test fun `prose paragraphs without a gap move their first line in`() {
+        val l = card(listOf(QuoteLine(verse), QuoteLine(verse, indent = LineIndent.First))).layout()!!
+        val second = l.quote.getLineForOffset(verse.length + 1)
+        assertEquals(1.5f * l.quoteSize, l.quote.insets()[second], 2f)
+        l.quote.insets().filterIndexed { i, _ -> i != second }.forEach { assertEquals(0f, it, 2f) }
+    }
+
+    @Test fun `a shortened poem keeps its indents and its words`() {
+        val lines = List(400) { QuoteLine("$it $verse", indent = LineIndent.Rest) }
+        val l = card(lines).layout()!!
+        assertTrue(l.shortened)
+        assertTrue(l.height <= QuoteCardSize.MaxHeight)
+        assertTrue(lines.asText().startsWith(l.quote.string.removeSuffix("…")))
+        for (i in 0 until l.quote.lineCount) assertTrue(l.quote.getLineMax(i) <= QuoteCardSize.TextWidth + 1)
+    }
+
+    @Test fun `verse, stanzas and prose draw`() {
+        val short = "Whoever knows does not speak."
+        draw("verse", card(listOf(short, verse, short, verse).map { QuoteLine(it, indent = LineIndent.Rest) }))
+        draw("stanzas", card(listOf(short, verse, short, short).mapIndexed { i, it -> QuoteLine(it, gapBefore = i == 2, indent = LineIndent.Rest) }))
+        draw("prose", card(List(3) { QuoteLine(verse, indent = if (it > 0) LineIndent.First else LineIndent.None) }))
     }
 
     @Test fun `the card is drawn in the page's colors`() {

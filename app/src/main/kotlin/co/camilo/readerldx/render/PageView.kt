@@ -146,9 +146,16 @@ object PageText {
         return Anchor(page.chapter, item.block, offset)
     }
 
-    fun wordAt(m: MeasuredChapter, anchor: Anchor): TextSpan {
-        val text = (m.chapter.blocks.getOrNull(anchor.block) as? TextBlock)?.text?.text.orEmpty()
-        fun wordChar(i: Int) = i in text.indices && (text[i].isLetterOrDigit() || text[i] in "'’-" && i > 0 && i + 1 < text.length && text[i - 1].isLetterOrDigit() && text[i + 1].isLetterOrDigit())
+    fun wordAt(m: MeasuredChapter, anchor: Anchor): TextSpan = wordAt(m.chapter, anchor)
+
+    private fun textOf(chapter: Chapter, block: Int) = (chapter.blocks.getOrNull(block) as? TextBlock)?.text?.text.orEmpty()
+
+    private fun isWordChar(text: String, i: Int) =
+        i in text.indices && (text[i].isLetterOrDigit() || text[i] in "'’-" && i > 0 && i + 1 < text.length && text[i - 1].isLetterOrDigit() && text[i + 1].isLetterOrDigit())
+
+    fun wordAt(chapter: Chapter, anchor: Anchor): TextSpan {
+        val text = textOf(chapter, anchor.block)
+        fun wordChar(i: Int) = isWordChar(text, i)
         var s = anchor.char.coerceIn(0, text.length)
         if (!wordChar(s) && wordChar(s - 1)) s--
         var e = s
@@ -158,15 +165,45 @@ object PageText {
         return TextSpan(Anchor(anchor.chapter, anchor.block, s), Anchor(anchor.chapter, anchor.block, e))
     }
 
-    fun text(m: MeasuredChapter, span: TextSpan): String = buildString {
-        for (b in span.start.block..span.end.block) {
-            val block = m.chapter.blocks.getOrNull(b) as? TextBlock ?: continue
+    /** The first word at or after [from] in its chapter; the whole word when [from] is inside one. */
+    fun nextWord(chapter: Chapter, from: Anchor): TextSpan? {
+        for (b in from.block until chapter.blocks.size) {
+            val text = textOf(chapter, b)
+            val i = ((if (b == from.block) from.char else 0) until text.length).firstOrNull { isWordChar(text, it) } ?: continue
+            return wordAt(chapter, Anchor(chapter.index, b, i))
+        }
+        return null
+    }
+
+    /** The last word that starts before [to] in its chapter. */
+    fun previousWord(chapter: Chapter, to: Anchor): TextSpan? {
+        for (b in to.block downTo 0) {
+            val text = textOf(chapter, b)
+            val i = ((if (b == to.block) to.char.coerceAtMost(text.length) else text.length) - 1 downTo 0).firstOrNull { isWordChar(text, it) } ?: continue
+            return wordAt(chapter, Anchor(chapter.index, b, i))
+        }
+        return null
+    }
+
+    /** What a passage takes from one text block; [text] includes the block's list marker, except on the passage's first block. */
+    class Part(val chapter: Chapter, val index: Int, val text: String) {
+        val block get() = chapter.blocks[index] as TextBlock
+    }
+
+    /** The text blocks [span] covers, in order. [chapters] are the ones it reaches into. */
+    fun parts(chapters: List<Chapter>, span: TextSpan): List<Part> = buildList {
+        for (chapter in chapters) chapter.blocks.forEachIndexed { b, block ->
+            if (block !is TextBlock) return@forEachIndexed
             val text = block.text.text
-            val s = if (b == span.start.block) span.start.char else 0
-            val e = if (b == span.end.block) span.end.char else text.length
-            if (s < e) { if (isNotEmpty()) { append("\n\n"); block.marker?.let(::append) }; append(text, s.coerceIn(0, text.length), e.coerceIn(0, text.length)) }
+            val whole = TextSpan(Anchor(chapter.index, b, 0), Anchor(chapter.index, b, text.length))
+            if (whole.start >= span.end || whole.end <= span.start) return@forEachIndexed
+            val s = if (span.start > whole.start) span.start.char else 0
+            val e = if (span.end < whole.end) span.end.char else text.length
+            add(Part(chapter, b, (if (isEmpty()) "" else block.marker.orEmpty()) + text.substring(s, e)))
         }
     }
+
+    fun text(chapters: List<Chapter>, span: TextSpan): String = parts(chapters, span).joinToString("\n\n") { it.text }
 
     /** A link on the page: where it sits in the text, its raw href, and whether it calls a note. */
     data class PageLink(val span: TextSpan, val href: String, val noteRef: Boolean, val text: String)
@@ -202,6 +239,10 @@ object PageText {
         }
         return best
     }
+
+    /** Whether [span] begins, and whether it ends, on [page] rather than on another one. */
+    fun startsOn(page: Page, span: TextSpan) = span.start >= page.anchor && span.start < page.end
+    fun endsOn(page: Page, span: TextSpan) = span.end > page.anchor && span.end <= page.end
 
     /** Bounding boxes (page coordinates) of the span's first and last characters on this page. */
     fun ends(page: Page, m: MeasuredChapter, span: TextSpan): Pair<Rect, Rect>? {

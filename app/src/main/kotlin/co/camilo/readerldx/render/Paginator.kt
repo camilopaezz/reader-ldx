@@ -338,14 +338,7 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
         return found.map { it.toIntArray() }
     }
 
-    fun scale(block: TextBlock): Float = block.fontScale ?: when (block.kind) {
-        BlockKind.Heading1 -> 1.6f
-        BlockKind.Heading2 -> 1.35f
-        BlockKind.Heading3 -> 1.15f
-        BlockKind.Heading4 -> 1.05f
-        BlockKind.Caption, BlockKind.Preformatted -> .85f
-        else -> 1f
-    }
+    fun scale(block: TextBlock): Float = block.typeScale
 
     /** Whether body text is set ragged even with justification on, because the measure is too narrow. */
     val bodyTooNarrowToJustify get() = width / em < MinJustifiedMeasureEm
@@ -371,7 +364,7 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             else -> TextAlign.Start
         }
         val hanging = hangingEm(block)
-        val indent = block.textIndentEm ?: if (block.conventionalIndent) 1.5f else 0f
+        val indent = block.firstLineIndentEm
         return TextStyle(
             fontFamily = ReaderFonts.family(style.font),
             fontSize = style.fontSize.sp * scale(block),
@@ -397,19 +390,34 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
         )
     }
 
-    /** Space before and after a block in pixels: publisher CSS when given, else per kind. */
-    fun spacing(block: TextBlock): Pair<Float, Float> {
-        val (before, after) = when (block.kind) {
-            BlockKind.Heading1 -> 2f to 1.2f
-            BlockKind.Heading2 -> 1.6f to 1f
-            BlockKind.Heading3, BlockKind.Heading4 -> 1.2f to .6f
-            BlockKind.Quote, BlockKind.Preformatted, BlockKind.Caption -> .6f to .6f
-            BlockKind.ListItem -> .25f to .25f
-            BlockKind.Body -> 0f to 0f
-        }
-        val s = scale(block)
-        return (block.marginTopEm?.times(s) ?: before) * em to (block.marginBottomEm?.times(s) ?: after) * em
+    /** Space before and after a block in pixels. */
+    fun spacing(block: TextBlock): Pair<Float, Float> = block.spacingEm.let { (before, after) -> before * em to after * em }
+}
+
+/** A block's type size relative to the body text's. */
+val TextBlock.typeScale: Float get() = fontScale ?: when (kind) {
+    BlockKind.Heading1 -> 1.6f
+    BlockKind.Heading2 -> 1.35f
+    BlockKind.Heading3 -> 1.15f
+    BlockKind.Heading4 -> 1.05f
+    BlockKind.Caption, BlockKind.Preformatted -> .85f
+    else -> 1f
+}
+
+/** First-line indent: the publisher's, else the convention for a body paragraph that follows another. Negative hangs. */
+val TextBlock.firstLineIndentEm: Float get() = textIndentEm ?: if (conventionalIndent) 1.5f else 0f
+
+/** Space before and after a block, in ems of the body text: publisher CSS when given, else per kind. */
+val TextBlock.spacingEm: Pair<Float, Float> get() {
+    val (before, after) = when (kind) {
+        BlockKind.Heading1 -> 2f to 1.2f
+        BlockKind.Heading2 -> 1.6f to 1f
+        BlockKind.Heading3, BlockKind.Heading4 -> 1.2f to .6f
+        BlockKind.Quote, BlockKind.Preformatted, BlockKind.Caption -> .6f to .6f
+        BlockKind.ListItem -> .25f to .25f
+        BlockKind.Body -> 0f to 0f
     }
+    return (marginTopEm?.times(typeScale) ?: before) to (marginBottomEm?.times(typeScale) ?: after)
 }
 
 /**
