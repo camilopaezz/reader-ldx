@@ -45,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -74,13 +75,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import co.camilo.readerldx.App
 import co.camilo.readerldx.book.OpenBook
 import co.camilo.readerldx.book.Orientation
-import co.camilo.readerldx.render.AfterDelay
 import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.Mark
 import co.camilo.readerldx.render.Page
 import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageView
 import co.camilo.readerldx.render.TextSpan
+import co.camilo.readerldx.ui.common.AfterDelay
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.LocalCovered
@@ -90,6 +91,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** Page turns never overshoot (override 4 in docs/android-design.md). */
 val PageTurnSpec = MotionScheme.standard().fastSpatialSpec<Float>()
@@ -115,11 +117,12 @@ private val BookmarkCorner = 56.dp
 
 /**
  * The reader. The page is the content layer and the sole blur source; header, progress panel, sheets and
- * the selection menu are glass controls above it. See docs/android-design.md → Reader.
+ * the selection menu are glass controls above it. [onOpened] is called once there is something to read.
+ * See docs/android-design.md → Reader.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClose: () -> Unit) {
+fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpened: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as App
     // The controller's work ends with its book, also when the same one is opened again over itself.
@@ -172,6 +175,14 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
             savedNote = note
             savedFootnote = footnote
         }
+    }
+
+    val latestOnOpened by rememberUpdatedState(onOpened)
+    LaunchedEffect(controller) {
+        // A pane that came back needs no page, and a book without pages never shows one.
+        snapshotFlow { controller.opened || controller.pane != ReaderPane.Page || controller.layout?.flat?.isEmpty() == true }.first { it }
+        controller.opened = true
+        latestOnOpened()
     }
 
     WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)
@@ -293,7 +304,8 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
             val layout = controller.layout
             val pages = layout?.flat ?: layout?.partial
             if (layout == null || pages == null) {
-                AfterDelay { LoadingIndicator(Modifier.align(Alignment.Center)) }
+                // While the book opens, the app's own indicator is up (see PreparingBook).
+                if (controller.opened) AfterDelay { LoadingIndicator(Modifier.align(Alignment.Center)) }
                 return@BoxWithConstraints
             }
             // The pager is rebuilt when the full book replaces the first chapter, at the same page. That chapter growing
@@ -345,6 +357,8 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                         PageView(
                             page, layout, theme.text, theme.rule, theme.link, marks, Modifier.fillMaxSize().padding(pagePadding),
                             onLink = { controller.followLink(it.span.start, it.href, it.text, it.noteRef) },
+                            onFirstShown = if (!controller.opened && index == pagerState.currentPage) ({ controller.opened = true }) else null,
+                            opening = !controller.opened,
                         )
                         // The ribbon hides while the chrome is open; the panel's bookmark button shows the state then.
                         if (!controller.chromeVisible && controller.bookmarksOn(page, bookmarks).isNotEmpty()) {

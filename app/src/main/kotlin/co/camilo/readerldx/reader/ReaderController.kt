@@ -76,6 +76,8 @@ class ReaderController(
         private set
     var anchor by mutableStateOf(book.position?.anchor ?: Anchor(0, 0, 0))
         private set
+    /** Something has shown since the book opened: its first page, or a pane. */
+    var opened by mutableStateOf(false)
     var chromeVisible by mutableStateOf(false)
     var pane by mutableStateOf(ReaderPane.Page)
     var sheet by mutableStateOf(ReaderSheet.None)

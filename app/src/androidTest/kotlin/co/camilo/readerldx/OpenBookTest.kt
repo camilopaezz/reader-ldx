@@ -5,8 +5,11 @@ import android.net.Uri
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -27,6 +30,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -120,19 +124,95 @@ class OpenBookTest {
 
     @Test fun twoBooksOpenedAtOnceLeaveTheLastOne() {
         // The first book comes through a pipe, so it is still being read when the second is asked for.
-        val pipe = File(app.cacheDir, "slow.epub").apply { delete() }
-        Os.mkfifo(pipe.path, OsConstants.S_IRUSR or OsConstants.S_IWUSR)
+        val pipe = pipe()
         val slow = epub("$Prefix slow", "<p>This is the slow book.</p>").readBytes()
         view(pipe)
         scenario!!.onActivity { it.startActivity(viewIntent(epub("$Prefix quick", "<p>This is the quick book.</p>")).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
         pause(2000)
-        // Opened both ways, so this never waits for the app to be reading.
-        RandomAccessFile(pipe, "rw").use { it.write(slow) }
+        write(pipe, slow)
         waitForPage("the quick book")
         pause(3000)
         assertTrue(showing("the quick book"))
         assertFalse(showing("the slow book"))
-        pipe.delete()
+        waitForNoPreparing()
+    }
+
+    /** Adding, opening and the first layout read as one wait: said once, never dropped, and over with the first page. */
+    @Test fun aSlowBookSaysItIsBeingPreparedUntilItsPageShows() {
+        val pipe = pipe()
+        // Opens far into a long chapter, so its first layout is a wait of its own.
+        val epub = epub("$Prefix long", "<p>$Sentence</p>".repeat(4000) + "<p>The far place.</p>")
+        val id = runBlocking { app.store.import(Uri.fromFile(epub)) }.nameWithoutExtension
+        app.store.savePosition(id, ReadingPosition(Anchor(0, 4000, 0), 1.0))
+        view(pipe)
+        waitForPreparing()
+        assertEquals("announced as it appears", LiveRegionMode.Polite, compose.onNode(hasText(preparing)).fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
+        assertTrue("still on the shelf", showing(app.getString(R.string.shelf_title)))
+        // Written on another thread: the pipe holds less than the book.
+        val writing = thread { write(pipe, epub.readBytes()) }
+        var reader = false
+        compose.waitUntil("the far place", Patience) {
+            val page = showing("The far place")
+            if (!page) {
+                assertTrue("no gap before the page", showing(preparing))
+                assertEquals("no second indicator", 0, compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNodes().size)
+                reader = reader || !showing(app.getString(R.string.shelf_title))
+            }
+            page
+        }
+        writing.join()
+        assertTrue("waited in the reader too", reader)
+        waitForNoPreparing()
+    }
+
+    @Test fun aBookBeingAddedOverAnotherSaysSoAndItsFailureToo() {
+        view(epub("$Prefix open", "<p>This is the open book.</p>"))
+        waitForPage("the open book")
+        waitForNoPreparing()
+        val pipe = pipe()
+        scenario!!.onActivity { it.startActivity(viewIntent(pipe).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+        waitForPreparing()
+        assertTrue(showing("the open book"))
+        write(pipe, "not a book".toByteArray())
+        waitForPage(failure)
+        waitForNoPreparing()
+        assertTrue("the open book stays", showing("the open book"))
+    }
+
+    @Test fun aFailedOpeningFromTheShelfClears() {
+        val title = "$Prefix broken"
+        val file = heldOnTheShelf(title)
+        compose.onNode(hasText(title, substring = true)).performClick()
+        waitForPreparing()
+        write(file, "not a book".toByteArray())
+        waitForPage(failure)
+        waitForNoPreparing()
+        assertTrue("back on the shelf", showing(title))
+    }
+
+    @Test fun leavingABookThatIsStillBeingLaidOutClears() {
+        val epub = epub("$Prefix left", "<p>$Sentence</p>".repeat(6000))
+        val id = runBlocking { app.store.import(Uri.fromFile(epub)) }.nameWithoutExtension
+        app.store.savePosition(id, ReadingPosition(Anchor(0, 5999, 0), 1.0))
+        view(epub)
+        compose.waitUntil("the reader, waiting", Patience) { showing(preparing) && !showing(app.getString(R.string.shelf_title)) }
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitForPage(app.getString(R.string.shelf_title))
+        waitForNoPreparing()
+    }
+
+    @Test fun onlyAWaitThatLastsSaysSo() {
+        val title = "$Prefix held"
+        val file = heldOnTheShelf(title)
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasText(title, substring = true)).performClick()
+        compose.mainClock.advanceTimeBy(200)
+        assertFalse("a quick book would have flashed it", showing(preparing))
+        compose.mainClock.advanceTimeBy(150)
+        assertTrue(showing(preparing))
+        compose.mainClock.autoAdvance = true
+        write(file, "not a book".toByteArray())
+        waitForNoPreparing()
     }
 
     @Test fun aRelaunchReturnsToTheBook() {
@@ -198,6 +278,29 @@ class OpenBookTest {
 
     /** Lets the app run on; the screen only advances while the rule waits. */
     private fun pause(millis: Long) { val until = SystemClock.uptimeMillis() + millis; compose.waitUntil(Patience) { SystemClock.uptimeMillis() > until } }
+
+    private val preparing = app.getString(R.string.preparing_book)
+    private val failure = app.getString(R.string.open_failed, "").trim()
+
+    private fun waitForPreparing() = compose.waitUntil("the preparing indicator", Patience) { showing(preparing) }
+
+    private fun waitForNoPreparing() = compose.waitUntil("the preparing indicator to go", 5_000) { !showing(preparing) }
+
+    /** A file that keeps its reader waiting until [write] fills it. */
+    private fun pipe() = File(app.cacheDir, "slow.epub").apply { delete(); Os.mkfifo(path, OsConstants.S_IRUSR or OsConstants.S_IWUSR) }
+
+    /** Shows the shelf with a book whose opening waits until [write] ends it. */
+    private fun heldOnTheShelf(title: String): File {
+        val file = runBlocking { app.store.import(Uri.fromFile(epub(title, "<p>Never shown.</p>"))).also { app.store.open(it).getOrThrow().let(app.store::close) } }
+        file.delete()
+        Os.mkfifo(file.path, OsConstants.S_IRUSR or OsConstants.S_IWUSR)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForPage(title)
+        return file
+    }
+
+    /** Opened both ways, so this never waits for the app to be reading. */
+    private fun write(pipe: File, bytes: ByteArray) = RandomAccessFile(pipe, "rw").use { it.write(bytes) }
 
     private fun waitForPage(text: String) = compose.waitUntil("a page with \"$text\"", Patience) { showing(text) }
 

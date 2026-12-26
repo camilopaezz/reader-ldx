@@ -29,8 +29,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import co.camilo.readerldx.R
+import co.camilo.readerldx.ui.common.AfterDelay
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 
 /** A range of book text between two anchors (end exclusive). */
 data class TextSpan(val start: Anchor, val end: Anchor) {
@@ -55,6 +55,9 @@ fun PageView(
     marks: List<Mark>,
     modifier: Modifier = Modifier,
     onLink: (PageText.PageLink) -> Unit = {},
+    /** Set while the book is opening, on the page it opens at: called once that page shows. The app says it is waiting meanwhile. */
+    onFirstShown: (() -> Unit)? = null,
+    opening: Boolean = false,
 ) {
     // A page already measured draws in its first frame; nothing blinks when the pager is rebuilt around it.
     val measured by produceState(remember(page, layout) { layout.peek(page) }, page, layout) { value = layout.measure(page) }
@@ -72,9 +75,10 @@ fun PageView(
             CustomAccessibilityAction(label) { currentOnLink(link); true }
         }
     }
+    LaunchedEffect(measured != null, onFirstShown != null) { if (measured != null) onFirstShown?.invoke() }
     // A far jump can land on a chapter that is still being measured; say so instead of a blank page.
     if (measured == null) {
-        Box(modifier, contentAlignment = Alignment.Center) { AfterDelay { CircularProgressIndicator(color = textColor.copy(alpha = .5f)) } }
+        Box(modifier, contentAlignment = Alignment.Center) { if (!opening) AfterDelay { CircularProgressIndicator(color = textColor.copy(alpha = .5f)) } }
         return
     }
     Canvas(modifier.semantics { text = AnnotatedString(spoken); if (linkActions.isNotEmpty()) customActions = linkActions }) {
@@ -112,16 +116,6 @@ fun PageView(
         }
     }
 }
-
-/** Shows [content] once the wait is long enough to need explaining; a book that opens at once never flashes it. */
-@Composable
-fun AfterDelay(content: @Composable () -> Unit) {
-    var waited by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(LoadingDelayMillis); waited = true }
-    if (waited) content()
-}
-
-private const val LoadingDelayMillis = 250L
 
 /** Text queries over a laid-out page: hit testing, word ranges, selection rectangles, plain text. */
 object PageText {

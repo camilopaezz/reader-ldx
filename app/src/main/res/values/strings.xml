@@ -12,6 +12,7 @@
     <string name="shelf_progress">%1$d%% read</string>
     <string name="shelf_not_started">Not started</string>
     <string name="book_removed">Removed %1$s</string>
+    <string name="preparing_book">Preparing book…</string>
     <string name="open_failed">Couldn\'t open this book: %1$s</string>
 
     <!-- Libraries (OPDS servers) -->

@@ -14,6 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -22,11 +24,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import co.camilo.readerldx.book.AppTheme
@@ -37,9 +42,13 @@ import co.camilo.readerldx.remote.CatalogScreen
 import co.camilo.readerldx.remote.LibrariesScreen
 import co.camilo.readerldx.settings.SettingsScreen
 import co.camilo.readerldx.shelf.ShelfScreen
+import co.camilo.readerldx.ui.common.DefaultFloatingInsets
+import co.camilo.readerldx.ui.common.GlassSnackbarHost
+import co.camilo.readerldx.ui.common.LocalFloatingInsets
 import co.camilo.readerldx.ui.common.LocalScreenScope
 import co.camilo.readerldx.ui.common.LocalBlurAllowed
 import co.camilo.readerldx.ui.common.LocalSharedTransitionScope
+import co.camilo.readerldx.ui.common.PreparingBook
 import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.screenTransition
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
@@ -94,30 +103,40 @@ class MainActivity : ComponentActivity() {
             // Screens under the reader: the shelf, dictionary, settings, the library servers and one server's catalog.
             var screen by rememberSaveable { mutableStateOf(Screen.Shelf) }
             var catalogServer by rememberSaveable { mutableStateOf<String?>(null) }
-            var loading by remember { mutableStateOf(resuming != null) }
+            var opening by remember { mutableIntStateOf(0) }
+            // Books being added or opened, and the one whose first page is up. Preparing follows from these, so there
+            // is nothing to clear when an opening fails, is given up or is overtaken by another.
+            var requests by remember { mutableIntStateOf(0) }
+            var ready by remember { mutableStateOf<OpenBook?>(null) }
             // The shelf isn't composed only to be replaced by the book being resumed.
             var resumed by remember { mutableStateOf(resuming == null) }
 
-            fun show(opening: suspend () -> Result<OpenBook>) = scope.launch {
-                loading = true
-                opening()
-                    // One step with the book, so the shelf never shows between them.
-                    .also { resumed = true }
-                    .onSuccess { opened ->
-                        // A book replaced before the reader showed it has no screen to close it.
-                        open?.takeIf { it !== shownBook }?.let { store.close(it) }
-                        open = opened
-                        setOpenBook(opened.book.id)
-                    }
-                    .onFailure { scope.launch { snackbar.showSnackbar(getString(R.string.open_failed, it.message ?: "")) } }
-                loading = false
+            // The shelf's snackbar has no place while a book is open.
+            val overBook = remember { SnackbarHostState() }
+            fun failed(e: Throwable) = scope.launch { (if (open != null) overBook else snackbar).showSnackbar(getString(R.string.open_failed, e.message ?: "")) }
+            suspend fun preparing(work: suspend () -> Unit) {
+                requests++
+                try { work() } finally { requests-- }
             }
+            fun show(load: suspend () -> Result<OpenBook>) = scope.launch { preparing {
+                opening++
+                try {
+                    load()
+                        // One step with the book, so the shelf never shows between them.
+                        .also { resumed = true }
+                        .onSuccess { opened ->
+                            // A book replaced before the reader showed it has no screen to close it.
+                            open?.takeIf { it !== shownBook }?.let { store.close(it) }
+                            open = opened
+                            setOpenBook(opened.book.id)
+                        }
+                        .onFailure(::failed)
+                } finally { opening-- }
+            } }
             fun openFile(file: File) = show { store.open(file) }
-            fun importUri(uri: Uri) = scope.launch {
-                runCatching { store.import(uri) }
-                    .onSuccess { openFile(it).join() }
-                    .onFailure { scope.launch { snackbar.showSnackbar(getString(R.string.open_failed, it.message ?: "")) } }
-            }
+            fun importUri(uri: Uri) = scope.launch { preparing {
+                runCatching { store.import(uri) }.onSuccess { openFile(it).join() }.onFailure(::failed)
+            } }
 
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::importUri) }
             LaunchedEffect(Unit) {
@@ -127,14 +146,19 @@ class MainActivity : ComponentActivity() {
                 for (uri in incoming) importUri(uri).join()
             }
 
-            ReaderLdxTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) { CompositionLocalProvider(LocalBlurAllowed provides settings.glassBlur) {
+            ReaderLdxTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) { CompositionLocalProvider(LocalBlurAllowed provides settings.glassBlur, LocalFloatingInsets provides DefaultFloatingInsets) { Box(Modifier.fillMaxSize()) {
                 val book = open
                 if (book != null) {
                     // The publication holds the EPUB open; it closes when the reader leaves or the activity goes.
-                    DisposableEffect(book) { shownBook = book; onDispose { shownBook = null; store.close(book) { books = store.recent() } } }
+                    DisposableEffect(book) { shownBook = book; onDispose {
+                        shownBook = null
+                        if (ready === book) ready = null
+                        overBook.currentSnackbarData?.dismiss()
+                        store.close(book) { books = store.recent() }
+                    } }
                     // Another book opened over this one starts its own screen: no pane, note or pager carries over.
                     key(book.book.id) {
-                        ReaderScreen(book, dark, pageKeys) {
+                        ReaderScreen(book, dark, pageKeys, onOpened = { ready = book }) {
                             open = null
                             setOpenBook(null)
                             books = store.recent()
@@ -156,14 +180,14 @@ class MainActivity : ComponentActivity() {
                     )
                     shown == Screen.Catalog && catalogServer?.let(app.servers::get) != null -> CatalogScreen(
                         app.servers.get(catalogServer!!)!!, app.remote, snackbar,
-                        onOpenBook = { if (!loading) openFile(it) },
+                        onOpenBook = { if (opening == 0) openFile(it) },
                         onEditServer = { screen = Screen.Libraries },
                         onBack = { screen = Screen.Libraries },
                     )
                     else -> ShelfScreen(
                         books = books,
                         snackbar = snackbar,
-                        onOpen = { if (!loading) openFile(it.file) },
+                        onOpen = { if (opening == 0) openFile(it.file) },
                         onRemove = { removed ->
                             // Remove from view now; delete for real only if the reader doesn't undo.
                             books = books - removed
@@ -178,7 +202,10 @@ class MainActivity : ComponentActivity() {
                         onLibraries = { screen = Screen.Libraries },
                     )
                 } } } } } }
-            } }
+                if (book != null) GlassSnackbarHost(overBook, Modifier.align(Alignment.BottomCenter))
+                // Over every screen, so it stays put from the shelf to the first page. The launch screen covers a resumed book until it is open.
+                PreparingBook(resumed && (requests > 0 || book != null && book !== ready), Modifier.align(Alignment.Center))
+            } } }
         }
     }
 
