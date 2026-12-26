@@ -1,16 +1,13 @@
 package co.camilo.readerldx.reader
 
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,18 +26,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * One selection over several pages, with real touches on the real reader. The highlight it makes says what was
- * selected; the saved reading position says which page is showing.
+ * selected; the saved reading position says which page is showing. The handles and the menu are read the way
+ * TalkBack reads them. No Compose rule: it would run the app on a clock of its own, and these holds take real time.
  */
 @RunWith(AndroidJUnit4::class)
 class SelectAcrossPagesTest {
-    @get:Rule val compose = createEmptyComposeRule()
-
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as App
     private lateinit var scenario: ActivityScenario<MainActivity>
@@ -53,7 +48,7 @@ class SelectAcrossPagesTest {
         val epub = File(app.cacheDir, "select-pages.epub").also(::writeEpub)
         scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(epub)))
         scenario.onActivity { activity = it }
-        compose.waitUntil(15_000) { position() != null && File(app.cacheDir, "layouts").list().orEmpty().any { it.startsWith(book()!!.id) } }
+        waitFor("the whole book to be paginated") { position() != null && File(app.cacheDir, "layouts").list().orEmpty().any { it.startsWith(book()!!.id) } }
         settle()
     }
 
@@ -70,7 +65,7 @@ class SelectAcrossPagesTest {
             to(Middle); to(Bottom); pause(Hold)
         }
         assertEquals("two holds turn two pages", pages[2], position())
-        assertTrue("its end is on this page", shown(end))
+        node(end)
         assertFalse("its start is not", shown(start))
         val h = highlight()
         assertTrue("it starts where the finger went down", h.span.start > pages[0] && h.span.start < pages[1])
@@ -88,7 +83,7 @@ class SelectAcrossPagesTest {
         val pages = stops(1)
         finger(Offset(.5f, .5f)) { pause(LongPress); to(Bottom); pause(250); to(Middle); pause(Hold) }
         assertEquals(pages[0], position())
-        assertTrue(shown(end) && shown(start))
+        node(end); node(start)
     }
 
     @Test fun aDragUpwardsGoesBackAPage() {
@@ -96,7 +91,7 @@ class SelectAcrossPagesTest {
         tap(.93f); settle()
         finger(Offset(.5f, .5f)) { pause(LongPress); to(Top); pause(Hold) }
         assertEquals(pages[0], position())
-        assertTrue(shown(start))
+        node(start)
         assertFalse(shown(end))
         val h = highlight()
         assertTrue(h.span.start >= pages[0] && h.span.start < pages[1])
@@ -114,20 +109,20 @@ class SelectAcrossPagesTest {
         finger(handle(end)) { to(Offset(.5f, .8f)); to(Bottom); pause(Hold) }
         settle()
         assertEquals(stops[last + 1], position())
+        waitFor("the highlight to grow") { saved().span.end.chapter == 1 }
         val across = saved()
         assertEquals("the start stays put", from, across.span.start)
-        assertEquals(1, across.span.end.chapter)
-        assertTrue(across.text.endsWith("Part 2"))
+        assertTrue("it takes in the next chapter's first word", across.text.endsWith("wall.\n\nPart"))
 
         // The selection goes on elsewhere, so the page can be swiped to follow it.
         finger(Offset(.3f, .6f)) { to(Offset(.8f, .6f)); }
         settle()
         assertEquals(stops[last], position())
-        assertTrue(shown(start))
+        node(start)
         assertFalse(shown(end))
         finger(handle(start)) { to(Offset(.5f, .12f)) }
         settle()
-        assertTrue(saved().span.start < from)
+        waitFor("the highlight to start sooner") { saved().span.start < from }
         assertEquals("the end stays put on the other page", across.span.end, saved().span.end)
     }
 
@@ -145,8 +140,8 @@ class SelectAcrossPagesTest {
     }
 
     private fun act(handle: String, label: Int) {
-        val actions = compose.onNodeWithContentDescription(handle).fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        compose.runOnUiThread { actions.single { it.label == app.getString(label) }.action() }
+        val node = node(handle)
+        assertTrue(node.performAction(node.actionList.single { it.label == app.getString(label) }.id))
         settle()
     }
 
@@ -159,21 +154,37 @@ class SelectAcrossPagesTest {
         return stops
     }
 
-    private fun shown(handle: String): Boolean = compose.onNodeWithContentDescription(handle).isDisplayed()
+    private fun find(description: String): AccessibilityNodeInfo? {
+        fun search(node: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+            if (node.contentDescription?.toString() == description) node
+            else (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let(::search) }
+        return instrumentation.uiAutomation.rootInActiveWindow?.let(::search)?.takeIf { it.refresh() && it.isVisibleToUser }
+    }
+
+    private fun shown(handle: String): Boolean = find(handle) != null
+
+    private fun node(description: String): AccessibilityNodeInfo {
+        waitFor(description) { shown(description) }
+        return find(description)!!
+    }
 
     private fun handle(name: String): Offset {
-        val box = compose.onNodeWithContentDescription(name).fetchSemanticsNode().boundsInWindow
+        val box = Rect().also(node(name)::getBoundsInScreen)
         val page = activity.window.decorView
-        return Offset(box.center.x / page.width, box.center.y / page.height)
+        return Offset(box.exactCenterX() / page.width, box.exactCenterY() / page.height)
     }
 
     private fun highlight(): Highlight {
-        compose.onNodeWithContentDescription(app.getString(R.string.highlight_color, app.getString(R.string.color_yellow))).performClick()
-        settle()
+        // Compose reports a button's description as a child of the button.
+        val label = node(app.getString(R.string.highlight_color, app.getString(R.string.color_yellow)))
+        assertTrue(generateSequence(label) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        waitFor("the highlight to be saved") { highlights().isNotEmpty() }
         return saved()
     }
 
-    private fun saved() = AnnotationStore(File(app.filesDir, "annotations/${book()!!.id}.json")).highlights.value.single()
+    private fun highlights() = AnnotationStore(File(app.filesDir, "annotations/${book()!!.id}.json")).highlights.value
+
+    private fun saved() = highlights().single()
 
     private inner class Finger(var at: Offset) {
         val down = SystemClock.uptimeMillis()
@@ -209,6 +220,11 @@ class SelectAcrossPagesTest {
 
     private fun position(): Anchor? = book()?.let { b ->
         app.getSharedPreferences("books", 0).getString("position.${b.id}", null)?.let(ReadingPosition::fromJson)?.anchor
+    }
+
+    private fun waitFor(what: String, done: () -> Boolean) {
+        val until = SystemClock.uptimeMillis() + 15_000
+        while (!done()) { assertTrue("timed out waiting for $what", SystemClock.uptimeMillis() < until); SystemClock.sleep(50) }
     }
 
     private fun settle() = SystemClock.sleep(900)

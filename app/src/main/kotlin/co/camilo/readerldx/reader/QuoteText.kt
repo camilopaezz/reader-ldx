@@ -10,6 +10,7 @@ import co.camilo.readerldx.render.TextBlock
 import co.camilo.readerldx.render.TextSpan
 import co.camilo.readerldx.render.firstLineIndentEm
 import co.camilo.readerldx.render.spacingEm
+import co.camilo.readerldx.render.typeScale
 
 /** How a line of a quote is told from the one above it when there is no gap between them. */
 internal enum class LineIndent {
@@ -34,16 +35,19 @@ internal fun quoteLines(chapters: List<Chapter>, span: TextSpan): List<QuoteLine
     val parts = PageText.parts(chapters, span).filter { it.text.isNotBlank() }
     val runs = mutableListOf<MutableList<PageText.Part>>()
     for (part in parts) if (runs.isNotEmpty() && follows(runs.last().last(), part)) runs.last() += part else runs += mutableListOf(part)
+    fun prose(run: List<PageText.Part>) = run.drop(1).any { it.block.firstLineIndentEm > 0f }
+    // Lines the book breaks inside one block are verse, an address, a letterhead: never a prose paragraph.
+    fun verse(run: List<PageText.Part>) = if (run.size > 1) !prose(run) else quoteLines(run.single().text).size > 1
     return runs.flatMapIndexed { r, run ->
-        val prose = run.drop(1).any { it.block.firstLineIndentEm > 0f }
+        // A stanza of one line is known by the verses beside it.
+        val verse = verse(run) || run.size == 1 && listOfNotNull(runs.getOrNull(r - 1), runs.getOrNull(r + 1)).any { verse(it) && alike(it.first(), run.single()) }
         run.flatMapIndexed { i, part ->
-            // Lines the book breaks inside one block are verse, an address, a letterhead: never a prose paragraph.
             val lines = quoteLines(part.text)
             lines.mapIndexed { l, (line, blankAbove) ->
                 val indent = when {
-                    lines.size > 1 || run.size > 1 && !prose -> LineIndent.Rest
+                    verse || lines.size > 1 -> LineIndent.Rest
                     // The first one may start in the middle of its paragraph, and has nothing above to be told from.
-                    prose && i > 0 -> LineIndent.First
+                    i > 0 -> LineIndent.First
                     else -> LineIndent.None
                 }
                 QuoteLine(line, gapBefore = blankAbove || r > 0 && i == 0 && l == 0, indent)
@@ -51,6 +55,10 @@ internal fun quoteLines(chapters: List<Chapter>, span: TextSpan): List<QuoteLine
         }
     }
 }
+
+/** Whether two blocks of a chapter are set the same way, but for the space around them. */
+private fun alike(a: PageText.Part, b: PageText.Part) = a.chapter === b.chapter && a.block.kind == b.block.kind && a.block.typeScale == b.block.typeScale &&
+    a.block.firstLineIndentEm == b.block.firstLineIndentEm && a.block.startIndentEm == b.block.startIndentEm
 
 /** Whether [next] is set right under [part], as its next line. */
 private fun follows(part: PageText.Part, next: PageText.Part): Boolean {

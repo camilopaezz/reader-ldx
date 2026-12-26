@@ -35,6 +35,13 @@ class QuoteTextTest {
         }
     }
 
+    @Test fun aStanzaOfOneLineIsVerseToo() {
+        val css = "p { margin: 0; text-indent: 0 } .g { margin-top: 1em } .note { margin-top: 1em; margin-left: 2em }"
+        val lines = lines("<h2>1</h2><p>One</p><p>Two</p><p class='g'>Three</p><p class='g'>Four</p><p>Five</p><p class='note'>A note</p>", css)
+        assertEquals("1\n\nOne\nTwo\n\nThree\n\nFour\nFive\n\nA note", lines.asText())
+        assertEquals(listOf(LineIndent.None) + List(5) { LineIndent.Rest } + LineIndent.None, indents(lines))
+    }
+
     @Test fun proseIsToldApartByItsFirstLineOrItsGap() {
         val indented = lines("<p>One</p><p>Two</p><p>Three</p>")
         assertEquals("One\nTwo\nThree", indented.asText())

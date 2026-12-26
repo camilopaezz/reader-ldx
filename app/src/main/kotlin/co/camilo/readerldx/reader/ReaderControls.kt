@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -51,7 +51,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
@@ -104,6 +104,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -523,7 +524,8 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         val backLabel = stringResource(R.string.selection_word_back)
         val touch = with(density) { 48.dp.toPx() }
         Box(
-            Modifier.offset { IntOffset((x - touch / 2).roundToInt(), y.roundToInt()) }
+            // Absolute: the page's text keeps its place on a right-to-left phone.
+            Modifier.absoluteOffset { IntOffset((x - touch / 2).roundToInt(), y.roundToInt()) }
                 .size(48.dp)
                 .semantics {
                     contentDescription = label
@@ -554,10 +556,10 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
                     }
                 },
         ) {
-            val point = if (moveEnd) RoundedCornerShape(topStart = 0.dp, topEnd = 50.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
-            else RoundedCornerShape(topStart = 50.dp, topEnd = 0.dp, bottomStart = 50.dp, bottomEnd = 50.dp)
+            val point = if (moveEnd) AbsoluteRoundedCornerShape(topLeft = 0.dp, topRight = 50.dp, bottomLeft = 50.dp, bottomRight = 50.dp)
+            else AbsoluteRoundedCornerShape(topLeft = 50.dp, topRight = 0.dp, bottomLeft = 50.dp, bottomRight = 50.dp)
             if (drawn) Box(
-                Modifier.align(Alignment.TopCenter).offset(x = if (moveEnd) 8.dp else (-8).dp, y = 2.dp).size(16.dp)
+                Modifier.align(Alignment.TopCenter).absoluteOffset(x = if (moveEnd) 8.dp else (-8).dp, y = 2.dp).size(16.dp)
                     .background(MaterialTheme.colorScheme.primary, point),
             )
         }
@@ -568,7 +570,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         val here = if (moveEnd) ends.endsHere else ends.startsHere
         val dragged = controller.heldHandle == moveEnd
         AnimatedVisibility(live != null && here || dragged, Modifier.matchParentSize(), enter = fadeIn(effects), exit = fadeOut(effects)) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
                 Handle(if (moveEnd) ends.last else ends.first, if (moveEnd) ends.lastWord else ends.firstWord, moveEnd, drawn = !dragged || live != null && here)
             }
         }
