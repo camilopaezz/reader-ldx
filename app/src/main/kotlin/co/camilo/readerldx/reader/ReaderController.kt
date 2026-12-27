@@ -41,6 +41,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -306,13 +307,142 @@ class ReaderController(
         }
     }
 
-    fun clearSelection() { selection = null; activeHighlight = null; selectionAnchor = null; selecting = false }
+    fun clearSelection() { selection = null; activeHighlight = null; stopDrag() }
 
     /** A finger is moving one end of the selection: the menu waits until it lifts. */
     var selecting by mutableStateOf(false)
+        private set
 
-    /** The fixed end of a selection being extended by dragging. */
-    private var selectionAnchor: Anchor? = null
+    /** Which handle the finger holds: true the end's, false the start's, null none (or a long-press drag). */
+    var heldHandle by mutableStateOf<Boolean?>(null)
+        private set
+
+    private var drag: SelectionDrag? = null
+    /** Counts down while the finger holds past the page's text, and then turns the page. */
+    private var holding: Job? = null
+
+    private fun startDrag(pivot: TextSpan, y: Float, handle: Boolean?) {
+        val geometry = layout?.geometry ?: return
+        holding?.cancel()
+        drag = SelectionDrag(pivot, y, geometry.size.height.toFloat(), RearmDistance * geometry.density.density)
+        heldHandle = handle
+        selecting = true
+    }
+
+    private fun stopDrag() {
+        holding?.cancel()
+        holding = null
+        drag = null
+        heldHandle = null
+        selecting = false
+    }
+
+    /** The finger lifted, or the gesture was taken away. An opened highlight takes the new extent. */
+    fun endDrag() {
+        if (drag == null) return
+        stopDrag()
+        finishResize()
+    }
+
+    /** A finger took a selection handle at height [y]; the other end stays where it is, on whichever page that is. */
+    fun grabHandle(moveEnd: Boolean, y: Float) {
+        val span = selection ?: return
+        val fixed = if (moveEnd) span.start else span.end
+        startDrag(TextSpan(fixed, fixed), y, moveEnd)
+    }
+
+    /**
+     * Moves the held end to the text under [point]. Held past the page's last or first line, the page turns
+     * after a moment, once, and the selection goes on from there; see [SelectionDrag].
+     */
+    fun dragSelection(point: Offset, onTurn: () -> Unit) {
+        val drag = drag ?: return
+        when (drag.move(point.y)) {
+            SelectionDrag.Move.Extend -> { holding?.cancel(); holding = null; extendTo(drag, point) }
+            SelectionDrag.Move.Hold -> {
+                extendTo(drag, point)
+                if (holding == null) {
+                    val delta = drag.edge
+                    holding = scope.launch {
+                        delay(EdgeHoldMillis)
+                        // Disarmed first: a turn that finds no page (the book's end) isn't tried again and again either.
+                        drag.turned()
+                        if (carrySelection(delta, drag)) onTurn() else drag.stayed()
+                    }
+                }
+            }
+            SelectionDrag.Move.Rest -> Unit
+        }
+    }
+
+    private fun extendTo(drag: SelectionDrag, point: Offset) {
+        val page = pages?.getOrNull(heading ?: return) ?: return
+        // Just turned to and not measured to its end yet: the nearest text would be the wrong one.
+        val m = layout?.peek(page) ?: return
+        val hit = PageText.anchorAt(page, m, point) ?: return
+        drag.reach(hit, PageText.wordAt(m, hit))?.let { selection = it }
+    }
+
+    /**
+     * Turns [delta] pages (past any without text) and takes in just the first word met there. While the book is still
+     * being laid out it waits for that page. False when there is none to go to, or the selection changed meanwhile.
+     */
+    private suspend fun carrySelection(delta: Int, drag: SelectionDrag): Boolean {
+        val before = selection ?: return false
+        while (true) {
+            val list = pages ?: return false
+            val from = heading ?: return false
+            var to = from + delta
+            while (list.getOrNull(to)?.items?.none { it is TextItem } == true) to += delta
+            val page = list.getOrNull(to)
+            if (page == null && list === layout?.flat) return false
+            val chapter = page?.let { book.content.chapter(it.chapter) }
+            if (chapter == null) snapshotFlow { pages !== list }.first { it }
+            // The finger lifted, or something else was selected.
+            if (selection != before || selecting && this.drag !== drag) return false
+            // More pages came: where they are is counted again.
+            if (page == null || chapter == null || pages !== list) continue
+            val texts = page.items.filterIsInstance<TextItem>()
+            val word = if (delta > 0) Anchor(page.chapter, texts.first().block, texts.first().startChar).let { PageText.nextWord(chapter, it) ?: PageText.wordAt(chapter, it) }
+            else Anchor(page.chapter, texts.last().block, texts.last().endChar).let { PageText.previousWord(chapter, it) ?: PageText.wordAt(chapter, it) }
+            drag.reach(word.start, word)?.let { selection = it }
+            turn(to - from)
+            return true
+        }
+    }
+
+    /** TalkBack's way to the next or previous page: carries one end of the selection there. */
+    fun carryEnd(moveEnd: Boolean) {
+        val span = selection ?: return
+        val fixed = if (moveEnd) span.start else span.end
+        scope.launch { if (carrySelection(if (moveEnd) 1 else -1, SelectionDrag(TextSpan(fixed, fixed), 0f, 0f, 0f))) finishResize() }
+    }
+
+    /** TalkBack's way to adjust a selection: moves one end a word on or back, never past the other end. */
+    fun stepEnd(moveEnd: Boolean, forward: Boolean) {
+        scope.launch {
+            val span = selection ?: return@launch
+            val chapter = book.content.chapter((if (moveEnd) span.end else span.start).chapter)
+            val next = SelectionDrag.step(chapter, span, moveEnd, forward) ?: return@launch
+            if (selection != span) return@launch
+            selection = next
+            finishResize()
+            // The end that moved stays on screen, once its page is laid out.
+            val moved = if (moveEnd) next.end.copy(char = next.end.char - 1) else next.start
+            snapshotFlow { pages?.let { it === layout?.flat || moved >= it.first().anchor && moved < it.last().end } }.first { it != false }
+            if (selection != next) return@launch
+            val to = pages?.indexOfLast { it.anchor <= moved } ?: return@launch
+            turn(to - (heading ?: return@launch))
+        }
+    }
+
+    /** The word at one end of the selection, which TalkBack reads with its handle. */
+    fun wordAtEnd(page: Page, moveEnd: Boolean): String {
+        val span = selection ?: return ""
+        val chapter = layout?.peek(page)?.chapter ?: return ""
+        val word = (if (moveEnd) PageText.previousWord(chapter, span.end) else PageText.nextWord(chapter, span.start)) ?: return ""
+        return PageText.text(listOf(chapter), word)
+    }
 
     fun cycleProgress() {
         // Off is a switch in the Aa sheet; tapping an invisible line to bring it back would be a riddle.
@@ -329,20 +459,8 @@ class ReaderController(
         activeHighlight = null
         chromeVisible = false
         selection = word
-        selectionAnchor = word.start
-        selecting = true
+        startDrag(word, point.y, handle = null)
         return true
-    }
-
-    /** Moves one end of the selection to the text under [point], keeping the other end fixed. */
-    fun extendSelection(index: Int, point: Offset, moveEnd: Boolean) {
-        val page = pages?.getOrNull(index) ?: return
-        val m = layout?.peek(page.chapter) ?: return
-        val current = selection ?: return
-        val hit = PageText.anchorAt(page, m, point) ?: return
-        val fixed = if (moveEnd) current.start else current.end
-        val word = PageText.wordAt(m, hit)
-        selection = if (hit >= fixed) TextSpan(fixed, maxOf(word.end, fixed)) else TextSpan(word.start, fixed)
     }
 
     /** Opens [h]'s note from the notebook, over its page. */
@@ -354,14 +472,14 @@ class ReaderController(
     }
 
     /** After a handle drag on an opened highlight, the highlight takes the new extent. */
-    fun finishResize() {
+    private fun finishResize() {
         val active = activeHighlight ?: return
         val span = selection ?: return
         if (span == active.span || span.isEmpty) return
-        val l = layout ?: return
         scope.launch {
-            val m = l.chapter(span.start.chapter)
-            val updated = active.copy(span = span, text = PageText.text(m, span))
+            val updated = active.copy(span = span, text = PageText.text(chapters(span), span), chapterTitle = chapterTitle(span.start.chapter))
+            // Moved again, deleted or closed while the text was read.
+            if (activeHighlight != active || selection != span) return@launch
             book.annotations.updateHighlight(updated)
             activeHighlight = updated
         }
@@ -447,21 +565,31 @@ class ReaderController(
         }
     }
 
-    suspend fun selectedText(): String {
-        val span = selection ?: return ""
-        val l = layout ?: return ""
-        return PageText.text(l.chapter(span.start.chapter), span)
+    /** The chapters [span] reaches into: a selection may run on into the next ones. */
+    private suspend fun chapters(span: TextSpan): List<Chapter> =
+        (span.start.chapter..span.end.chapter.coerceAtMost(book.content.chapterCount - 1)).map { book.content.chapter(it) }
+
+    suspend fun selectedText(): String = selection?.let { PageText.text(chapters(it), it) }.orEmpty()
+
+    /** [span] for a quote card, with the line breaks and gaps it has in the book. */
+    internal suspend fun quoteLines(span: TextSpan): List<QuoteLine> = quoteLines(chapters(span), span)
+
+    private suspend fun addHighlight(span: TextSpan, color: HighlightColor): Highlight {
+        // Read before adding, which has to happen in one go. Another highlight made meanwhile may widen the reach.
+        var reach: TextSpan
+        var read: List<Chapter>
+        do { reach = book.annotations.reach(span); read = chapters(reach) } while (book.annotations.reach(span) != reach)
+        return book.annotations.addHighlight(span, color, chapterTitle(reach.start.chapter)) { PageText.text(read, it) }
     }
 
     /** The whole paragraph (or paragraphs) the selection sits in, and where the selection starts and ends in it. */
     suspend fun selectionParagraph(): Triple<String, Int, Int>? {
         val span = selection ?: return null
-        val l = layout ?: return null
-        val m = l.chapter(span.start.chapter)
+        val read = chapters(span)
         val whole = TextSpan(Anchor(span.start.chapter, span.start.block, 0), Anchor(span.end.chapter, span.end.block, Int.MAX_VALUE))
-        val text = PageText.text(m, whole)
+        val text = PageText.text(read, whole)
         val start = span.start.char.coerceIn(0, text.length)
-        return Triple(text, start, (start + PageText.text(m, span).length).coerceIn(start, text.length))
+        return Triple(text, start, (start + PageText.text(read, span).length).coerceIn(start, text.length))
     }
 
     fun chapterTitle(chapter: Int): String? = book.content.chapterTitles.getOrNull(chapter)
@@ -482,10 +610,8 @@ class ReaderController(
             activeHighlight = updated
             return
         }
-        val l = layout ?: return
         scope.launch {
-            val m = l.chapter(span.start.chapter)
-            val h = book.annotations.addHighlight(span, color, chapterTitle(span.start.chapter)) { PageText.text(m, it) }
+            val h = addHighlight(span, color)
             activeHighlight = h
             selection = h.span
         }
@@ -506,10 +632,8 @@ class ReaderController(
             book.annotations.updateHighlight(active.copy(note = note))
         } else {
             val span = selection
-            val l = layout
-            if (span != null && l != null) scope.launch {
-                val m = l.chapter(span.start.chapter)
-                val h = book.annotations.addHighlight(span, HighlightColor.Yellow, chapterTitle(span.start.chapter)) { PageText.text(m, it) }
+            if (span != null) scope.launch {
+                val h = addHighlight(span, HighlightColor.Yellow)
                 book.annotations.updateHighlight(h.copy(note = note))
             }
         }
@@ -600,6 +724,10 @@ class ReaderController(
     companion object {
         const val MaxSearchResults = 500
         const val JumpKeepPages = 5
+        /** How long a selection drag holds past the page's text before the page turns: longer than a pause to aim. */
+        const val EdgeHoldMillis = 600L
+        /** How far back over the text (dp) the finger comes before holding can turn another page. */
+        const val RearmDistance = 24f
         /** A note longer than this is a section, not a note: the link jumps there instead. */
         const val MaxNoteBlocks = 12
         const val MaxNoteChars = 6000

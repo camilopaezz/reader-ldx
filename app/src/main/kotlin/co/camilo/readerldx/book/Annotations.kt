@@ -49,13 +49,14 @@ class AnnotationStore(private val file: File) {
         }
     }
 
+    /** What a new highlight on [span] would cover, with the ones it would absorb. */
+    fun reach(span: TextSpan): TextSpan = _highlights.value.filter { it.span.start < span.end && span.start < it.span.end }
+        .fold(span) { all, h -> TextSpan(minOf(all.start, h.span.start), maxOf(all.end, h.span.end)) }
+
     fun addHighlight(span: TextSpan, color: HighlightColor, chapterTitle: String?, textOf: (TextSpan) -> String): Highlight {
         // A new highlight absorbs any it overlaps, like a marker pen over an existing mark.
         val overlapping = _highlights.value.filter { it.span.start < span.end && span.start < it.span.end }
-        val merged = TextSpan(
-            (overlapping.map { it.span.start } + span.start).min(),
-            (overlapping.map { it.span.end } + span.end).max(),
-        )
+        val merged = reach(span)
         val note = overlapping.mapNotNull { it.note }.joinToString("\n\n").ifEmpty { null }
         val h = Highlight(UUID.randomUUID().toString(), merged, color, textOf(merged), note, chapterTitle, System.currentTimeMillis())
         _highlights.value = (_highlights.value - overlapping.toSet() + h).sortedBy { it.span.start }
