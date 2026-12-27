@@ -16,9 +16,10 @@ object Css {
 
     private val comment = Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL)
     private val pseudoElement = Regex("::?(before|after|first-letter|first-line|selection)")
-    private val length = Regex("^(-?[0-9]*\\.?[0-9]+)(em|rem|%|px|pt|ex)?$")
     private val whitespace = Regex("\\s+")
     private val classLike = Regex("[.:\\[]")
+    /** The last compound of a selector made only of names, classes, ids and combinators: its tag, then the rest. */
+    private val plainSubject = Regex("^(?:[\\w\\s.#>+~-]*[\\s>+~])?([\\w-]*)((?:[.#][\\w-]+)*)$")
     private val combinator = Regex("[\\s>+~]+")
     private val inlineStyle = QueryParser.parse("[style]")
 
@@ -28,6 +29,8 @@ object Css {
     /** Compiled selectors (jsoup compiles a query string on every select); [Unsupported] marks ones it rejects. */
     private val selectors = ConcurrentHashMap<String, Any>()
     private object Unsupported
+    /** [className] or else [tag] is one an element needs to match; both are null when that can't be told. */
+    private class Selector(val evaluator: Evaluator, val className: String?, val tag: String?)
 
     /** [parse] for a whole stylesheet, cached by its text. */
     fun sheet(css: String, startOrder: Int): List<Rule> {
@@ -78,25 +81,43 @@ object Css {
     /** Computed declarations per element (not inherited; the walker carries inheritance). */
     fun compute(doc: Document, rules: List<Rule>): IdentityHashMap<Element, MutableMap<String, String>> {
         val result = IdentityHashMap<Element, MutableMap<String, String>>()
+        val elements = doc.allElements
+        val byClass = HashMap<String, MutableList<Element>>()
+        val byTag = HashMap<String, MutableList<Element>>()
+        for (el in elements) {
+            byTag.getOrPut(el.normalName()) { ArrayList() }.add(el)
+            if (el.hasAttr("class")) el.classNames().forEach { byClass.getOrPut(it.lowercase()) { ArrayList() }.add(el) }
+        }
         for (rule in rules.sortedWith(compareBy(Rule::specificity, Rule::order))) {
-            val evaluator = selectors.getOrPut(rule.selector) {
+            val selector = selectors.getOrPut(rule.selector) {
                 if (pseudoElement.containsMatchIn(rule.selector)) Unsupported
-                else runCatching { QueryParser.parse(rule.selector) }.getOrNull() ?: Unsupported
-            } as? Evaluator ?: continue
-            val matched = runCatching { doc.select(evaluator) }.getOrNull() ?: continue
+                else runCatching { compile(rule.selector) }.getOrNull() ?: Unsupported
+            } as? Selector ?: continue
+            // Only elements with the class or tag the selector ends in can match it.
+            val candidates = if (selector.className != null) byClass[selector.className] else if (selector.tag != null) byTag[selector.tag] else elements
+            val matched = runCatching { candidates.orEmpty().filter { selector.evaluator.matches(doc, it) } }.getOrNull() ?: continue
             for (el in matched) result.getOrPut(el) { mutableMapOf() }.putAll(rule.declarations)
         }
         doc.select(inlineStyle).forEach { el -> result.getOrPut(el) { mutableMapOf() }.putAll(declarations(el.attr("style"))) }
         return result
     }
 
+    private fun compile(selector: String): Selector {
+        val (tag, rest) = plainSubject.find(selector)?.destructured ?: return Selector(QueryParser.parse(selector), null, null)
+        val className = rest.substringAfter('.', "").takeWhile { it != '.' && it != '#' }
+        return Selector(QueryParser.parse(selector), className.lowercase().ifEmpty { null }, tag.lowercase().ifEmpty { null })
+    }
+
     /** Length in ems relative to the element's font size; px and pt assume a 16 px / 12 pt em. */
     fun lengthEm(value: String?): Float? {
         val v = value?.trim() ?: return null
         if (v == "0" || v == "auto") return if (v == "0") 0f else null
-        val m = length.find(v) ?: return null
-        val n = m.groupValues[1].toFloatOrNull() ?: return null
-        return when (m.groupValues[2]) {
+        // Split at the last digit: this runs for every margin and indent of every block.
+        val digits = v.indexOfLast { it in '0'..'9' } + 1
+        val number = v.substring(0, digits)
+        if (number.any { it !in '0'..'9' && it != '.' && it != '-' }) return null
+        val n = number.toFloatOrNull() ?: return null
+        return when (v.substring(digits)) {
             "em", "rem" -> n
             "ex" -> n / 2
             "%" -> n / 100f
@@ -123,7 +144,9 @@ object Css {
     fun marginSide(props: Map<String, String>, side: Int, name: String = "margin"): Float? {
         val sideName = listOf("top", "right", "bottom", "left")[side]
         props["$name-$sideName"]?.let { return lengthEm(it) }
-        val parts = props[name]?.split(whitespace) ?: return null
+        val shorthand = props[name] ?: return null
+        if (shorthand.none { it.isWhitespace() }) return lengthEm(shorthand)
+        val parts = shorthand.split(whitespace)
         val index = when (parts.size) {
             1 -> 0
             2 -> side % 2

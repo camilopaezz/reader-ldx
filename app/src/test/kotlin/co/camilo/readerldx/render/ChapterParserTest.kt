@@ -112,4 +112,20 @@ class ChapterParserTest {
         assertEquals(3..3, chapter.blocksOf("n2"))
         assertFalse("n2" in chapter.noteIds)
     }
+
+    @Test fun closesOnlyWhatXhtmlLeavesOpen() {
+        fun closed(xhtml: String) = ChapterParser.closeSelfClosed(xhtml)
+        assertEquals("<a id=\"x\"></a>text<br/><img src='a/b.png' />", closed("<a id=\"x\"/>text<br/><img src='a/b.png' />"))
+        assertEquals("<a title=\"1/>2\" id=\"x\"></a><i></i>", closed("<a title=\"1/>2\" id=\"x\"/><i/>"))
+        assertEquals("a /> b", closed("a /> b"))
+        assertEquals("<p>plain</p>", closed("<p>plain</p>"))
+    }
+
+    @Test fun spacesCollapseButNonBreakingOnesStay() {
+        fun text(body: String) = (ChapterParser.parse(0, "c.xhtml", "<html><body>$body</body></html>").blocks.single() as TextBlock).text.text
+        assertEquals("one two three", text("<p>\n  one\n   two  three \n</p>"))
+        assertEquals("one\u00A0\u00A0two\u00A0 x", text("<p>one\u00A0\u00A0two\u00A0 x</p>"))
+        assertEquals("one two three", text("<p>one <em>two</em>\n<b> three</b></p>"))
+        assertEquals("one\ntwo", text("<p>one<br/>\n  two</p>"))
+    }
 }

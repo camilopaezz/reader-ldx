@@ -45,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -82,6 +83,7 @@ import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageText
 import co.camilo.readerldx.render.PageView
 import co.camilo.readerldx.render.TextSpan
+import co.camilo.readerldx.ui.common.AfterDelay
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.LocalCovered
@@ -90,6 +92,8 @@ import co.camilo.readerldx.ui.theme.SepiaColors
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** Page turns never overshoot (override 4 in docs/android-design.md). */
 val PageTurnSpec = MotionScheme.standard().fastSpatialSpec<Float>()
@@ -104,6 +108,9 @@ const val TapEdgeFraction = .3f
 /** Per second, as the finger lifts: slower is a drag, not a flick. The same speed the pager goes by. */
 private val FlickSpeed = 400.dp
 
+/** Pages measured beyond the ones composed, relative to the current one: mostly forward, as people read. */
+private val PreparedPages = intArrayOf(2, 3, -2)
+
 /** How far from a link a tap still follows it: a note call is a superscript digit or two. */
 private val LinkSlop = 12.dp
 
@@ -112,14 +119,16 @@ private val BookmarkCorner = 56.dp
 
 /**
  * The reader. The page is the content layer and the sole blur source; header, progress panel, sheets and
- * the selection menu are glass controls above it. See docs/android-design.md → Reader.
+ * the selection menu are glass controls above it. [onOpened] is called once there is something to read.
+ * See docs/android-design.md → Reader.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClose: () -> Unit) {
+fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpened: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as App
-    val scope = rememberCoroutineScope()
+    // The controller's work ends with its book, also when the same one is opened again over itself.
+    val scope = key(book) { rememberCoroutineScope() }
     val controller = remember(book) { ReaderController(context, book, app.settings, app.store, scope) }
     val theme = ReaderTheme.resolve(app.settings.readerTheme, systemDark)
 
@@ -168,6 +177,14 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onClo
             savedNote = note
             savedFootnote = footnote
         }
+    }
+
+    val latestOnOpened by rememberUpdatedState(onOpened)
+    LaunchedEffect(controller) {
+        // A pane that came back needs no page, and a book without pages never shows one.
+        snapshotFlow { controller.opened || controller.pane != ReaderPane.Page || controller.layout?.flat?.isEmpty() == true }.first { it }
+        controller.opened = true
+        latestOnOpened()
     }
 
     WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)
@@ -275,7 +292,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
         background = theme.background,
         controls = { ReaderControls(controller, theme, highlights, pagePadding, onClose, onDictionary) },
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().selectsText(controller, pagePadding, direction, haptics)) {
             val geometry = with(density) {
                 val left = pagePadding.calculateLeftPadding(direction).roundToPx()
                 val right = pagePadding.calculateRightPadding(direction).roundToPx()
@@ -284,19 +301,30 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                 // Book text follows the reader's own size setting, not the system font scale (that one is for the chrome).
                 PageGeometry(IntSize(constraints.maxWidth - left - right, constraints.maxHeight - top - bottom), Density(density.density, 1f))
             }
-            LaunchedEffect(geometry, style) { controller.relayout(geometry) }
+            LaunchedEffect(controller, geometry, style) { controller.relayout(geometry) }
 
             val layout = controller.layout
             val pages = layout?.flat ?: layout?.partial
             if (layout == null || pages == null) {
-                LoadingIndicator(Modifier.align(Alignment.Center))
+                // While the book opens, the app's own indicator is up (see PreparingBook).
+                if (controller.opened) AfterDelay { LoadingIndicator(Modifier.align(Alignment.Center)) }
                 return@BoxWithConstraints
             }
-            // The pager is rebuilt when the full book replaces the first chapter, at the same page.
+            // The pager is rebuilt when the full book replaces the first chapter, at the same page. That chapter growing
+            // to its end only adds pages after these.
             key(layout, layout.flat != null) {
-                val pagerState = rememberPagerState(initialPage = controller.indexOf(controller.anchor)) { pages.size }
+                val pagerState = rememberPagerState(initialPage = controller.startPage()) { pages.size }
                 SideEffect { controller.attach(pagerState, pages) }
-                LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { controller.onSettled(it, pages) } }
+                LaunchedEffect(pagerState, pages) {
+                    controller.finishJump(pagerState)
+                    snapshotFlow { pagerState.settledPage }.collect { controller.onSettled(it, pages) }
+                }
+                // The pager composes one page each way; the next ones are measured ahead so quick turns find them ready.
+                LaunchedEffect(pagerState, pages) {
+                    snapshotFlow { pagerState.currentPage }.collectLatest { current ->
+                        for (ahead in PreparedPages) pages.getOrNull(current + ahead)?.let { layout.measure(it) }
+                    }
+                }
                 // A jump target (search hit, notebook entry) flashes, then fades so it can't pass for a selection.
                 val flash = controller.flash
                 val flashAlpha = remember { Animatable(0f) }
@@ -329,7 +357,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                     pages.getOrNull(pagerState.currentPage)?.let { !PageText.startsOn(it, span) || !PageText.endsOn(it, span) }
                 } ?: true
                 HorizontalPager(
-                    pagerState, Modifier.fillMaxSize().turnsWhileSliding(controller, pagerState).selectsText(controller, pagerState, pagePadding, direction, haptics),
+                    pagerState, Modifier.fillMaxSize().turnsWhileSliding(controller, pagerState),
                     beyondViewportPageCount = 1, key = { it }, userScrollEnabled = swipes,
                 ) { index ->
                     val page = pages[index]
@@ -337,6 +365,8 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                         PageView(
                             page, layout, theme.text, theme.rule, theme.link, marks, Modifier.fillMaxSize().padding(pagePadding),
                             onLink = { controller.followLink(it.span.start, it.href, it.text, it.noteRef) },
+                            onFirstShown = if (!controller.opened && index == pagerState.currentPage) ({ controller.opened = true }) else null,
+                            opening = !controller.opened,
                         )
                         // The ribbon hides while the chrome is open; the panel's bookmark button shows the state then.
                         if (!controller.chromeVisible && controller.bookmarksOn(page, bookmarks).isNotEmpty()) {
@@ -388,14 +418,16 @@ private fun Modifier.turnsWhileSliding(controller: ReaderController, pager: Page
 }
 
 /**
- * Long press selects a word; dragging afterwards extends the selection, over as many pages as it turns. It sits on
- * the pager, not on a page: the page it began on slides away under the finger and is let go of.
+ * Long press selects a word; dragging afterwards extends the selection, over as many pages as it turns. It sits
+ * around the pager: the page it began on slides away under the finger and is let go of, and the pager itself is
+ * replaced when the whole book is laid out.
  */
-private fun Modifier.selectsText(controller: ReaderController, pager: PagerState, padding: PaddingValues, direction: LayoutDirection, haptics: HapticFeedback): Modifier = pointerInput(controller, pager, padding, direction) {
+private fun Modifier.selectsText(controller: ReaderController, padding: PaddingValues, direction: LayoutDirection, haptics: HapticFeedback): Modifier = pointerInput(controller, padding, direction) {
     val origin = Offset(padding.calculateLeftPadding(direction).toPx(), padding.calculateTopPadding().toPx())
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+        val pager = controller.pager ?: return@awaitEachGesture
         // A finger that caught a page halfway through its slide holds no text still.
         if (pager.isScrollInProgress || !controller.selectWordAt(pager.currentPage, press.position - origin)) return@awaitEachGesture
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)

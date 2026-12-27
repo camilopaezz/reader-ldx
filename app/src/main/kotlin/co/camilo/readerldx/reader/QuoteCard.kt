@@ -14,7 +14,7 @@ import android.text.TextUtils
 import java.text.BreakIterator
 import java.util.Locale
 
-/** What a quote card says, and the page it takes its look from (override 17 in docs/android-design.md). */
+/** What a quote card says, and the page it takes its look from (override 18 in docs/android-design.md). */
 internal class QuoteCard(
     val quote: List<QuoteLine>,
     val title: String,

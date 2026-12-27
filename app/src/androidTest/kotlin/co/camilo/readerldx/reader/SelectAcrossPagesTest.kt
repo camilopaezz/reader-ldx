@@ -44,17 +44,23 @@ class SelectAcrossPagesTest {
     private val start get() = app.getString(R.string.selection_start)
 
     @Before fun openBook() {
-        app.getSharedPreferences("session", 0).edit().putBoolean("inReader", false).commit()
-        val epub = File(app.cacheDir, "select-pages.epub").also(::writeEpub)
-        scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(epub)))
-        scenario.onActivity { activity = it }
-        waitFor("the whole book to be paginated") { position() != null && File(app.cacheDir, "layouts").list().orEmpty().any { it.startsWith(book()!!.id) } }
+        launch("select-pages.epub") { 5 }
+        waitFor("the whole book to be paginated") { position() != null && laidOut() }
         settle()
     }
 
+    private fun launch(name: String, paragraphs: (Int) -> Int) {
+        app.getSharedPreferences("session", 0).edit().putBoolean("inReader", false).commit()
+        val epub = File(app.cacheDir, name).also { writeEpub(it, paragraphs) }
+        scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(epub)))
+        scenario.onActivity { activity = it }
+    }
+
+    private fun laidOut() = File(app.cacheDir, "layouts/${book()!!.id}.pages").exists()
+
     @After fun removeBook() {
         scenario.close()
-        book()?.let(app.store::remove)
+        while (true) app.store.remove(book() ?: break)
     }
 
     @Test fun aLongPressDragGoesOnOverSeveralPages() {
@@ -139,6 +145,39 @@ class SelectAcrossPagesTest {
         assertTrue(h.span.start < pages[1] && h.span.end > pages[1])
     }
 
+    /**
+     * A book opens with only the chapter being read laid out. A hold at its start waits for the chapter before, which
+     * comes with the rest of the book: the pager is replaced under the finger, and the new page isn't measured yet.
+     */
+    @Test fun aHoldWaitsForAPageThatIsNotLaidOutYet() {
+        val big = { chapter: Int -> if (chapter == 1) 1200 else 3 }
+        launch("select-big.epub", big)
+        waitFor("the big book to be paginated") { position() != null && laidOut() }
+        // Again from the second chapter, as if for the first time.
+        val id = book()!!.id
+        scenario.close()
+        app.store.savePosition(id, ReadingPosition(Anchor(1, 0, 0), .9))
+        File(app.cacheDir, "layouts/$id.pages").delete()
+        launch("select-big.epub", big)
+        waitFor("the second chapter") { onScreen("Part 2") }
+        finger(Offset(.5f, .4f)) {
+            pause(LongPress)
+            assertFalse("the first chapter isn't laid out yet", laidOut())
+            to(Top)
+            waitFor("the first chapter") { laidOut() }
+            pause(Hold)
+            // The drag outlives the pager it began on, and follows the finger on the page it waited for.
+            to(Offset(.5f, .3f)); pause(200); to(Offset(.4f, .25f))
+        }
+        node(start)
+        assertFalse(shown(end))
+        val h = highlight()
+        assertEquals("one page back, in the first chapter", 0, h.span.start.chapter)
+        assertEquals(1200, h.span.start.block)
+        assertEquals(1, h.span.end.chapter)
+        assertTrue(h.text.contains("wall.\n\nPart 2"))
+    }
+
     private fun act(handle: String, label: Int) {
         val node = node(handle)
         assertTrue(node.performAction(node.actionList.single { it.label == app.getString(label) }.id))
@@ -159,6 +198,12 @@ class SelectAcrossPagesTest {
             if (node.contentDescription?.toString() == description) node
             else (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let(::search) }
         return instrumentation.uiAutomation.rootInActiveWindow?.let(::search)?.takeIf { it.refresh() && it.isVisibleToUser }
+    }
+
+    /** Whether a page showing [text] is up. */
+    private fun onScreen(text: String): Boolean {
+        fun search(node: AccessibilityNodeInfo): Boolean = node.text?.contains(text) == true || (0 until node.childCount).any { i -> node.getChild(i)?.let(::search) == true }
+        return instrumentation.uiAutomation.rootInActiveWindow?.let(::search) == true
     }
 
     private fun shown(handle: String): Boolean = find(handle) != null
@@ -223,13 +268,13 @@ class SelectAcrossPagesTest {
     }
 
     private fun waitFor(what: String, done: () -> Boolean) {
-        val until = SystemClock.uptimeMillis() + 15_000
+        val until = SystemClock.uptimeMillis() + 40_000
         while (!done()) { assertTrue("timed out waiting for $what", SystemClock.uptimeMillis() < until); SystemClock.sleep(50) }
     }
 
     private fun settle() = SystemClock.sleep(900)
 
-    private fun writeEpub(file: File) = ZipOutputStream(file.outputStream()).use { zip ->
+    private fun writeEpub(file: File, paragraphs: (Int) -> Int) = ZipOutputStream(file.outputStream()).use { zip ->
         fun entry(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
         val chapters = 1..3
         entry("mimetype", "application/epub+zip")
@@ -241,7 +286,7 @@ class SelectAcrossPagesTest {
                 "</manifest><spine>" + chapters.joinToString("") { """<itemref idref="c$it"/>""" } + "</spine></package>",
         )
         val paragraph = "<p>" + "The harbour was quiet that morning and the boats lay still against the wall. ".repeat(12) + "</p>"
-        chapters.forEach { entry("c$it.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Part $it</p>${paragraph.repeat(5)}</body></html>""") }
+        chapters.forEach { entry("c$it.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Part $it</p>${paragraph.repeat(paragraphs(it))}</body></html>""") }
     }
 
     private companion object {

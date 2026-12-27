@@ -490,11 +490,15 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         else if (!sheetGone) { delay(SheetExitMillis.toLong()); sheetGone = true }
     }
     val sliding = controller.pager?.isScrollInProgress == true
+    // A page is measured as it is turned to, so its text may come a moment after it.
+    val layout = controller.layout
+    val page = index?.let { controller.pages?.getOrNull(it) }
+    var measured by remember(page, layout) { mutableStateOf(page?.let { layout?.peek(it) }) }
+    if (controller.selection != null) LaunchedEffect(page, layout) { if (page != null && layout != null) measured = layout.measure(page) }
     val live = run {
         val span = controller.selection ?: return@run null
-        if (controller.sheet != ReaderSheet.None || !sheetGone || sliding) return@run null
-        val page = controller.pages?.getOrNull(index ?: return@run null) ?: return@run null
-        val m = controller.layout?.peek(page.chapter) ?: return@run null
+        if (controller.sheet != ReaderSheet.None || !sheetGone || sliding || page == null) return@run null
+        val m = measured ?: return@run null
         PageText.ends(page, m, span)?.let { (first, last) ->
             SelectionOnPage(first, last, PageText.startsOn(page, span), PageText.endsOn(page, span), controller.wordAtEnd(page, moveEnd = false), controller.wordAtEnd(page, moveEnd = true))
         }
