@@ -105,9 +105,9 @@ class ChapterParserTest {
 
     @Test fun onlyMarkedOrRaisedNoteCallsAreSure() {
         val text = (parse(
-            "<p>In <a href='#y'>1984</a> it<sup><a href='#a'>1</a></sup> was<a href='#b'><sup>[b]</sup></a> so<a href='#c' role='doc-noteref'>3</a>, <a href='#d' epub:type='noteref'>see</a>, x<sup>2</sup>.</p>",
+            "<p>In <a href='#y'>1984</a> it<sup><a href='#a'>1</a></sup> was<a href='#b'><sup>[b]</sup></a> so<a href='#c' role='doc-noteref'>3</a>, <a href='#d' epub:type='noteref'>see</a>, x<sup>2</sup>, <a href='#e'>10<sup>2</sup></a>, <a href='#f'>[<sup>4</sup>]</a>.</p>",
         ).blocks.single() as TextBlock).text
-        assertEquals(listOf("1", "[b]", "3", "see"), text.getStringAnnotations(LinkTags.NoteCall, 0, text.length).map { text.text.substring(it.start, it.end) })
+        assertEquals(listOf("1", "[b]", "3", "see", "[4]"), text.getStringAnnotations(LinkTags.NoteCall, 0, text.length).map { text.text.substring(it.start, it.end) })
     }
 
     @Test fun noteTargetsCoverTheirBlocks() {

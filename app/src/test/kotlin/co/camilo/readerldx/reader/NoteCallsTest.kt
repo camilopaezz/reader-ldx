@@ -50,9 +50,23 @@ class NoteCallsTest {
         assertEquals("word \"next\"", card("word ${call(1)} \"next\""))
         assertEquals("“In the beginning", card("“${call(1)} In the beginning"))
         assertEquals("„Wort“ weiter", card("„Wort“${call(1)} weiter"))
-        // French keeps the space it sets before its marks.
+        assertEquals("he said, “Let there", card("he said, ${call(2)}“Let there"))
+        assertEquals("he said, “‘Let there", card("he said, ${call(2)}“‘Let there"))
+        assertEquals("sagte: »Los«", card("sagte: ${call(1)}»Los«"))
+        assertEquals("sagte: »Los«", card("sagte: ${call(1)} »Los«"))
+        assertEquals("كلمة، ثم", card("كلمة ${call(1)}، ثم"))
+        // French has spaces inside its quotes, and before its marks.
+        for (space in listOf(" ", "\u00a0")) assertEquals("«${space}mot${space}» suite", card("«${space}mot${space}»${call(1)} suite"))
+        assertEquals("«\u00a0mot\u00a0»", card("«\u00a0${call(1)}mot ${call(2)}\u00a0»"))
+        assertEquals("«\u00a0mot", card("«${call(1)}\u00a0mot"))
         assertEquals("mot\u00a0!", card("mot${call(1)}\u00a0!"))
         assertEquals("mot\u00a0!", card("mot ${call(1)}\u00a0!"))
+    }
+
+    @Test fun theOnlySpaceMayBeBetweenTwoCalls() {
+        assertEquals("word. Next", card("word.${call(1)} ${call(2)}Next"))
+        assertEquals("word next", card("word${call(1)}, ${call(2)}next"))
+        assertEquals("One, two", card("One${call(1)} ${call(2)}, two"))
     }
 
     @Test fun callsAloneStay() {
@@ -94,6 +108,10 @@ class NoteCallsTest {
         assertEquals("One\nTwo", lines("<p>One</p><p>${call(1)}</p><p>Two</p>", verses).asText())
         assertEquals("One\nTwo", lines("<p>One<br/>${call(1)}<br/>Two</p>").asText())
         assertEquals("One\n\nTwo", lines("<p>One</p><p style='margin-top: 1em'>${call(1)}</p><p>Two</p>", verses).asText())
+        // The line that comes first then starts at the edge, as a first line does.
+        val first = lines("<p>${call(1)}</p><p>One</p><p>Two</p>")
+        assertEquals("One\nTwo", first.asText())
+        assertEquals(listOf(LineIndent.None, LineIndent.First), first.map { it.indent })
     }
 
     @Test fun copiedAndSharedTextKeepsItsCalls() {

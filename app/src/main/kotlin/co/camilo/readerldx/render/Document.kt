@@ -259,6 +259,10 @@ object ChapterParser {
 
         private fun isRaised(el: Element) = el.selectFirst("sup") != null || el.parents().any { it.normalName() == "sup" }
 
+        /** "[<sup>1</sup>]" is; "10<sup>2</sup>" is not. */
+        private fun isAllRaised(el: Element) = isRaised(el) && (el.parents().any { it.normalName() == "sup" } ||
+            el.select("sup").text().filter(Char::isLetterOrDigit) == el.text().filter(Char::isLetterOrDigit))
+
         private fun isNoteRef(el: Element): Boolean {
             if (isMarkedNoteRef(el)) return true
             val text = el.text().trim()
@@ -350,7 +354,7 @@ object ChapterParser {
                 builder.addStringAnnotation(LinkTags.Link, target.trim(), start, builder.length)
                 if (isNoteRef(el)) {
                     builder.addStringAnnotation(LinkTags.NoteRef, target.trim(), start, builder.length)
-                    if (isMarkedNoteRef(el) || isRaised(el)) builder.addStringAnnotation(LinkTags.NoteCall, target.trim(), start, builder.length)
+                    if (isMarkedNoteRef(el) || isAllRaised(el)) builder.addStringAnnotation(LinkTags.NoteCall, target.trim(), start, builder.length)
                 }
             }
             repeat(spans.size) { builder.pop(); openStyles.removeAt(openStyles.lastIndex) }
