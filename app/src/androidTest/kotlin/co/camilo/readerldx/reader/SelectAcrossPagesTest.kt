@@ -150,7 +150,8 @@ class SelectAcrossPagesTest {
      * comes with the rest of the book: the pager is replaced under the finger, and the new page isn't measured yet.
      */
     @Test fun aHoldWaitsForAPageThatIsNotLaidOutYet() {
-        val big = { chapter: Int -> if (chapter == 1) 1200 else 3 }
+        removeBook()
+        val big = { chapter: Int -> if (chapter == 1) 2400 else 3 }
         launch("select-big.epub", big)
         waitFor("the big book to be paginated") { position() != null && laidOut() }
         // Again from the second chapter, as if for the first time.
@@ -173,7 +174,7 @@ class SelectAcrossPagesTest {
         assertFalse(shown(end))
         val h = highlight()
         assertEquals("one page back, in the first chapter", 0, h.span.start.chapter)
-        assertEquals(1200, h.span.start.block)
+        assertEquals(2400, h.span.start.block)
         assertEquals(1, h.span.end.chapter)
         assertTrue(h.text.contains("wall.\n\nPart 2"))
     }
@@ -275,7 +276,8 @@ class SelectAcrossPagesTest {
     private fun settle() = SystemClock.sleep(900)
 
     private fun writeEpub(file: File, paragraphs: (Int) -> Int) = ZipOutputStream(file.outputStream()).use { zip ->
-        fun entry(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
+        // A fixed time, so writing the same book again keeps its id.
+        fun entry(name: String, text: String) { zip.putNextEntry(ZipEntry(name).apply { time = 1_000_000_000_000 }); zip.write(text.toByteArray()); zip.closeEntry() }
         val chapters = 1..3
         entry("mimetype", "application/epub+zip")
         entry("META-INF/container.xml", """<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
