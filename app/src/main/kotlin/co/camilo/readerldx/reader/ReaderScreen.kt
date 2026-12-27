@@ -329,11 +329,11 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
                     pages.getOrNull(pagerState.currentPage)?.let { !PageText.startsOn(it, span) || !PageText.endsOn(it, span) }
                 } ?: true
                 HorizontalPager(
-                    pagerState, Modifier.fillMaxSize().turnsWhileSliding(controller, pagerState).selectsText(controller, pagerState, pagePadding, haptics),
+                    pagerState, Modifier.fillMaxSize().turnsWhileSliding(controller, pagerState).selectsText(controller, pagerState, pagePadding, direction, haptics),
                     beyondViewportPageCount = 1, key = { it }, userScrollEnabled = swipes,
                 ) { index ->
                     val page = pages[index]
-                    Box(Modifier.fillMaxSize().pageTaps(controller, index, page, pagePadding)) {
+                    Box(Modifier.fillMaxSize().pageTaps(controller, index, page, pagePadding, direction)) {
                         PageView(
                             page, layout, theme.text, theme.rule, theme.link, marks, Modifier.fillMaxSize().padding(pagePadding),
                             onLink = { controller.followLink(it.span.start, it.href, it.text, it.noteRef) },
@@ -391,8 +391,8 @@ private fun Modifier.turnsWhileSliding(controller: ReaderController, pager: Page
  * Long press selects a word; dragging afterwards extends the selection, over as many pages as it turns. It sits on
  * the pager, not on a page: the page it began on slides away under the finger and is let go of.
  */
-private fun Modifier.selectsText(controller: ReaderController, pager: PagerState, padding: PaddingValues, haptics: HapticFeedback): Modifier = pointerInput(controller, pager, padding) {
-    val origin = Offset(padding.calculateLeftPadding(LayoutDirection.Ltr).toPx(), padding.calculateTopPadding().toPx())
+private fun Modifier.selectsText(controller: ReaderController, pager: PagerState, padding: PaddingValues, direction: LayoutDirection, haptics: HapticFeedback): Modifier = pointerInput(controller, pager, padding, direction) {
+    val origin = Offset(padding.calculateLeftPadding(direction).toPx(), padding.calculateTopPadding().toPx())
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
@@ -413,9 +413,9 @@ private fun Modifier.selectsText(controller: ReaderController, pager: PagerState
 }
 
 /** Taps: edges turn, middle toggles chrome, the footer cycles the progress line, a tap on a highlight opens it. */
-private fun Modifier.pageTaps(controller: ReaderController, index: Int, page: Page, padding: PaddingValues): Modifier = this
-    .pointerInput(index, page, padding) {
-        val left = padding.calculateLeftPadding(LayoutDirection.Ltr).toPx()
+private fun Modifier.pageTaps(controller: ReaderController, index: Int, page: Page, padding: PaddingValues, direction: LayoutDirection): Modifier = this
+    .pointerInput(index, page, padding, direction) {
+        val left = padding.calculateLeftPadding(direction).toPx()
         val top = padding.calculateTopPadding().toPx()
         val bottom = padding.calculateBottomPadding().toPx()
         detectTapGestures(

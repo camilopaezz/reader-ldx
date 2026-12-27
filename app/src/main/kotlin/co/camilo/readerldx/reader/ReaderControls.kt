@@ -571,7 +571,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         val dragged = controller.heldHandle == moveEnd
         AnimatedVisibility(live != null && here || dragged, Modifier.matchParentSize(), enter = fadeIn(effects), exit = fadeOut(effects)) {
             Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
-                Handle(if (moveEnd) ends.last else ends.first, if (moveEnd) ends.lastWord else ends.firstWord, moveEnd, drawn = !dragged || live != null && here)
+                Handle(if (moveEnd) ends.last else ends.first, if (moveEnd) ends.lastWord else ends.firstWord, moveEnd, drawn = here && (!dragged || live != null))
             }
         }
     }

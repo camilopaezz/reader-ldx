@@ -42,6 +42,18 @@ class SelectionDragTest {
         assertEquals(TextSpan(at(0, 4), at(0, 13)), drag.to(at(0, 9)))
     }
 
+    @Test fun anEndDroppedAfterTheLastWordTakesThePunctuation() {
+        val chapter = ChapterParser.parse(1, "c.xhtml", "<html><body><p>One two.</p><p>Three</p></body></html>")
+        val after = at(0, 8)
+        val word = PageText.wordAt(chapter, after)
+        assertEquals(TextSpan(at(0, 7), after), word)
+        // The start stays on the page that shows the paragraph, though the other end is on the next one.
+        val span = handle(at(1, 5)).reach(after, word)!!
+        assertEquals(TextSpan(at(0, 7), at(1, 5)), span)
+        assertTrue(PageText.startsOn(Page(1, emptyList(), at(0, 0), after, 0), span))
+        assertEquals(TextSpan(at(0, 0), after), handle(at(0, 0)).reach(after, word))
+    }
+
     @Test fun aHoldTurnsOnePageUntilTheFingerComesBack() {
         val drag = handle(at(0, 0))
         assertEquals(Move.Extend, drag.move(99f))
@@ -57,6 +69,14 @@ class SelectionDragTest {
         assertEquals(Move.Extend, drag.move(50f))
         assertEquals(Move.Hold, drag.move(-1f))
         assertEquals(-1, drag.edge)
+    }
+
+    @Test fun withNoPageToTurnToTheSelectionKeepsFollowing() {
+        val drag = handle(at(0, 0))
+        assertEquals(Move.Hold, drag.move(101f))
+        drag.turned()
+        drag.stayed()
+        assertEquals(Move.Extend, drag.move(102f))
     }
 
     @Test fun aDragThatBeginsInTheMarginTurnsNothingAtFirst() {

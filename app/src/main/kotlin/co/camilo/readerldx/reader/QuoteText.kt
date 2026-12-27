@@ -62,7 +62,7 @@ private fun alike(a: PageText.Part, b: PageText.Part) = a.chapter === b.chapter 
 
 /** Whether [next] is set right under [part], as its next line. */
 private fun follows(part: PageText.Part, next: PageText.Part): Boolean {
-    if (part.chapter !== next.chapter) return false
+    if (part.chapter !== next.chapter || part.block.kind.isHeading || next.block.kind.isHeading) return false
     if ((part.index + 1 until next.index).any { part.chapter.blocks[it] != MarkerBlock }) return false
     // A block of several lines is a stanza. The page may tell two apart by an indent alone, which the card's verses use for wrapping.
     if ('\n' in part.block.text.text || '\n' in next.block.text.text) return false

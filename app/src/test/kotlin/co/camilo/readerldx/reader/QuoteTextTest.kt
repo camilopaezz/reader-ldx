@@ -53,6 +53,9 @@ class QuoteTextTest {
 
     @Test fun headingsPicturesAndChaptersKeepAGap() {
         assertEquals("One\n\nTwo", lines("<h2>One</h2><p>Two</p>").asText())
+        val flush = lines("<h2>One</h2><p>Two</p><p>Three</p>", "h2, p { margin: 0 } p { text-indent: 1.5em }")
+        assertEquals("One\n\nTwo\nThree", flush.asText())
+        assertEquals(listOf(LineIndent.None, LineIndent.None, LineIndent.First), indents(flush))
         assertEquals("One\n\nTwo", lines("<p>One</p><img src='a.png'/><p>Two</p>").asText())
         assertEquals("One\n\nTwo", lines("<p>One</p><hr/><p>Two</p>").asText())
         assertEquals("One\n\nTwo", quoteLines(listOf(parse("<p>One</p>"), parse("<p>Two</p>", index = 1)), All).asText())

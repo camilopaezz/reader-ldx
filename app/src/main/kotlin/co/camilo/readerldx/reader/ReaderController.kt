@@ -314,7 +314,7 @@ class ReaderController(
                         delay(EdgeHoldMillis)
                         // Disarmed first: a turn that finds no page (the book's end) isn't tried again and again either.
                         drag.turned()
-                        if (carrySelection(delta, drag)) onTurn()
+                        if (carrySelection(delta, drag)) onTurn() else drag.stayed()
                     }
                 }
             }
@@ -363,11 +363,9 @@ class ReaderController(
             if (selection != span) return@launch
             selection = next
             // The end that moved stays on screen.
-            val list = pages ?: return@launch
             val from = heading ?: return@launch
-            val page = list.getOrNull(from) ?: return@launch
-            if (moveEnd && next.end > page.end || !moveEnd && next.start >= page.end) turn(1)
-            else if (moveEnd && next.end <= page.anchor || !moveEnd && next.start < page.anchor) turn(-1)
+            val delta = indexOf(if (moveEnd) next.end.copy(char = next.end.char - 1) else next.start) - from
+            if (delta != 0) turn(delta)
             finishResize()
         }
     }
@@ -413,7 +411,7 @@ class ReaderController(
         val span = selection ?: return
         if (span == active.span || span.isEmpty) return
         scope.launch {
-            val updated = active.copy(span = span, text = PageText.text(chapters(span), span))
+            val updated = active.copy(span = span, text = PageText.text(chapters(span), span), chapterTitle = chapterTitle(span.start.chapter))
             // Moved again, deleted or closed while the text was read.
             if (activeHighlight != active || selection != span) return@launch
             book.annotations.updateHighlight(updated)
@@ -515,7 +513,7 @@ class ReaderController(
         var reach: TextSpan
         var read: List<Chapter>
         do { reach = book.annotations.reach(span); read = chapters(reach) } while (book.annotations.reach(span) != reach)
-        return book.annotations.addHighlight(span, color, chapterTitle(span.start.chapter)) { PageText.text(read, it) }
+        return book.annotations.addHighlight(span, color, chapterTitle(reach.start.chapter)) { PageText.text(read, it) }
     }
 
     /** The whole paragraph (or paragraphs) the selection sits in, and where the selection starts and ends in it. */

@@ -161,7 +161,8 @@ object PageText {
         var e = s
         while (wordChar(s - 1)) s--
         while (wordChar(e)) e++
-        if (s == e && e < text.length) e++
+        // Between words, the character there; past the last one, that one.
+        if (s == e) if (e < text.length) e++ else if (s > 0) s--
         return TextSpan(Anchor(anchor.chapter, anchor.block, s), Anchor(anchor.chapter, anchor.block, e))
     }
 

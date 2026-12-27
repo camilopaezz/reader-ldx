@@ -46,6 +46,9 @@ internal class SelectionDrag(private val pivot: TextSpan, y: Float, private val 
 
     fun turned() { armed = false; justTurned = true }
 
+    /** There was no page to turn to: the selection goes on following the finger. */
+    fun stayed() { justTurned = false }
+
     /** The selection once the finger is at [hit], in or beside [word]. Null when it would hold nothing. */
     fun reach(hit: Anchor, word: TextSpan): TextSpan? = when {
         hit < pivot.start -> TextSpan(word.start, pivot.end)
