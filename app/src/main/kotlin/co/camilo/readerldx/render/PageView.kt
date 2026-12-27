@@ -195,9 +195,13 @@ object PageText {
         return null
     }
 
-    /** What a passage takes from one text block; [text] includes the block's list marker, except on the passage's first block. */
-    class Part(val chapter: Chapter, val index: Int, val text: String) {
+    /**
+     * What a passage takes from one text block; [text] includes the block's list marker, except on the passage's first
+     * block. [start] is where [text] begins in the block, below 0 by the length of the marker.
+     */
+    class Part(val chapter: Chapter, val index: Int, val text: String, val start: Int) {
         val block get() = chapter.blocks[index] as TextBlock
+        fun withText(text: String) = Part(chapter, index, text, start)
     }
 
     /** The text blocks [span] covers, in order. [chapters] are the ones it reaches into. */
@@ -209,7 +213,8 @@ object PageText {
             if (whole.start >= span.end || whole.end <= span.start) return@forEachIndexed
             val s = if (span.start > whole.start) span.start.char else 0
             val e = if (span.end < whole.end) span.end.char else text.length
-            add(Part(chapter, b, (if (isEmpty()) "" else block.marker.orEmpty()) + text.substring(s, e)))
+            val marker = if (isEmpty()) "" else block.marker.orEmpty()
+            add(Part(chapter, b, marker + text.substring(s, e), s - marker.length))
         }
     }
 

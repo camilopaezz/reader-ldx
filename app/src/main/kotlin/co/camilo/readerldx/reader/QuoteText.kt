@@ -30,9 +30,14 @@ private const val TightGapEm = .5f
 /**
  * [span] as the book sets it. Blocks with little or no space between them on the page follow each other line by
  * line; a real gap (a stanza, spaced paragraphs, a heading, a picture, a new chapter) keeps a blank line.
+ * Note calls are left out, as what they point to isn't there, unless nothing else is selected.
  */
 internal fun quoteLines(chapters: List<Chapter>, span: TextSpan): List<QuoteLine> {
     val parts = PageText.parts(chapters, span).filter { it.text.isNotBlank() }
+    return quoteLines(parts.map { it.takingNoteCalls() }).withoutNoteCalls().takeIf { lines -> lines.any { it.text.any(Char::isLetterOrDigit) } } ?: quoteLines(parts)
+}
+
+private fun quoteLines(parts: List<PageText.Part>): List<QuoteLine> {
     val runs = mutableListOf<MutableList<PageText.Part>>()
     for (part in parts) if (runs.isNotEmpty() && follows(runs.last().last(), part)) runs.last() += part else runs += mutableListOf(part)
     fun prose(run: List<PageText.Part>) = run.drop(1).any { it.block.firstLineIndentEm > 0f }

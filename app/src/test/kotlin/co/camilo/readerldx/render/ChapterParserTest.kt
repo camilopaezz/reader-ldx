@@ -103,6 +103,13 @@ class ChapterParserTest {
         assertEquals(listOf("[1]", "see"), notes)
     }
 
+    @Test fun onlyMarkedOrRaisedNoteCallsAreSure() {
+        val text = (parse(
+            "<p>In <a href='#y'>1984</a> it<sup><a href='#a'>1</a></sup> was<a href='#b'><sup>[b]</sup></a> so<a href='#c' role='doc-noteref'>3</a>, <a href='#d' epub:type='noteref'>see</a>, x<sup>2</sup>.</p>",
+        ).blocks.single() as TextBlock).text
+        assertEquals(listOf("1", "[b]", "3", "see"), text.getStringAnnotations(LinkTags.NoteCall, 0, text.length).map { text.text.substring(it.start, it.end) })
+    }
+
     @Test fun noteTargetsCoverTheirBlocks() {
         val chapter = parse(
             "<p>Body.</p><aside id='fn1' epub:type='footnote'><p>First.</p><p>Second.</p></aside><p><a id='n2' href='#r2'>2</a> Inline target.</p>",

@@ -43,6 +43,8 @@ object LinkTags {
     const val Link = "href"
     /** A link that calls a note: marked as a noteref, or a short marker like "12", "[3]" or "*". */
     const val NoteRef = "noteref"
+    /** A [NoteRef] that is surely one: marked by the book, or a raised marker. A bare "1984" or "12" may be a year or a page. */
+    const val NoteCall = "notecall"
 }
 
 sealed interface Block
@@ -253,12 +255,16 @@ object ChapterParser {
             return types.any { it in noteTypes } || el.attr("role") in setOf("doc-footnote", "doc-endnote")
         }
 
+        private fun isMarkedNoteRef(el: Element) = "noteref" in el.attr("epub:type").split(' ') || el.attr("role") == "doc-noteref"
+
+        private fun isRaised(el: Element) = el.selectFirst("sup") != null || el.parents().any { it.normalName() == "sup" }
+
         private fun isNoteRef(el: Element): Boolean {
-            if ("noteref" in el.attr("epub:type").split(' ') || el.attr("role") == "doc-noteref") return true
+            if (isMarkedNoteRef(el)) return true
             val text = el.text().trim()
             if (!noteMarker.matches(text)) return false
             // Letters alone ("a", "iv") only count as a call when raised or bracketed; "mix" or "civil" is a word.
-            return text.first().isDigit() || !text.first().isLetter() || el.selectFirst("sup") != null || el.parents().any { it.normalName() == "sup" }
+            return text.first().isDigit() || !text.first().isLetter() || isRaised(el)
         }
 
         private fun breakBefore(props: Map<String, String>) =
@@ -342,7 +348,10 @@ object ChapterParser {
             el.childNodes().forEach { walk(it, ctx) }
             if (target != null && builder === runBuilder && builder.length > start) {
                 builder.addStringAnnotation(LinkTags.Link, target.trim(), start, builder.length)
-                if (isNoteRef(el)) builder.addStringAnnotation(LinkTags.NoteRef, target.trim(), start, builder.length)
+                if (isNoteRef(el)) {
+                    builder.addStringAnnotation(LinkTags.NoteRef, target.trim(), start, builder.length)
+                    if (isMarkedNoteRef(el) || isRaised(el)) builder.addStringAnnotation(LinkTags.NoteCall, target.trim(), start, builder.length)
+                }
             }
             repeat(spans.size) { builder.pop(); openStyles.removeAt(openStyles.lastIndex) }
         }
