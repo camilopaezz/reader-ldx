@@ -10,9 +10,16 @@ import co.camilo.readerldx.render.BookContent
 import co.camilo.readerldx.render.ReaderStyle
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.coverFitting
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.getOrElse
@@ -38,7 +45,7 @@ data class ReadingPosition(val anchor: Anchor, val progression: Double) {
     }
 }
 
-class OpenBook(val book: StoredBook, val content: BookContent, val position: ReadingPosition?, val annotations: AnnotationStore, val layoutCache: File)
+class OpenBook(val book: StoredBook, val content: BookContent, val position: ReadingPosition?, val annotations: AnnotationStore, val layoutCache: File, val savingCover: Job?, val parsingAhead: Job?)
 
 /**
  * Copies books into app storage, opens them with Readium, and remembers positions.
@@ -48,6 +55,8 @@ class BookStore(private val context: Context) {
     private val httpClient = DefaultHttpClient()
     private val assetRetriever = AssetRetriever(context.contentResolver, httpClient)
     private val opener = PublicationOpener(DefaultPublicationParser(context, httpClient, assetRetriever, pdfFactory = null))
+    /** Work that outlives the screen that started it. */
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs = context.getSharedPreferences("books", Context.MODE_PRIVATE)
     private val dir = File(context.filesDir, "books").apply { mkdirs() }
 
@@ -94,29 +103,61 @@ class BookStore(private val context: Context) {
 
     fun file(id: String): File? = File(dir, "$id.epub").takeIf { it.exists() }
 
-    suspend fun open(file: File): Result<OpenBook> = withContext(Dispatchers.IO) {
-        runCatching {
-            val asset = assetRetriever.retrieve(file.toUrl(isDirectory = false)).getOrElse { error("Unsupported file: ${it.message}") }
-            val publication = opener.open(asset, allowUserInteraction = false).getOrElse { error("Cannot open book: ${it.message}") }
-            val id = file.nameWithoutExtension
-            val title = publication.metadata.title ?: prefs.getString("name.$id", null) ?: file.name
-            val author = publication.metadata.authors.firstOrNull()?.name
-            val now = System.currentTimeMillis()
-            prefs.edit().putString("title.$id", title).putString("author.$id", author).putLong("opened.$id", now).apply()
-            val position = prefs.getString("position.$id", null)?.let(ReadingPosition::fromJson)
-            val cover = File(context.filesDir, "covers/$id.png")
-            if (!cover.exists()) runCatching {
-                publication.coverFitting(Size(360, 540))?.let { bitmap ->
-                    cover.parentFile?.mkdirs()
-                    cover.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                }
-            }
-            OpenBook(
-                StoredBook(id, file, title, author, position?.progression, now, cover.takeIf { it.exists() }),
-                BookContent(publication), position,
-                AnnotationStore(File(context.filesDir, "annotations/$id.json")),
-                File(context.cacheDir, "layouts/$id.json"),
-            )
+    suspend fun open(file: File): Result<OpenBook> {
+        var opened: OpenBook? = null
+        return try {
+            withContext(Dispatchers.IO) { runCatching { read(file) }.onSuccess { opened = it } }
+        } catch (e: CancellationException) {
+            // The caller left before it got the book.
+            opened?.let { close(it) }
+            throw e
+        }
+    }
+
+    private suspend fun read(file: File): OpenBook {
+        val asset = assetRetriever.retrieve(file.toUrl(isDirectory = false)).getOrElse { error("Unsupported file: ${it.message}") }
+        val publication = opener.open(asset, allowUserInteraction = false).getOrElse { error("Cannot open book: ${it.message}") }
+        val id = file.nameWithoutExtension
+        val title = publication.metadata.title ?: prefs.getString("name.$id", null) ?: file.name
+        val author = publication.metadata.authors.firstOrNull()?.name
+        val now = System.currentTimeMillis()
+        prefs.edit().putString("title.$id", title).putString("author.$id", author).putLong("opened.$id", now).apply()
+        val position = prefs.getString("position.$id", null)?.let(ReadingPosition::fromJson)
+        val cover = File(context.filesDir, "covers/$id.png")
+        val savingCover = if (cover.exists()) null else background.launch { runCatching { saveCover(publication, cover) } }
+        // Layouts were JSON up to 1.0.0-beta.1.
+        File(context.cacheDir, "layouts/$id.json").delete()
+        val content = BookContent(publication)
+        // The first page needs its chapter parsed whatever its layout, so that starts before there is a screen to lay out for.
+        val chapter = position?.anchor?.chapter ?: 0
+        val parsingAhead = if (chapter in 0 until content.chapterCount) background.launch { runCatching { content.chapter(chapter) } } else null
+        return OpenBook(
+            StoredBook(id, file, title, author, position?.progression, now, cover.takeIf { it.exists() }),
+            content, position,
+            AnnotationStore(File(context.filesDir, "annotations/$id.json")),
+            File(context.cacheDir, "layouts/$id.pages"), savingCover, parsingAhead,
+        )
+    }
+
+    /** Only the shelf shows covers, so a first open doesn't wait for one. */
+    private suspend fun saveCover(publication: Publication, cover: File) {
+        val bitmap = publication.coverFitting(Size(360, 540)) ?: return
+        cover.parentFile?.mkdirs()
+        val tmp = File(cover.path + ".tmp")
+        tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        tmp.renameTo(cover)
+    }
+
+    /** Lets go of the EPUB once nothing reads it; if its cover was still being saved, [onCover] then runs on the main thread. */
+    fun close(book: OpenBook, onCover: () -> Unit = {}) {
+        book.parsingAhead?.cancel()
+        val saving = book.savingCover?.takeIf { it.isActive }
+        val reading = listOfNotNull(saving, book.parsingAhead?.takeIf { !it.isCompleted })
+        if (reading.isEmpty()) return book.content.publication.close()
+        background.launch {
+            reading.joinAll()
+            book.content.publication.close()
+            if (saving != null) withContext(Dispatchers.Main) { onCover() }
         }
     }
 
@@ -142,7 +183,7 @@ class BookStore(private val context: Context) {
         book.file.delete()
         File(context.filesDir, "covers/${book.id}.png").delete()
         File(context.filesDir, "annotations/${book.id}.json").delete()
-        File(context.cacheDir, "layouts/${book.id}.json").delete()
+        File(context.cacheDir, "layouts/${book.id}.pages").delete()
         prefs.edit().apply { listOf("name", "title", "author", "opened", "position", "style").forEach { remove("$it.${book.id}") } }.apply()
     }
 

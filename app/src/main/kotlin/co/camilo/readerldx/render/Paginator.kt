@@ -421,7 +421,15 @@ class Paginator(private val typesetter: Typesetter, private val imageSize: (src:
     private val height = typesetter.height
     private val em = typesetter.emPx
 
-    fun paginate(chapter: Chapter): List<Page> {
+    /**
+     * [measured] gives a text block's box, measured here unless the caller did it elsewhere. [onPages] sees the
+     * pages so far each time one is finished; those never change afterwards.
+     */
+    suspend fun paginate(
+        chapter: Chapter,
+        measured: suspend (index: Int, block: TextBlock) -> TextBox = { _, block -> typesetter.measure(block) },
+        onPages: suspend (List<Page>) -> Unit = {},
+    ): List<Page> {
         val pages = mutableListOf<Page>()
         var items = mutableListOf<PageItem>()
         var anchor = Anchor(chapter.index, 0, 0)
@@ -445,7 +453,9 @@ class Paginator(private val typesetter: Typesetter, private val imageSize: (src:
         /** Where the page that opens with block [index] starts: a list item's page includes the place of its marker. */
         fun startOf(index: Int) = Anchor(chapter.index, if (chapter.blocks.getOrNull(index - 1) == MarkerBlock) index - 1 else index, 0)
 
+        var reported = 0
         chapter.blocks.forEachIndexed { index, block ->
+            if (pages.size > reported) { reported = pages.size; onPages(pages) }
             when (block) {
                 MarkerBlock -> Unit
                 is TextBlock -> {
@@ -453,7 +463,7 @@ class Paginator(private val typesetter: Typesetter, private val imageSize: (src:
                     val (before, after) = typesetter.spacing(block)
                     if (y > 0f) y += before
                     val indent = typesetter.indentPx(block)
-                    val layout = typesetter.measure(block)
+                    val layout = measured(index, block)
                     // Keep headings with what follows: start a new page if fewer than three body lines would fit after it.
                     if (block.kind.isHeading && y > 0f && y + layout.height + 3 * em * 1.5f > height) newPage(startOf(index))
                     if (items.isEmpty()) anchor = startOf(index)

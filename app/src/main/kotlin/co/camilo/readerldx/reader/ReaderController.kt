@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -75,6 +76,8 @@ class ReaderController(
         private set
     var anchor by mutableStateOf(book.position?.anchor ?: Anchor(0, 0, 0))
         private set
+    /** Something has shown since the book opened: its first page, or a pane. */
+    var opened by mutableStateOf(false)
     var chromeVisible by mutableStateOf(false)
     var pane by mutableStateOf(ReaderPane.Page)
     var sheet by mutableStateOf(ReaderSheet.None)
@@ -100,14 +103,25 @@ class ReaderController(
     /** The live pager on screen and the page list it was built for; indices are only meaningful against that list. */
     var pager: PagerState? by mutableStateOf(null)
         private set
-    private var pagerPages: List<Page>? by mutableStateOf(null)
+    // By identity: a book of one chapter has the same pages in its partial and its full list, and still changes list.
+    private var pagerPages: List<Page>? by mutableStateOf(null, referentialEqualityPolicy())
 
     fun attach(state: PagerState, list: List<Page>) {
         if (state !== pager) turning = null
+        val before = pagerPages?.firstOrNull()
+        if (before != null && list !== pagerPages && list === layout?.flat) {
+            // The whole book replaces one chapter: the same pages, now counted from the first chapter's.
+            val shift = layout?.chapterStarts?.getOrNull(before.chapter) ?: 0
+            jumpOrigin = jumpOrigin?.plus(shift)
+            jumpLanding += shift
+            if (lastPage >= 0) lastPage += shift
+        }
         pager = state
         pagerPages = list
     }
     private var pendingJump: Anchor? = null
+    /** A jump to a page that isn't laid out yet; [finishJump] goes there once it is. */
+    private var awaitedJump: Anchor? = null
     private var lastSettle = 0L
     private var lastPage = -1
     private var buildJob: Job? = null
@@ -123,7 +137,7 @@ class ReaderController(
         pagerPages = null
         val next = BookLayout(context, book.content, geometry, style, book.layoutCache)
         layout = next
-        buildJob = scope.launch { next.build(anchor.chapter) }
+        buildJob = scope.launch { next.build(anchor) }
     }
 
     fun updateStyle(next: ReaderStyle, bookOnly: Boolean = styleForBookOnly) {
@@ -141,16 +155,49 @@ class ReaderController(
         return partial.indexOfLast { it.anchor <= anchor }.coerceAtLeast(0)
     }
 
+    /** The page a new pager opens at: the one showing [anchor], or where the pager it replaces was still sliding to. */
+    fun startPage(): Int {
+        val before = pagerPages
+        val sliding = before != null && before !== layout?.flat && pendingJump == null && awaitedJump == null && pager?.isScrollInProgress == true
+        return indexOf(heading?.takeIf { sliding }?.let { before?.getOrNull(it) }?.anchor ?: anchor)
+    }
+
+    /** Whether the page showing [anchor] is laid out: until the whole book is, only the chapter being read has pages, and maybe not to its end. */
+    private fun hasPage(anchor: Anchor): Boolean {
+        val l = layout ?: return false
+        if (l.flat != null) return true
+        val last = l.partial?.lastOrNull() ?: return false
+        return anchor.chapter == last.chapter && (l.partialComplete || anchor < last.end)
+    }
+
+    /** Goes where a jump was waiting to go, if that page exists now. */
+    suspend fun finishJump(pager: PagerState) {
+        val target = awaitedJump?.takeIf(::hasPage) ?: return
+        awaitedJump = null
+        pendingJump = target
+        pager.scrollToPage(indexOf(target))
+    }
+
+    /** Gives up a jump still waiting for its page, to stay around page [index]. */
+    private fun dropAwaitedJump(index: Int) {
+        if (awaitedJump == null) return
+        awaitedJump = null
+        pages?.getOrNull(index)?.let { anchor = it.anchor }
+    }
+
     fun onSettled(index: Int, list: List<Page>) {
         // A pager that is being replaced may still report; only the attached one counts.
         if (list !== pagerPages) return
+        // Not where the reader asked to be yet, so not the reading position either.
+        if (awaitedJump != null) { lastPage = -1; return }
         val page = list.getOrNull(index) ?: return
         val now = System.currentTimeMillis()
         if (lastPage >= 0 && index == lastPage + 1) list.getOrNull(lastPage)?.let { settings.recordPage(it.chars, now - lastSettle) }
         // "Back to page N" (and search stepping) survive reading on a little from where a jump landed; they
         // go when the reader returns to the origin, wanders more than a few pages away, or dismisses them.
-        // A page reached by a jump isn't the reading position until the reader reads on from it.
-        val justJumped = pendingJump != null && jumpOrigin != null
+        // A page reached by a jump isn't the reading position until the reader reads on from it; the pager
+        // reports it again whenever the page list changes.
+        val justJumped = jumpOrigin != null && (pendingJump != null || index == jumpLanding && index == lastPage)
         if (pendingJump != null) jumpLanding = index
         else if (jumpOrigin != null || searchIndex != null) {
             if (index == jumpOrigin || abs(index - jumpLanding) > JumpKeepPages) clearJump()
@@ -174,7 +221,11 @@ class ReaderController(
     fun jumpTo(target: Anchor, rememberOrigin: Boolean = true) {
         searchIndex = null
         val from = pager?.currentPage ?: indexOf(anchor)
-        if (rememberOrigin && jumpOrigin == null && indexOf(target) != from) jumpOrigin = from
+        val ready = hasPage(target)
+        if (rememberOrigin && jumpOrigin == null && (!ready || indexOf(target) != from)) jumpOrigin = from
+        if (!ready || awaitedJump != null) anchor = target
+        awaitedJump = target.takeIf { !ready }
+        if (!ready) { pane = ReaderPane.Page; return }
         // Already on that page: nothing to scroll, and no pending jump left to misread the next turn.
         if (pane == ReaderPane.Page && indexOf(target) == from) { jumpLanding = from; return }
         pendingJump = target
@@ -207,6 +258,7 @@ class ReaderController(
     fun jumpToPage(index: Int) {
         val pager = pager ?: return
         if (jumpOrigin == null && index != pager.currentPage) jumpOrigin = pager.currentPage
+        dropAwaitedJump(index)
         pendingJump = Anchor(0, 0, 0)
         scope.launch { pager.scrollToPage(index) }
     }
@@ -214,6 +266,7 @@ class ReaderController(
     fun returnToOrigin() {
         val origin = jumpOrigin ?: return
         clearJump()
+        dropAwaitedJump(origin)
         pendingJump = Anchor(0, 0, 0)
         scope.launch { pager?.scrollToPage(origin) }
     }
@@ -307,7 +360,7 @@ class ReaderController(
         if (span == active.span || span.isEmpty) return
         val l = layout ?: return
         scope.launch {
-            val m = l.measure(span.start.chapter)
+            val m = l.chapter(span.start.chapter)
             val updated = active.copy(span = span, text = PageText.text(m, span))
             book.annotations.updateHighlight(updated)
             activeHighlight = updated
@@ -397,14 +450,14 @@ class ReaderController(
     suspend fun selectedText(): String {
         val span = selection ?: return ""
         val l = layout ?: return ""
-        return PageText.text(l.measure(span.start.chapter), span)
+        return PageText.text(l.chapter(span.start.chapter), span)
     }
 
     /** The whole paragraph (or paragraphs) the selection sits in, and where the selection starts and ends in it. */
     suspend fun selectionParagraph(): Triple<String, Int, Int>? {
         val span = selection ?: return null
         val l = layout ?: return null
-        val m = l.measure(span.start.chapter)
+        val m = l.chapter(span.start.chapter)
         val whole = TextSpan(Anchor(span.start.chapter, span.start.block, 0), Anchor(span.end.chapter, span.end.block, Int.MAX_VALUE))
         val text = PageText.text(m, whole)
         val start = span.start.char.coerceIn(0, text.length)
@@ -431,7 +484,7 @@ class ReaderController(
         }
         val l = layout ?: return
         scope.launch {
-            val m = l.measure(span.start.chapter)
+            val m = l.chapter(span.start.chapter)
             val h = book.annotations.addHighlight(span, color, chapterTitle(span.start.chapter)) { PageText.text(m, it) }
             activeHighlight = h
             selection = h.span
@@ -455,7 +508,7 @@ class ReaderController(
             val span = selection
             val l = layout
             if (span != null && l != null) scope.launch {
-                val m = l.measure(span.start.chapter)
+                val m = l.chapter(span.start.chapter)
                 val h = book.annotations.addHighlight(span, HighlightColor.Yellow, chapterTitle(span.start.chapter)) { PageText.text(m, it) }
                 book.annotations.updateHighlight(h.copy(note = note))
             }
@@ -475,7 +528,7 @@ class ReaderController(
         if (existing.isNotEmpty()) existing.forEach { book.annotations.removeBookmark(it.id) }
         else scope.launch {
             val l = layout ?: return@launch
-            val m = l.measure(page.chapter)
+            val m = l.chapter(page.chapter)
             // The excerpt is the page's prose: a chapter heading ("LIV") would only repeat the card's chapter label.
             val body = page.items.filter { item -> item !is TextItem || (m.chapter.blocks.getOrNull(item.block) as? TextBlock)?.kind?.name?.startsWith("Heading") != true }
             val snippet = PageText.of(Page(page.chapter, body, page.anchor, page.end, page.chars), m).take(120).trim()
@@ -527,17 +580,20 @@ class ReaderController(
     init {
         scope.launch {
             // It opens every chapter file, so it waits for the first page, and for the page count it is used with.
-            snapshotFlow { layout?.takeIf { it.flat != null } }.filterNotNull().first().measure(anchor.chapter)
+            val paged = snapshotFlow { layout?.takeIf { it.flat != null } }.filterNotNull().first()
+            paged.flat?.getOrNull(paged.pageOf(anchor))?.let { paged.measure(it) }
             backMatter = book.content.backMatter()
         }
     }
 
-    /** Characters left after the current page: in its chapter, and in the book's body text (null until fully paginated and [backMatter] is read). */
+    /** Characters left after the current page: in its chapter (null until that is paginated), and in the book's body text (null until fully paginated and [backMatter] is read). */
     fun charsLeft(list: List<Page>, index: Int): Pair<Int?, Int?> {
         val page = list.getOrNull(index) ?: return null to null
         var inChapter = page.chars / 2
         var i = index + 1
         while (i < list.size && list[i].chapter == page.chapter) inChapter += list[i++].chars
+        // The chapter's end isn't paged yet, so what is left of it isn't known either.
+        if (list === layout?.partial && layout?.partialComplete == false) return null to null
         return inChapter to if (list === layout?.flat) backMatter?.let { BackMatter.charsLeft(list, index, it) } else null
     }
 
