@@ -67,9 +67,9 @@ private fun closed(line: String): String = TakenWithSpaces.replace(line) { match
         after == null -> ""
         // Just inside a bracket or quote. "»" isn't one here: French closes with it, after a space.
         before in "([{" || before in "\"'“‘«" && line.getOrNull(first - 2).let { it == null || it.isWhitespace() } -> left.ifEmpty { right.filter { it != ' ' } }
-        after in ".,…)]}،؛؟" -> ""
-        // French sets a space before these, and the call may have come before it.
-        after in ";:!?" || after == '»' && closes(line, next) -> if (left.isEmpty() || right.any { it != ' ' }) right else ""
+        after in ".,)]}،؛؟" -> ""
+        // French sets a space before these, after the call; one before the call was the call's.
+        after in ";:!?…" || after == '»' && closes(line, next) -> right
         right.isEmpty() && (after in "—–" || after in "\"'“”‘’" && closes(line, next)) -> ""
         // The space may also be between two calls: "word.¹ ²Next".
         else -> right.ifEmpty { left }.ifEmpty { taken.filter { it in Spaces }.take(1) }
@@ -77,4 +77,4 @@ private fun closed(line: String): String = TakenWithSpaces.replace(line) { match
 }
 
 /** Whether the quote mark at [at] ends a quote: no word follows it. */
-private fun closes(line: String, at: Int) = line.drop(at).firstOrNull { it !in "\"'“”‘’«»" }?.isLetterOrDigit() != true
+private fun closes(line: String, at: Int) = line.drop(at).firstOrNull { it != Taken && it !in "\"'“”‘’«»" }?.let { it.isLetterOrDigit() || it in "¿¡" } != true
