@@ -429,17 +429,19 @@ private fun Modifier.selectsText(controller: ReaderController, padding: PaddingV
         val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
         val pager = controller.pager ?: return@awaitEachGesture
         // A finger that caught a page halfway through its slide holds no text still.
-        if (pager.isScrollInProgress || !controller.selectWordAt(pager.currentPage, press.position - origin)) return@awaitEachGesture
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (pager.isScrollInProgress) return@awaitEachGesture
+        // Where there is no word, on a cover say, the finger is still taken: its lift is no tap.
+        val selecting = controller.selectWordAt(pager.currentPage, press.position - origin)
+        if (selecting) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         try {
             do {
                 // Before the page underneath, which would take the lift for a tap.
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == press.id } ?: break
-                if (change.pressed && change.positionChanged()) controller.dragSelection(change.position - origin) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+                if (selecting && change.pressed && change.positionChanged()) controller.dragSelection(change.position - origin) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
                 change.consume()
             } while (change.pressed)
         } finally {
-            controller.endDrag()
+            if (selecting) controller.endDrag()
         }
     }
 }

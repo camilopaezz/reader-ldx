@@ -1,6 +1,8 @@
 package co.camilo.readerldx.reader
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
@@ -18,6 +20,7 @@ import co.camilo.readerldx.book.AnnotationStore
 import co.camilo.readerldx.book.Highlight
 import co.camilo.readerldx.book.ReadingPosition
 import co.camilo.readerldx.render.Anchor
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -49,9 +52,9 @@ class SelectAcrossPagesTest {
         settle()
     }
 
-    private fun launch(name: String, paragraphs: (Int) -> Int) {
+    private fun launch(name: String, cover: Boolean = false, paragraphs: (Int) -> Int) {
         app.getSharedPreferences("session", 0).edit().putBoolean("inReader", false).commit()
-        val epub = File(app.cacheDir, name).also { writeEpub(it, paragraphs) }
+        val epub = File(app.cacheDir, name).also { writeEpub(it, cover, paragraphs) }
         scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(epub)))
         scenario.onActivity { activity = it }
     }
@@ -152,14 +155,14 @@ class SelectAcrossPagesTest {
     @Test fun aHoldWaitsForAPageThatIsNotLaidOutYet() {
         removeBook()
         val big = { chapter: Int -> if (chapter == 1) 2400 else 3 }
-        launch("select-big.epub", big)
+        launch("select-big.epub", paragraphs = big)
         waitFor("the big book to be paginated") { position() != null && laidOut() }
         // Again from the second chapter, as if for the first time.
         val id = book()!!.id
         scenario.close()
         app.store.savePosition(id, ReadingPosition(Anchor(1, 0, 0), .9))
         File(app.cacheDir, "layouts/$id.pages").delete()
-        launch("select-big.epub", big)
+        launch("select-big.epub", paragraphs = big)
         waitFor("the second chapter") { onScreen("Part 2") }
         finger(Offset(.5f, .4f)) {
             pause(LongPress)
@@ -177,6 +180,19 @@ class SelectAcrossPagesTest {
         assertEquals(2400, h.span.start.block)
         assertEquals(1, h.span.end.chapter)
         assertTrue(h.text.contains("wall.\n\nPart 2"))
+    }
+
+    @Test fun aLongPressOnAPictureIsNoTap() {
+        removeBook()
+        launch("select-cover.epub", cover = true) { 5 }
+        waitFor("the book with a cover to be paginated") { position() != null && laidOut() }
+        settle()
+        val cover = position()!!
+        finger(Offset(.93f, .5f)) { pause(LongPress) }
+        assertEquals(cover, position())
+        assertFalse(shown(end))
+        tap(.93f); settle()
+        assertEquals("a tap still turns it", 1, position()!!.chapter)
     }
 
     private fun act(handle: String, label: Int) {
@@ -275,20 +291,26 @@ class SelectAcrossPagesTest {
 
     private fun settle() = SystemClock.sleep(900)
 
-    private fun writeEpub(file: File, paragraphs: (Int) -> Int) = ZipOutputStream(file.outputStream()).use { zip ->
+    private fun writeEpub(file: File, cover: Boolean, paragraphs: (Int) -> Int) = ZipOutputStream(file.outputStream()).use { zip ->
         // A fixed time, so writing the same book again keeps its id.
-        fun entry(name: String, text: String) { zip.putNextEntry(ZipEntry(name).apply { time = 1_000_000_000_000 }); zip.write(text.toByteArray()); zip.closeEntry() }
+        fun entry(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name).apply { time = 1_000_000_000_000 }); zip.write(bytes); zip.closeEntry() }
+        fun entry(name: String, text: String) = entry(name, text.toByteArray())
         val chapters = 1..3
         entry("mimetype", "application/epub+zip")
         entry("META-INF/container.xml", """<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
         entry(
             "content.opf",
             """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">select-pages</dc:identifier><dc:title>$Title</dc:title><dc:language>en</dc:language></metadata><manifest>""" +
-                chapters.joinToString("") { """<item id="c$it" href="c$it.xhtml" media-type="application/xhtml+xml"/>""" } +
+                """<item id="picture" href="picture.png" media-type="image/png"/>""" + chapters.joinToString("") { """<item id="c$it" href="c$it.xhtml" media-type="application/xhtml+xml"/>""" } +
                 "</manifest><spine>" + chapters.joinToString("") { """<itemref idref="c$it"/>""" } + "</spine></package>",
         )
         val paragraph = "<p>" + "The harbour was quiet that morning and the boats lay still against the wall. ".repeat(12) + "</p>"
-        chapters.forEach { entry("c$it.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Part $it</p>${paragraph.repeat(paragraphs(it))}</body></html>""") }
+        val picture = ByteArrayOutputStream().also { Bitmap.createBitmap(300, 450, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        entry("picture.png", picture.toByteArray())
+        chapters.forEach {
+            val body = if (cover && it == 1) """<img src="picture.png" alt=""/>""" else "<p>Part $it</p>" + paragraph.repeat(paragraphs(it))
+            entry("c$it.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body>$body</body></html>""")
+        }
     }
 
     private companion object {
