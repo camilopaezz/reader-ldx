@@ -5,6 +5,7 @@ import co.camilo.readerldx.render.ChapterParser
 import co.camilo.readerldx.render.PageText
 import co.camilo.readerldx.render.TextSpan
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What a quote card leaves out of the passage: the calls of notes that aren't on it. */
@@ -25,6 +26,48 @@ class NoteCallsTest {
         assertEquals("It was in 1984, on page 12.", card("It was in <a href='#y'>1984</a>, on page <a href='#p12'>12</a>."))
         assertEquals("The 12th, see chapter two.", card("The <a href='#d'>12<sup>th</sup></a>, see <a href='#c2'>chapter two</a>."))
         assertEquals("x2 on the 1st of May3.", card("x<sup>2</sup> on the 1<sup>st</sup> of May<sup>3</sup>."))
+    }
+
+    private fun plain(n: Any, target: String = "Footnote_${n}_$n") = "<a href='c.xhtml#$target'>[$n]</a>"
+
+    @Test fun bracketedLinksAreLeftOut() {
+        // As Project Gutenberg has them: neither marked nor raised.
+        assertEquals("The harbour was quiet.", card("The harbour${plain(7)} was quiet.${plain(128)}"))
+        assertEquals("brackets around the link", "The harbour, was quiet.", card("The harbour,[<a href='#chap01fn1'>1</a>] was quiet.[ <a href='#chap01fn2'>2</a> ]"))
+        assertEquals("symbols", "The harbour was quiet.", card("The harbour${plain("*", "x")} was quiet.[<a href='#y'>†</a>]"))
+        assertEquals("letters whose link names a note", "The harbour was quiet.", card("The harbour${plain("A")} was[<a href='#fn-b'>b</a>] quiet.${plain("iv")}"))
+        assertEquals("neighbours", "One, two three four.", card("One${plain(1)}${plain(2)}, two${plain(3)}, ${plain(4)} three[<a href='#n5'>5</a>, <a href='#n6'>6</a>] four${plain(7)}${call(8)}."))
+        assertEquals("after a year", "in 1857.", card("in 1857${plain(3)}."))
+        assertEquals("after a stage direction", "[Exit Faust.]", card("[Exit Faust.]${plain(3)}"))
+        assertEquals("verse", "One\nTwo", card("One${plain(1)}<br/>Two ${plain(2)}"))
+        assertEquals("calls alone stay", "[7]", card(plain(7)))
+        assertEquals("One[7] two", PageText.text(listOf(parse("<p>One${plain(7)} two</p>")), All))
+    }
+
+    @Test fun otherBracketsStay() {
+        for (text in listOf(
+            "One [7] two", "One [T]he two [sic]", "One <a href='#Footnote_1'>[T]he</a> two", "One <a href='#Footnote_1'>[T]</a>he two", "One <a href='#Footnote_1'>[sic]</a> two",
+            "One <a href='#i1'>[Illustration]</a> two", "One <a href='#p7'>[Pg 7]</a> two", "One [see <a href='#n7'>7</a>] two", "One <a href='#c7'>see [7]</a> two",
+            "Is <a href='#x'>[I]</a> or <a href='#x'>[a]</a> or <a href='#x'>[mild]</a> two", "In <a href='#y'>1984</a> and (<a href='#y'>7</a>) two",
+        )) assertEquals(text.replace(Regex("<[^>]*>"), ""), card(text))
+    }
+
+    @Test fun aBracketedYearStaysUnlessItsLinkNamesANote() {
+        assertEquals("Orwell [1984] and [1949].", card("Orwell <a href='#orwell1984'>[1984]</a> and [<a href='notes.xhtml#y'>1949</a>]."))
+        assertEquals("from common use; it is", card("from common use${plain(1000)}; it is"))
+    }
+
+    @Test fun aNotesOwnNumberStays() {
+        fun note(n: Int, text: String) = "<p id='Footnote_${n}_$n'><a href='c.xhtml#FNanchor_${n}_$n'>[$n]</a> $text</p>"
+        val body = "<p>One<a id='FNanchor_1_1'></a>${plain(1)} two.</p>" + note(1, "The note.") + note(2, "See${plain(3)} another.") +
+            "<p>[<a href='other.xhtml#fn3text'>3</a>] Around.</p><p><a href='other.xhtml#r4'>[4]</a><br/>On its own.</p><p>End<br/><a href='other.xhtml#r5'>[5]</a> below.</p>" +
+            "<p><a href='other.xhtml#r6'>[6]</a>, <a href='other.xhtml#r7'>[7]</a> Shared.</p><ol><li><a href='other.xhtml#r8'>[8]</a> Listed.</li></ol><p>Back. <a href='#FNanchor_1_1'>[1]</a></p>"
+        val chapter = parse(body, "p { margin: 0; text-indent: 0 }")
+        val card = quoteLines(listOf(chapter), All).asText()
+        for (kept in listOf("One two.", "[1] The note.", "[2] See another.", "[3] Around.", "[4]\nOn its own.", "End\n[5] below.", "[6], [7] Shared.", "1. [8] Listed.", "Back. [1]")) assertTrue("$kept in $card", kept in card)
+        assertEquals("the note alone", "[1] The note.", quoteLines(listOf(chapter), TextSpan(Anchor(0, 1, 0), Anchor(0, 1, 13))).asText())
+        // The selection may start at a call: it isn't the paragraph's start.
+        assertEquals("two.", quoteLines(listOf(chapter), TextSpan(Anchor(0, 0, 3), Anchor(0, 0, 11))).asText())
     }
 
     @Test fun aNoteInsideThePassageStays() {
@@ -65,6 +108,15 @@ class NoteCallsTest {
         assertEquals("«\u00a0mot", card("«${call(1)}\u00a0mot"))
         assertEquals("mot\u00a0!", card("mot${call(1)}\u00a0!"))
         assertEquals("mot\u00a0!", card("mot ${call(1)}\u00a0!"))
+    }
+
+    @Test fun spacesStayBeforeAnOpeningQuoteOrASpacedEllipsis() {
+        assertEquals("wrote, “[T]he", card("wrote, ${call(1)}“[T]he"))
+        assertEquals("wrote, “…and", card("wrote, ${call(1)}“…and"))
+        assertEquals("the end”[sic]", card("the end ${call(1)}”[sic]"))
+        assertEquals("replied . . . and", card("replied${call(1)} . . . and"))
+        assertEquals("replied . . . and", card("replied ${call(1)}. . . and"))
+        assertEquals("replied. . . and", card("replied${call(1)}. . . and"))
     }
 
     @Test fun theOnlySpaceMayBeBetweenTwoCalls() {
