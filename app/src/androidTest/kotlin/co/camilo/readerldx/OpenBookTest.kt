@@ -5,14 +5,20 @@ import android.net.Uri
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -26,8 +32,14 @@ import co.camilo.readerldx.render.MarkerBlock
 import co.camilo.readerldx.render.PageGeometry
 import co.camilo.readerldx.render.PageText
 import co.camilo.readerldx.render.ReaderStyle
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.util.zip.CRC32
+import java.util.zip.Deflater
+import java.util.zip.DeflaterOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.concurrent.thread
@@ -50,6 +62,7 @@ import org.junit.runner.RunWith
 /** Opening a book through the real app: which book shows, where in it, and what is let go of afterwards. */
 @RunWith(AndroidJUnit4::class)
 class OpenBookTest {
+    /** v2 keeps effects on the main thread, as the app does. v1 can resume one on the worker it waited for, beside the main thread. */
     @get:Rule val compose = createEmptyComposeRule()
 
     private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as App
@@ -150,19 +163,44 @@ class OpenBookTest {
         assertTrue("still on the shelf", showing(app.getString(R.string.shelf_title)))
         // Written on another thread: the pipe holds less than the book.
         val writing = thread { write(pipe, epub.readBytes()) }
+        val shelf = app.getString(R.string.shelf_title)
         var reader = false
+        // One look at each frame: left to itself, the app can go from the wait to the page between two looks.
+        compose.mainClock.autoAdvance = false
         compose.waitUntil("the far place", Patience) {
-            val page = showing("The far place")
+            compose.mainClock.advanceTimeByFrame()
+            val screen = compose.onAllNodes(hasText("The far place", substring = true) or hasText(preparing) or hasText(shelf) or isWaiting).fetchSemanticsNodes().filterNot { it.boundsInRoot.isEmpty }
+            fun shows(matcher: SemanticsMatcher) = screen.any(matcher::matches)
+            val page = shows(hasText("The far place", substring = true))
             if (!page) {
-                assertTrue("no gap before the page", showing(preparing))
-                assertEquals("no second indicator", 0, compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNodes().size)
-                reader = reader || !showing(app.getString(R.string.shelf_title))
+                assertTrue("no gap before the page", shows(hasText(preparing)))
+                assertFalse("no second indicator", shows(isWaiting))
+                reader = reader || !shows(hasText(shelf))
             }
             page
         }
+        compose.mainClock.autoAdvance = true
         writing.join()
         assertTrue("waited in the reader too", reader)
         waitForNoPreparing()
+    }
+
+    /** A cover is the whole of its page, so the wait goes on until it is there to see. */
+    @Test fun aBookThatStartsWithAPictureWaitsForIt() {
+        val pipe = pipe()
+        val epub = epub("$Prefix cover", """<img src="cover.png" alt=""/>""", picture = largeRedPicture())
+        view(pipe)
+        waitForPreparing()
+        val writing = thread { write(pipe, epub.readBytes()) }
+        compose.mainClock.autoAdvance = false
+        compose.waitUntil("the wait to end", Patience) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText(preparing)).fetchSemanticsNodes().isEmpty()
+        }
+        val screen = compose.onRoot().captureToImage().toPixelMap()
+        assertTrue("the picture is on its page", (0 until screen.height).any { screen[screen.width / 2, it] == Color.Red })
+        compose.mainClock.autoAdvance = true
+        writing.join()
     }
 
     @Test fun aBookBeingAddedOverAnotherSaysSoAndItsFailureToo() {
@@ -279,6 +317,8 @@ class OpenBookTest {
     /** Lets the app run on; the screen only advances while the rule waits. */
     private fun pause(millis: Long) { val until = SystemClock.uptimeMillis() + millis; compose.waitUntil(Patience) { SystemClock.uptimeMillis() > until } }
 
+    /** A wait with no known end; how far a book on the shelf has been read is a bar too. */
+    private val isWaiting = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
     private val preparing = app.getString(R.string.preparing_book)
     private val failure = app.getString(R.string.open_failed, "").trim()
 
@@ -309,8 +349,27 @@ class OpenBookTest {
     /** Whether this process holds the book's file open. */
     private fun isOpen(id: String) = File("/proc/self/fd").listFiles().orEmpty().any { fd -> runCatching { fd.canonicalPath }.getOrDefault("").endsWith("$id.epub") }
 
-    /** An EPUB with a chapter for each of [bodies]. */
-    private fun epub(title: String, vararg bodies: String): File {
+    /** A PNG that takes a while to decode but little room: one color, written a row at a time. */
+    private fun largeRedPicture(): ByteArray {
+        val side = 20_000
+        val data = ByteArrayOutputStream().also { out ->
+            val row = ByteArray(1 + side * 3) { if (it % 3 == 1) -1 else 0 }
+            DeflaterOutputStream(out, Deflater(Deflater.BEST_SPEED)).use { zip -> repeat(side) { zip.write(row) } }
+        }.toByteArray()
+        return ByteArrayOutputStream().also { out -> DataOutputStream(out).run {
+            fun chunk(type: String, body: ByteArray) {
+                val typed = type.toByteArray() + body
+                writeInt(body.size); write(typed); writeInt(CRC32().apply { update(typed) }.value.toInt())
+            }
+            write(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))
+            chunk("IHDR", ByteBuffer.allocate(13).putInt(side).putInt(side).put(8).put(2).array())
+            chunk("IDAT", data)
+            chunk("IEND", ByteArray(0))
+        } }.toByteArray()
+    }
+
+    /** An EPUB with a chapter for each of [bodies], which can show [picture] as cover.png. */
+    private fun epub(title: String, vararg bodies: String, picture: ByteArray? = null): File {
         val file = File.createTempFile("open", ".epub", app.cacheDir).apply { deleteOnExit() }
         ZipOutputStream(file.outputStream()).use { zip ->
             fun entry(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
@@ -320,10 +379,12 @@ class OpenBookTest {
                 "content.opf",
                 """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">$title</dc:identifier><dc:title>$title</dc:title><dc:language>en</dc:language></metadata><manifest>""" +
                     """<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>""" +
+                    (if (picture != null) """<item id="cover" href="cover.png" media-type="image/png"/>""" else "") +
                     bodies.indices.joinToString("") { """<item id="c$it" href="c$it.xhtml" media-type="application/xhtml+xml"/>""" } +
                     "</manifest><spine>" + bodies.indices.joinToString("") { """<itemref idref="c$it"/>""" } + "</spine></package>",
             )
             entry("nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="c0.xhtml">One</a></li></ol></nav></body></html>""")
+            picture?.let { zip.putNextEntry(ZipEntry("cover.png")); zip.write(it); zip.closeEntry() }
             bodies.forEachIndexed { i, body -> entry("c$i.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body>$body</body></html>""") }
         }
         return file
