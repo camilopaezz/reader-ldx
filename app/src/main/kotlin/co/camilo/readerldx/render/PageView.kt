@@ -61,8 +61,11 @@ fun PageView(
 ) {
     // A page already measured draws in its first frame; nothing blinks when the pager is rebuilt around it.
     val measured by produceState(remember(page, layout) { layout.peek(page) }, page, layout) { value = layout.measure(page) }
+    // A page without words is blank until its pictures are in, or turn out not to come.
+    var visible by remember(page) { mutableStateOf(page.items.any { it is TextItem }) }
     val bitmaps by produceState(remember(page) { page.items.filterIsInstance<ImageItem>().mapNotNull { item -> layout.content.peekImage(item.src)?.let { item.src to it } }.toMap() }, page) {
         value = page.items.filterIsInstance<ImageItem>().mapNotNull { item -> layout.content.image(item.src, item.width.roundToInt())?.let { item.src to it } }.toMap()
+        visible = true
     }
     val spoken = remember(page, measured) { measured?.let { PageText.of(page, it) }.orEmpty() }
     val links = remember(page, measured) { measured?.let { PageText.links(page, it) }.orEmpty() }
@@ -75,7 +78,8 @@ fun PageView(
             CustomAccessibilityAction(label) { currentOnLink(link); true }
         }
     }
-    LaunchedEffect(measured != null, onFirstShown != null) { if (measured != null) onFirstShown?.invoke() }
+    val shown = measured != null && visible
+    LaunchedEffect(shown, onFirstShown != null) { if (shown) onFirstShown?.invoke() }
     // A far jump can land on a chapter that is still being measured; say so instead of a blank page.
     if (measured == null) {
         Box(modifier, contentAlignment = Alignment.Center) { if (!opening) AfterDelay { CircularProgressIndicator(color = textColor.copy(alpha = .5f)) } }

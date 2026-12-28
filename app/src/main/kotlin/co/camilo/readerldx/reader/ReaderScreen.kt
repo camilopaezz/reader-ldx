@@ -181,8 +181,8 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpe
 
     val latestOnOpened by rememberUpdatedState(onOpened)
     LaunchedEffect(controller) {
-        // A pane that came back needs no page, and a book without pages never shows one.
-        snapshotFlow { controller.opened || controller.pane != ReaderPane.Page || controller.layout?.flat?.isEmpty() == true }.first { it }
+        // A pane or the dictionary that came back needs no page, and a book without pages never shows one.
+        snapshotFlow { controller.opened || controller.pane != ReaderPane.Page || dictionary != null || controller.layout?.flat?.isEmpty() == true }.first { it }
         controller.opened = true
         latestOnOpened()
     }

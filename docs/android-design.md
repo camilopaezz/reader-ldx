@@ -85,7 +85,7 @@ The shelf's dock gains a 48 dp Libraries icon button beside "Open book"; the pri
 
 ### Preparing a book
 
-From asking for a book (Open book, another app, a shelf row, a catalog) until its first page shows, one capsule says "Preparing book…" beside a loading indicator, in the middle of the screen. `MainActivity` draws it above every screen, so it stays put while the shelf gives way to the reader, or while a book is added over an open one. It appears after 250 ms, fades on the fast effects spec and has no minimum time, so a quick book never shows it. It is a polite live region and lets the rest of the screen keep working. The reader's own indicators only cover later waits: a new font size, or a jump past what is laid out.
+From asking for a book (Open book, another app, a shelf row, a catalog) until its first page shows, one capsule says "Preparing book…" beside a loading indicator, in the middle of the screen. `MainActivity` draws it above every screen, so it stays put while the shelf gives way to the reader, or while a book is added over an open one. It appears after 250 ms, fades on the fast effects spec and has no minimum time, so a quick book never shows it. A first page without words, such as a cover, counts as shown once its picture is in. It is a polite live region and lets the rest of the screen keep working. The reader's own indicators only cover later waits: a new font size, or a jump past what is laid out.
 
 Whether it shows follows from the books being added or opened and from whether the open book has shown a page, so failing, leaving the book or opening another needs no clearing. A failure says why in the snackbar, over the open book if there is one.
 
