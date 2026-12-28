@@ -59,12 +59,12 @@ class NoteCallsTest {
 
     @Test fun aNotesOwnNumberStays() {
         fun note(n: Int, text: String) = "<p id='Footnote_${n}_$n'><a href='c.xhtml#FNanchor_${n}_$n'>[$n]</a> $text</p>"
-        val body = "<p>One<a id='FNanchor_1_1'></a>${plain(1)} two.</p>" + note(1, "The note.") + note(2, "See${plain(3)} another.") +
+        val body = "<p id='r1'>One<a id='FNanchor_1_1'></a>${plain(1)} two.</p>" + note(1, "The note.") + note(2, "See${plain(3)} another.") +
             "<p>[<a href='other.xhtml#fn3text'>3</a>] Around.</p><p><a href='other.xhtml#r4'>[4]</a><br/>On its own.</p><p>End<br/><a href='other.xhtml#r5'>[5]</a> below.</p>" +
-            "<p><a href='other.xhtml#r6'>[6]</a>, <a href='other.xhtml#r7'>[7]</a> Shared.</p><ol><li><a href='other.xhtml#r8'>[8]</a> Listed.</li></ol><p>Back. <a href='#FNanchor_1_1'>[1]</a></p>"
+            "<p><a href='other.xhtml#r6'>[6]</a>, <a href='other.xhtml#r7'>[7]</a> Shared.</p><ol><li><a href='other.xhtml#r8'>[8]</a> Listed.</li></ol><p>Back. <a href='#r1'>[1]</a></p><p>Afar. <a href='other.xhtml#fnref-9'>[9]</a></p>"
         val chapter = parse(body, "p { margin: 0; text-indent: 0 }")
         val card = quoteLines(listOf(chapter), All).asText()
-        for (kept in listOf("One two.", "[1] The note.", "[2] See another.", "[3] Around.", "[4]\nOn its own.", "End\n[5] below.", "[6], [7] Shared.", "1. [8] Listed.", "Back. [1]")) assertTrue("$kept in $card", kept in card)
+        for (kept in listOf("One two.", "[1] The note.", "[2] See another.", "[3] Around.", "[4]\nOn its own.", "End\n[5] below.", "[6], [7] Shared.", "1. [8] Listed.", "Back. [1]", "Afar. [9]")) assertTrue("$kept in $card", kept in card)
         assertEquals("the note alone", "[1] The note.", quoteLines(listOf(chapter), TextSpan(Anchor(0, 1, 0), Anchor(0, 1, 13))).asText())
         // The selection may start at a call: it isn't the paragraph's start.
         assertEquals("two.", quoteLines(listOf(chapter), TextSpan(Anchor(0, 0, 3), Anchor(0, 0, 11))).asText())

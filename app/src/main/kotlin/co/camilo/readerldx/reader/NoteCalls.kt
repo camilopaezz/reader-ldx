@@ -68,6 +68,7 @@ private val WholeMarker = Regex(Marker)
 private val BracketedMarkers = Regex("\\[[$Spaces]*(?:$Marker)(?:[$Spaces,;–-]+(?:$Marker))*[$Spaces]*]")
 /** A link target such as "Footnote_A_1" or "chap01fn1"; "FNanchor_A_1" and "linknoteref-1" are the way back. */
 private val NoteTarget = Regex("(note|fn)(?!ref|anchor)", RegexOption.IGNORE_CASE)
+private val CallTarget = Regex("(note|fn)(ref|anchor)", RegexOption.IGNORE_CASE)
 
 private fun isCall(s: String, link: AnnotatedString.Range<String>, group: IntRange): Boolean {
     val marker = s.substring(link.start, link.end).trim { it in "[]" || it in Spaces }
@@ -80,8 +81,9 @@ private fun isCall(s: String, link: AnnotatedString.Range<String>, group: IntRan
     return !letters && (number == null || number < 1000) || NoteTarget.containsMatchIn(link.item.substringAfter('#', ""))
 }
 
-/** Whether [href] leads to an earlier block of [chapter], as a note's link back does. */
+/** Whether [href] is a note's link back to its call: it names one, or leads to an earlier block of [chapter]. */
 private fun pointsBack(chapter: Chapter, index: Int, href: String): Boolean {
+    if (CallTarget.containsMatchIn(href.substringAfter('#', ""))) return true
     val file = href.substringBefore('#')
     if (file.isNotEmpty() && file.substringAfterLast('/') != chapter.href.substringAfterLast('/')) return false
     return (chapter.ids[href.substringAfter('#', "")] ?: return false) < index
