@@ -51,7 +51,11 @@ private fun noteCalls(chapter: Chapter, index: Int): List<IntRange> {
 private fun bracketedLinks(chapter: Chapter, index: Int): List<IntRange> {
     val block = chapter.blocks[index] as TextBlock
     val s = block.text.text
-    val links = block.text.getStringAnnotations(LinkTags.Link, 0, s.length)
+    // A link may hold the space before or after its brackets.
+    val links = block.text.getStringAnnotations(LinkTags.Link, 0, s.length).mapNotNull { link ->
+        val marked = (link.start until link.end).filter { s[it] !in Spaces }
+        if (marked.isEmpty()) null else link.copy(start = marked.first(), end = marked.last() + 1)
+    }
     if (links.isEmpty()) return emptyList()
     return Bracketed.findAll(s).map { it.range }.filter { group ->
         val inside = links.filter { it.start <= group.last && it.end > group.first }
@@ -62,13 +66,17 @@ private fun bracketedLinks(chapter: Chapter, index: Int): List<IntRange> {
     }.toList()
 }
 
-private const val Marker = "\\d{1,4}|[*†‡§¶#]{1,3}|[A-Za-z]|[ivxlcdm]{1,6}|[IVXLCDM]{1,6}"
+private const val Marker = "\\d{1,4}|[*†‡§¶#]{1,3}|[A-Za-z]|[ivxlcdm]{2,6}|[IVXLCDM]{2,6}"
 private val Bracketed = Regex("\\[[^\\[\\]\n]+]")
 private val WholeMarker = Regex(Marker)
 private val BracketedMarkers = Regex("\\[[$Spaces]*(?:$Marker)(?:[$Spaces,;–-]+(?:$Marker))*[$Spaces]*]")
-/** A link target such as "Footnote_A_1" or "chap01fn1"; "FNanchor_A_1" and "linknoteref-1" are the way back. */
-private val NoteTarget = Regex("(note|fn)(?!ref|anchor)", RegexOption.IGNORE_CASE)
-private val CallTarget = Regex("(note|fn)(ref|anchor)", RegexOption.IGNORE_CASE)
+/** What a link's target is called, if it names a note ("Footnote_A_1", "_ftn1") or the way back to a call ("FNanchor_A_1", "fnref-1", "fn1text"). */
+private val NoteTarget = Regex("note|fn|ftn|edn", RegexOption.IGNORE_CASE)
+private val CallTarget = Regex("(note|fn|ftn|edn)[-_]?(ref|anchor)|fn\\d+text$", RegexOption.IGNORE_CASE)
+
+private fun fragment(href: String) = href.substringAfter('#', "")
+private fun namesCall(href: String) = CallTarget.containsMatchIn(fragment(href))
+private fun namesNote(href: String) = NoteTarget.containsMatchIn(fragment(href)) && !namesCall(href)
 
 private fun isCall(s: String, link: AnnotatedString.Range<String>, group: IntRange): Boolean {
     val marker = s.substring(link.start, link.end).trim { it in "[]" || it in Spaces }
@@ -78,15 +86,16 @@ private fun isCall(s: String, link: AnnotatedString.Range<String>, group: IntRan
     // "[T]he" is an edited word.
     if (letters && s.getOrNull(group.last + 1)?.isLetterOrDigit() == true) return false
     // "[I]", "[a]" and "[1984]" may be words and years, but a long book does have a note 1000.
-    return !letters && (number == null || number < 1000) || NoteTarget.containsMatchIn(link.item.substringAfter('#', ""))
+    return !letters && (number == null || number < 1000) || namesNote(link.item)
 }
 
-/** Whether [href] is a note's link back to its call: it names one, or leads to an earlier block of [chapter]. */
+/** Whether [href] is a note's link back to its call: it names one, or names nothing and leads to an earlier block of [chapter]. */
 private fun pointsBack(chapter: Chapter, index: Int, href: String): Boolean {
-    if (CallTarget.containsMatchIn(href.substringAfter('#', ""))) return true
+    if (namesCall(href)) return true
+    if (namesNote(href)) return false
     val file = href.substringBefore('#')
     if (file.isNotEmpty() && file.substringAfterLast('/') != chapter.href.substringAfterLast('/')) return false
-    return (chapter.ids[href.substringAfter('#', "")] ?: return false) < index
+    return (chapter.ids[fragment(href)] ?: return false) < index
 }
 
 /** Whether only markers stand before [at] on its line: that is where a note has its own number, and a call has no word to follow. */

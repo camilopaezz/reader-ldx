@@ -37,6 +37,9 @@ class NoteCallsTest {
         assertEquals("symbols", "The harbour was quiet.", card("The harbour${plain("*", "x")} was quiet.[<a href='#y'>†</a>]"))
         assertEquals("letters whose link names a note", "The harbour was quiet.", card("The harbour${plain("A")} was[<a href='#fn-b'>b</a>] quiet.${plain("iv")}"))
         assertEquals("neighbours", "One, two three four.", card("One${plain(1)}${plain(2)}, two${plain(3)}, ${plain(4)} three[<a href='#n5'>5</a>, <a href='#n6'>6</a>] four${plain(7)}${call(8)}."))
+        assertEquals("a space in the link", "One two\u00a0three", card("One<a href='#n1'> [1]</a> two<a href='#n2'>\u00a0[2]\u00a0</a>three"))
+        assertEquals("as Word names them", "One two", card("One<a href='#_edn1'>[i]</a> two<a href='#_ftn1000'>[1000]</a>"))
+        assertEquals("a note called again", "One\n\n[1] Note.\n\nTwo", lines("<p>One${plain(1)}</p><p id='Footnote_1_1'><a href='#FNanchor_1_1'>[1]</a> Note.</p><p>Two${plain(1)}</p>", "p { margin: 1em 0; text-indent: 0 }").asText())
         assertEquals("after a year", "in 1857.", card("in 1857${plain(3)}."))
         assertEquals("after a stage direction", "[Exit Faust.]", card("[Exit Faust.]${plain(3)}"))
         assertEquals("verse", "One\nTwo", card("One${plain(1)}<br/>Two ${plain(2)}"))
@@ -61,10 +64,11 @@ class NoteCallsTest {
         fun note(n: Int, text: String) = "<p id='Footnote_${n}_$n'><a href='c.xhtml#FNanchor_${n}_$n'>[$n]</a> $text</p>"
         val body = "<p id='r1'>One<a id='FNanchor_1_1'></a>${plain(1)} two.</p>" + note(1, "The note.") + note(2, "See${plain(3)} another.") +
             "<p>[<a href='other.xhtml#fn3text'>3</a>] Around.</p><p><a href='other.xhtml#r4'>[4]</a><br/>On its own.</p><p>End<br/><a href='other.xhtml#r5'>[5]</a> below.</p>" +
-            "<p><a href='other.xhtml#r6'>[6]</a>, <a href='other.xhtml#r7'>[7]</a> Shared.</p><ol><li><a href='other.xhtml#r8'>[8]</a> Listed.</li></ol><p>Back. <a href='#r1'>[1]</a></p><p>Afar. <a href='other.xhtml#fnref-9'>[9]</a></p>"
+            "<p><a href='other.xhtml#r6'>[6]</a>, <a href='other.xhtml#r7'>[7]</a> Shared.</p><ol><li><a href='other.xhtml#r8'>[8]</a> Listed.</li></ol><p>Back. <a href='#r1'>[1]</a></p>" +
+            listOf("fnref-9", "footnote-ref-9", "_ftnref9", "FNanchor_9_9", "chap01fn9text").joinToString("") { "<p>To $it. <a href='other.xhtml#$it'>[9]</a></p>" }
         val chapter = parse(body, "p { margin: 0; text-indent: 0 }")
         val card = quoteLines(listOf(chapter), All).asText()
-        for (kept in listOf("One two.", "[1] The note.", "[2] See another.", "[3] Around.", "[4]\nOn its own.", "End\n[5] below.", "[6], [7] Shared.", "1. [8] Listed.", "Back. [1]", "Afar. [9]")) assertTrue("$kept in $card", kept in card)
+        for (kept in listOf("One two.", "[1] The note.", "[2] See another.", "[3] Around.", "[4]\nOn its own.", "End\n[5] below.", "[6], [7] Shared.", "1. [8] Listed.", "Back. [1]", "To fnref-9. [9]", "To footnote-ref-9. [9]", "To _ftnref9. [9]", "To FNanchor_9_9. [9]", "To chap01fn9text. [9]")) assertTrue("$kept in $card", kept in card)
         assertEquals("the note alone", "[1] The note.", quoteLines(listOf(chapter), TextSpan(Anchor(0, 1, 0), Anchor(0, 1, 13))).asText())
         // The selection may start at a call: it isn't the paragraph's start.
         assertEquals("two.", quoteLines(listOf(chapter), TextSpan(Anchor(0, 0, 3), Anchor(0, 0, 11))).asText())
