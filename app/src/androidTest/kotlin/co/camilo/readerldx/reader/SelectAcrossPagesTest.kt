@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
@@ -21,6 +22,7 @@ import co.camilo.readerldx.book.Highlight
 import co.camilo.readerldx.book.ReadingPosition
 import co.camilo.readerldx.render.Anchor
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -210,7 +212,7 @@ class SelectAcrossPagesTest {
         finger(handle(end)) { to(Offset(.5f, .3f)) }
         settle()
         assertFalse(shown(sheet))
-        assertTrue(shown(lookUp))
+        node(lookUp)
         tap(.5f); settle()
         assertFalse(shown(end))
 
@@ -219,6 +221,36 @@ class SelectAcrossPagesTest {
         touchAt(Offset(.5f, .2f)); settle()
         assertFalse("one tap closes the sheet", shown(sheet))
         assertFalse("and lets go of the word", shown(end))
+    }
+
+    /** Page keys work as before beside the sheet that came up by itself. */
+    @Test fun aPageKeyTurnsThePageWithAWordSelected() {
+        val pages = stops(1)
+        finger(Offset(.5f, .85f)) { pause(LongPress) }
+        waitFor("the sheet") { shown(app.getString(R.string.search_in_book)) }
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) instrumentation.runOnMainSync { activity.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_PAGE_DOWN)) }
+        settle()
+        assertEquals(pages[1], position())
+    }
+
+    /** The second word is looked up while its finger is still down: the sheet is already open. */
+    @Test fun everyWordLookedUpIsARecentLookup() {
+        val store = app.settings.dictionaries
+        waitFor("the dictionaries") { !store.busy.value }
+        store.add(Uri.fromFile(File(app.cacheDir, "select-words.zip").also(::writeDictionary)))
+        waitFor("the test dictionary") { store.installed.value.any { it.dictionary.name == Title } }
+        val installed = store.installed.value.single { it.dictionary.name == Title }
+        fun recent() = store.history.recent.value.filter { it.dictionaryId == installed.id }
+        try {
+            finger(Offset(.5f, .3f)) { pause(LongPress) }
+            waitFor("the first word") { recent().size == 1 }
+            finger(Offset(.2f, .4f)) { pause(3 * LongPress) }
+            assertEquals(2, recent().size)
+        } finally {
+            instrumentation.runOnMainSync { recent().forEach(store.history::remove) }
+            store.remove(installed.dictionary)
+            waitFor("the test dictionary to go") { !store.busy.value }
+        }
     }
 
     private fun act(handle: String, label: Int) {
@@ -323,6 +355,16 @@ class SelectAcrossPagesTest {
 
     private fun settle() = SystemClock.sleep(900)
 
+    /** A StarDict dictionary of the book's words. */
+    private fun writeDictionary(file: File) = ZipOutputStream(file.outputStream()).use { zip ->
+        fun entry(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
+        val words = Sentence.lowercase().split(Regex("\\W+")).filter(String::isNotEmpty).toSet()
+        val index = ByteArrayOutputStream().also { out -> DataOutputStream(out).run { words.forEach { write("$it\u0000".toByteArray()); writeInt(0); writeInt(4) } } }.toByteArray()
+        entry("words.ifo", "StarDict's dict ifo file\nversion=3.0.0\nbookname=$Title\nwordcount=${words.size}\nidxfilesize=${index.size}\nsametypesequence=m\n".toByteArray())
+        entry("words.idx", index)
+        entry("words.dict", "word".toByteArray())
+    }
+
     private fun writeEpub(file: File, cover: Boolean, paragraphs: (Int) -> Int) = ZipOutputStream(file.outputStream()).use { zip ->
         // A fixed time, so writing the same book again keeps its id.
         fun entry(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name).apply { time = 1_000_000_000_000 }); zip.write(bytes); zip.closeEntry() }
@@ -336,7 +378,7 @@ class SelectAcrossPagesTest {
                 """<item id="picture" href="picture.png" media-type="image/png"/>""" + chapters.joinToString("") { """<item id="c$it" href="c$it.xhtml" media-type="application/xhtml+xml"/>""" } +
                 "</manifest><spine>" + chapters.joinToString("") { """<itemref idref="c$it"/>""" } + "</spine></package>",
         )
-        val paragraph = "<p>" + "The harbour was quiet that morning and the boats lay still against the wall. ".repeat(12) + "</p>"
+        val paragraph = "<p>" + Sentence.repeat(12) + "</p>"
         val picture = ByteArrayOutputStream().also { Bitmap.createBitmap(300, 450, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }.compress(Bitmap.CompressFormat.PNG, 100, it) }
         entry("picture.png", picture.toByteArray())
         chapters.forEach {
@@ -347,6 +389,7 @@ class SelectAcrossPagesTest {
 
     private companion object {
         const val Title = "Select across pages"
+        const val Sentence = "The harbour was quiet that morning and the boats lay still against the wall. "
         const val LongPress = 700L
         const val Hold = 1100L
         val Middle = Offset(.5f, .5f)

@@ -189,7 +189,7 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpe
     }
 
     WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)
-    LaunchedEffect(controller) { pageKeys.collect { if (controller.pane == ReaderPane.Page && controller.sheet == ReaderSheet.None && dictionary == null) controller.turn(it) } }
+    LaunchedEffect(controller) { pageKeys.collect { if (controller.pane == ReaderPane.Page && (controller.sheet == ReaderSheet.None || controller.sheet == ReaderSheet.LookUp) && dictionary == null) controller.turn(it) } }
 
     BackHandler {
         when {
@@ -289,12 +289,14 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
         top = safe.calculateTopPadding() + PageMarginTop,
         bottom = safe.calculateBottomPadding() + PageMarginBottom,
     )
+    // How far the page is pushed up, in px, so the Look up sheet doesn't cover the selection.
+    val lift = remember { Animatable(0f) }
 
     GlassScaffold(
         background = theme.background,
-        controls = { ReaderControls(controller, theme, highlights, pagePadding, onClose, onDictionary) },
+        controls = { ReaderControls(controller, theme, highlights, pagePadding, lift, onClose, onDictionary) },
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationY = -controller.lift.value }.selectsText(controller, pagePadding, direction, haptics)) {
+        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationY = -lift.value }.selectsText(controller, pagePadding, direction, haptics)) {
             val geometry = with(density) {
                 val left = pagePadding.calculateLeftPadding(direction).roundToPx()
                 val right = pagePadding.calculateRightPadding(direction).roundToPx()

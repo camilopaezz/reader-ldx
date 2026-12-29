@@ -1,7 +1,6 @@
 package co.camilo.readerldx.reader
 
 import android.content.Context
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,8 +85,6 @@ class ReaderController(
     // Returning from the dictionary re-composes Look up without starting a new lookup.
     var lookupPending = false
     var selection by mutableStateOf<TextSpan?>(null)
-    /** How far the page is pushed up, in px, so the Look up sheet doesn't cover the selection. */
-    val lift = Animatable(0f)
     /** The highlight being edited when the selection came from tapping one. */
     var activeHighlight by mutableStateOf<Highlight?>(null)
     var jumpOrigin by mutableStateOf<Int?>(null)
@@ -319,7 +316,8 @@ class ReaderController(
     }
 
     fun lookUp() {
-        lookupPending = true
+        // An open sheet has been looking the word up since the press.
+        if (sheet != ReaderSheet.LookUp) lookupPending = true
         sheet = ReaderSheet.LookUp
     }
 
@@ -490,6 +488,7 @@ class ReaderController(
         activeHighlight = null
         chromeVisible = false
         selection = word
+        if (sheet == ReaderSheet.LookUp) lookupPending = true
         startDrag(word, point.y, handle = null)
         return true
     }

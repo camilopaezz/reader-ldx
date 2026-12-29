@@ -13,6 +13,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -177,7 +179,7 @@ import kotlinx.coroutines.launch
 /** Everything in the reader's control layer. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, highlights: List<Highlight>, pagePadding: PaddingValues, onClose: () -> Unit, onDictionary: (String, String) -> Unit) {
+fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, highlights: List<Highlight>, pagePadding: PaddingValues, lift: Animatable<Float, AnimationVector1D>, onClose: () -> Unit, onDictionary: (String, String) -> Unit) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val scale = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
@@ -271,7 +273,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         }
     } }
 
-    SelectionLayer(controller, theme, pagePadding, snackbar, rememberCoroutineScope())
+    SelectionLayer(controller, theme, pagePadding, lift, snackbar, rememberCoroutineScope())
 
     GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .57f, title = stringResource(R.string.reader_typography)) {
         TypographySettings(controller)
@@ -485,7 +487,7 @@ fun BookmarkRibbon(modifier: Modifier = Modifier) {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderTheme, pagePadding: PaddingValues, snackbar: SnackbarHostState, scope: CoroutineScope) {
+private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderTheme, pagePadding: PaddingValues, lift: Animatable<Float, AnimationVector1D>, snackbar: SnackbarHostState, scope: CoroutineScope) {
     val index = controller.pager?.currentPage
     // After a sheet closes, the handles and menu wait for it to slide away instead of appearing under it.
     var sheetGone by remember { mutableStateOf(true) }
@@ -518,13 +520,14 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
     val sheetTop = screen * (1 - LookUpPeek) - LocalFloatingInsets.current.getBottom(density) - with(density) { GlassTokens.SheetInset.toPx() }
     // The page moves up as far as it takes to keep the selection's last line above the Look up sheet, but never its
     // first line off the top. It holds still under a finger, and while a page slides.
-    val lift = when {
+    val target = when {
         controller.selecting -> null
         !lookingUp -> 0f
-        else -> live?.let { (it.last.bottom + pageTop + handle + edge - sheetTop).coerceAtMost(it.first.top + pageTop - ceiling).coerceAtLeast(0f) }
+        sliding || measured == null -> null
+        else -> live?.let { (it.last.bottom + pageTop + handle + edge - sheetTop).coerceAtMost(it.first.top + pageTop - ceiling).coerceAtLeast(0f) } ?: 0f
     }
     val liftSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    LaunchedEffect(lift) { if (lift != null) controller.lift.animateTo(lift, liftSpec) }
+    LaunchedEffect(target) { if (target != null) lift.animateTo(target, liftSpec) }
     val held = remember { mutableStateOf<SelectionOnPage?>(null) }
     SideEffect { if (live != null) held.value = live }
     val ends = live ?: held.value ?: return
@@ -548,7 +551,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         val touch = with(density) { 48.dp.toPx() }
         Box(
             // Absolute: the page's text keeps its place on a right-to-left phone.
-            Modifier.absoluteOffset { IntOffset((x - touch / 2).roundToInt(), (y - controller.lift.value).roundToInt()) }
+            Modifier.absoluteOffset { IntOffset((x - touch / 2).roundToInt(), (y - lift.value).roundToInt()) }
                 .size(48.dp)
                 .semantics {
                     contentDescription = label
@@ -610,7 +613,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         live != null && !controller.selecting,
         Modifier.fillMaxWidth().layout { measurable, constraints ->
             val p = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-            val shift = pageTop - controller.lift.value
+            val shift = pageTop - lift.value
             val above = ends.first.top + shift - p.height - gap
             val below = ends.last.bottom + shift + handle + gap
             val floor = bottomLimit - p.height

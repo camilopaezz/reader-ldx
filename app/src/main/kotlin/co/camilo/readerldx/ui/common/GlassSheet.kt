@@ -288,7 +288,11 @@ fun BoxScope.GlassSheet(
                         onDragStopped = { velocity -> letGo(velocity) },
                     )
                     .then(if (peekFraction == null) Modifier else Modifier.semantics {
-                        customActions = listOf(CustomAccessibilityAction(if (expanded) collapseLabel else expandLabel) { expanded = !expanded; true })
+                        customActions = listOfNotNull(
+                            CustomAccessibilityAction(if (expanded) collapseLabel else expandLabel) { expanded = !expanded; true },
+                            // Without the scrim, nothing else here closes it.
+                            if (modal) null else CustomAccessibilityAction(dismissLabel) { onDismiss(); true },
+                        )
                     })
                 // The handle and the top bar are one drag area; the buttons in the bar still take taps.
                 Column(Modifier.fillMaxWidth().then(handle)) {
