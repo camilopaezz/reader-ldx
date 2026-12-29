@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -98,7 +100,20 @@ class OpenBookTest {
         assertTrue("still there once the whole book is laid out", showing("The far place"))
         assertEquals("a page only jumped to isn't the reading position", Anchor(1, 0, 0), position(id))
 
-        compose.onNode(hasText(app.getString(R.string.reader_back_to_page, 0).removeSuffix("0"), substring = true)).performClick()
+        // The way back shows with the controls, which a tap in the middle of the page brings.
+        val back = app.getString(R.string.reader_back_to_page, 0).removeSuffix("0")
+        assertFalse("no chip over the page alone", showing(back))
+        scenario!!.onActivity { page ->
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, page.window.decorView.width * .5f, page.window.decorView.height * .5f, 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                page.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+        compose.waitUntil("the way back", Patience) { showing(back) }
+        compose.onNode(hasText(back, substring = true)).performClick()
         waitForPage("Reading here")
     }
 

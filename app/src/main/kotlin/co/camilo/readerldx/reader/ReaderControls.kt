@@ -59,6 +59,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Bookmark
@@ -212,17 +213,20 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
     }
 
     AnimatedVisibility(
-        controller.chromeVisible && pages != null, Modifier.align(Alignment.BottomCenter).onSizeChanged { panelHeight = it.height },
+        controller.chromeVisible && pages != null, Modifier.align(Alignment.BottomCenter).onSizeChanged { if (it.height > 0) panelHeight = it.height },
         enter = slideInVertically(spatial) { it }, exit = slideOutVertically(spatial) { it },
     ) {
         if (pages != null) ProgressPanel(controller, currentPage, pages.size, bookmarked) { page?.let(controller::toggleBookmark) }
     }
 
-    // "Back to page N" after a jump, until the reader turns a page; after a search jump it also steps through results.
+    // "Back to page N" shows with the controls after a jump, until the reader reads on; it goes back and forth between the two ends of
+    // the jump, its arrow pointing the way through the book. After a search jump the chip also steps through
+    // results, and that part stays when the controls hide.
     val origin = controller.jumpOrigin
+    val backIcon = if (origin != null && origin > currentPage) Icons.AutoMirrored.Outlined.Redo else Icons.AutoMirrored.Outlined.Undo
     val searchIndex = controller.searchIndex
     AnimatedVisibility(
-        (origin != null || searchIndex != null) && controller.selection == null && controller.sheet == ReaderSheet.None,
+        (searchIndex != null || origin != null && controller.chromeVisible && panelHeight > 0) && controller.selection == null && controller.sheet == ReaderSheet.None,
         Modifier.align(Alignment.BottomCenter),
         // Grows in like the selection menu; leaving, it draws solid for its short fade.
         enter = scaleIn(scale, initialScale = .85f), exit = scaleOut(scale, targetScale = .9f) + fadeOut(tween(80)),
@@ -230,7 +234,8 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         // The panel's measured height already includes the bottom inset, so sit 12 dp above it; otherwise float above the inset.
         // Without the chrome it takes the progress line's 40 dp band (the line hides meanwhile), clear of the text.
         val safeBottom = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateBottomPadding()
-        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.padding(bottom = (safeBottom - 4.dp).coerceAtLeast(0.dp))
+        // Leaving with the controls, it fades where it is.
+        val place = if (controller.chromeVisible || searchIndex == null) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.padding(bottom = (safeBottom - 4.dp).coerceAtLeast(0.dp))
         Box(place, contentAlignment = Alignment.Center) {
             GlassSurface {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -248,16 +253,16 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
                         IconButton(onClick = { controller.stepSearch(1) }, shapes = IconButtonDefaults.shapes(), enabled = searchIndex < count - 1) {
                             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(R.string.next_result))
                         }
-                        if (origin != null && backLabel != null) TextButton(
+                        if (origin != null && backLabel != null && controller.chromeVisible) TextButton(
                             onClick = controller::returnToOrigin, shapes = ButtonDefaults.shapes(),
                             modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = backLabel },
                         ) {
-                            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
+                            Icon(backIcon, null, Modifier.size(18.dp))
                             Text(stringResource(R.string.back_short, origin + 1), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
                         }
                     } else if (backLabel != null) {
                         TextButton(onClick = controller::returnToOrigin, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp).padding(start = 4.dp)) {
-                            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
+                            Icon(backIcon, null, Modifier.size(18.dp))
                             Text(backLabel, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
                         }
                     }
@@ -426,8 +431,8 @@ fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List
     val mode = controller.settings.progressMode
     // The panel shows position while the chrome is open; the quiet line would only peek out under it.
     if (mode == ProgressMode.Off || controller.chromeVisible) return
-    // The "back to page" chip takes this band while it shows.
-    if ((controller.jumpOrigin != null || controller.searchIndex != null) && controller.selection == null && controller.sheet == ReaderSheet.None) return
+    // The search results chip takes this band while it shows.
+    if (controller.searchIndex != null && controller.selection == null && controller.sheet == ReaderSheet.None) return
     // Covers and plates stay clean; a short text page (a chapter's last lines) keeps its line.
     val page = pages.getOrNull(currentPage) ?: return
     if (page.items.none { it is TextItem } || page.items.any { it is ImageItem } && page.chars < MinFooterChars) return

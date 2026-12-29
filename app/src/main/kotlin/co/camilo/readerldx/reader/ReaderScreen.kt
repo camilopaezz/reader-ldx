@@ -198,7 +198,8 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpe
             // After a jump, Back undoes it before it leaves the book: to the results after a search jump,
             // otherwise to the page the reader came from.
             controller.searchIndex != null -> controller.pane = ReaderPane.Search
-            controller.jumpOrigin != null -> controller.returnToOrigin()
+            // Once undone, the chip still leads forward again, but Back leaves the book.
+            controller.jumpOrigin != null && !controller.jumpReturned -> controller.returnToOrigin()
             else -> onClose()
         }
     }

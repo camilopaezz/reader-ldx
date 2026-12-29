@@ -9,7 +9,7 @@ An open source Android reader for DRM-free EPUBs, built around the reading exper
 - Native EPUB renderer (no WebView): Readium parses the book; our own Compose typesetter lays out and draws pages, honouring a subset of publisher CSS.
 - Opens instantly on the current chapter and paginates the rest in the background; layouts are cached.
 - Themes: white, sepia, green, black, or follow the system. Fonts: Literata, Source Serif 4, Atkinson Hyperlegible, OpenDyslexic, system serif and sans. Size, line spacing, margins, justification, hyphenation; settings per book if you want.
-- Progress line under the text: time left in chapter or book, page, or percent. Slider with chapter ticks and "back to page N" after any jump.
+- Progress line under the text: time left in chapter or book, page, or percent. Slider with chapter ticks and "back to page N" after any jump, in both directions.
 - Contents, bookmarks, highlights in four colors, notes, and a notebook you can filter and export as Markdown; share any quote as text or as an image card.
 - Search the whole book. Look up words offline with imported StarDict dictionaries, in another app, or on Wikipedia.
 - Volume-key page turns, orientation lock, keep screen on.

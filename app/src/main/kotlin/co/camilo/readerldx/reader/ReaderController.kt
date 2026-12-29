@@ -87,11 +87,16 @@ class ReaderController(
     var selection by mutableStateOf<TextSpan?>(null)
     /** The highlight being edited when the selection came from tapping one. */
     var activeHighlight by mutableStateOf<Highlight?>(null)
+    /** The page at the other end of the last jump, which "back to page N" leads to. */
     var jumpOrigin by mutableStateOf<Int?>(null)
+    /** The reader is back where the jump started, and [jumpOrigin] is where it had taken them. */
+    var jumpReturned by mutableStateOf(false)
+        private set
     private var jumpLanding = 0
 
     fun clearJump() {
         jumpOrigin = null
+        jumpReturned = false
         searchIndex = null
     }
     var flash by mutableStateOf<TextSpan?>(null)
@@ -195,10 +200,11 @@ class ReaderController(
         val now = System.currentTimeMillis()
         if (lastPage >= 0 && index == lastPage + 1) list.getOrNull(lastPage)?.let { settings.recordPage(it.chars, now - lastSettle) }
         // "Back to page N" (and search stepping) survive reading on a little from where a jump landed; they
-        // go when the reader returns to the origin, wanders more than a few pages away, or dismisses them.
+        // go when the reader turns pages to the other end of the jump, wanders more than a few pages away, or dismisses them.
         // A page reached by a jump isn't the reading position until the reader reads on from it; the pager
         // reports it again whenever the page list changes.
-        val justJumped = jumpOrigin != null && (pendingJump != null || index == jumpLanding && index == lastPage)
+        // Back where the jump started is the reading position again.
+        val justJumped = jumpOrigin != null && !jumpReturned && (pendingJump != null || index == jumpLanding && index == lastPage)
         if (pendingJump != null) jumpLanding = index
         else if (jumpOrigin != null || searchIndex != null) {
             if (index == jumpOrigin || abs(index - jumpLanding) > JumpKeepPages) clearJump()
@@ -218,12 +224,19 @@ class ReaderController(
         if (!justJumped) store.savePosition(book.book.id, ReadingPosition(anchor, progression))
     }
 
+    /** Keeps [from] as the way back. Several jumps in a row lead back to where the first one started. */
+    private fun rememberOrigin(from: Int) {
+        if (jumpOrigin != null && !jumpReturned) return
+        jumpOrigin = from
+        jumpReturned = false
+    }
+
     /** Moves to [target], remembering where we were so "back to page N" can return. */
     fun jumpTo(target: Anchor, rememberOrigin: Boolean = true) {
         searchIndex = null
         val from = pager?.currentPage ?: indexOf(anchor)
         val ready = hasPage(target)
-        if (rememberOrigin && jumpOrigin == null && (!ready || indexOf(target) != from)) jumpOrigin = from
+        if (rememberOrigin && (!ready || indexOf(target) != from)) rememberOrigin(from)
         if (!ready || awaitedJump != null) anchor = target
         awaitedJump = target.takeIf { !ready }
         if (!ready) { pane = ReaderPane.Page; return }
@@ -258,18 +271,27 @@ class ReaderController(
 
     fun jumpToPage(index: Int) {
         val pager = pager ?: return
-        if (jumpOrigin == null && index != pager.currentPage) jumpOrigin = pager.currentPage
+        if (index != pager.currentPage) rememberOrigin(pager.currentPage)
         dropAwaitedJump(index)
         pendingJump = Anchor(0, 0, 0)
         scope.launch { pager.scrollToPage(index) }
     }
 
+    /** Goes to the other end of the jump, and leaves this end as the way back. */
     fun returnToOrigin() {
         val origin = jumpOrigin ?: return
+        val pager = pager ?: return
+        val here = pager.currentPage
+        val returned = !jumpReturned
         clearJump()
         dropAwaitedJump(origin)
+        // Still on that page, because the jump was waiting for its own: it is called off.
+        if (here != origin) {
+            jumpOrigin = here
+            jumpReturned = returned
+        }
         pendingJump = Anchor(0, 0, 0)
-        scope.launch { pager?.scrollToPage(origin) }
+        scope.launch { pager.scrollToPage(origin) }
     }
 
     /** Where the turn under way is heading; null once it lands or a drag or jump takes over from it. */
