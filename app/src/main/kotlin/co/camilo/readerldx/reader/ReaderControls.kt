@@ -234,8 +234,10 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         // The panel's measured height already includes the bottom inset, so sit 12 dp above it; otherwise float above the inset.
         // Without the chrome it takes the progress line's 40 dp band (the line hides meanwhile), clear of the text.
         val safeBottom = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateBottomPadding()
-        // Leaving with the controls, it fades where it is.
-        val place = if (controller.chromeVisible || searchIndex == null) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.padding(bottom = (safeBottom - 4.dp).coerceAtLeast(0.dp))
+        // Leaving, it fades where it is.
+        var overPanel by remember { mutableStateOf(controller.chromeVisible) }
+        if (searchIndex != null || origin != null && controller.chromeVisible) overPanel = controller.chromeVisible
+        val place = if (overPanel) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.padding(bottom = (safeBottom - 4.dp).coerceAtLeast(0.dp))
         Box(place, contentAlignment = Alignment.Center) {
             GlassSurface {
                 Row(verticalAlignment = Alignment.CenterVertically) {

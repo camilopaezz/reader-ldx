@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -80,6 +81,26 @@ class BackToPageTest {
         back(to = 2, leaves = far)
     }
 
+    /** Without the controls, a search jump keeps its previous and next, but not the way back. */
+    @Test fun aSearchJumpKeepsItsStepperWithoutTheControls() {
+        click(described(R.string.reader_search))
+        waitFor("the search field") { find { it.config.getOrNull(SemanticsActions.SetText) != null } != null }
+        val field = find { it.config.getOrNull(SemanticsActions.SetText) != null }!!
+        instrumentation.runOnMainSync { field.config[SemanticsActions.SetText].action!!(AnnotatedString("lighthouse")) }
+        val result = { find { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && n.texts().any { "Lighthouse" in it } } }
+        waitFor("a result") { result() != null }
+        click(result())
+        waitFor("the stepper") { labelled("1 of 2") }
+        assertTrue("no way back without the controls", described(R.string.reader_back_to_page, 2) == null)
+        click(described(R.string.next_result))
+        waitFor("the second result") { labelled("2 of 2") }
+        tapMiddle()
+        waitFor("the way back") { described(R.string.reader_back_to_page, 2) != null && pageLabel() != null }
+        val far = pageLabel()!!.first
+        click(described(R.string.reader_back_to_page, 2))
+        waitFor("page 2, with a chip to page $far") { onPage(2) && chip(far) != null }
+    }
+
     /** Reading on a little from where the jump landed moves that end of it. */
     @Test fun theWayForwardIsThePageThatWasLeft() {
         val far = jumpToEnd()
@@ -135,6 +156,14 @@ class BackToPageTest {
     private fun chip(page: Int) = app.getString(R.string.reader_back_to_page, page).let { label ->
         find { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && n.texts().any { it == label } }
     }
+
+    private fun click(node: SemanticsNode?) = checkNotNull(node).let { instrumentation.runOnMainSync { it.config[SemanticsActions.OnClick].action!!() } }
+
+    private fun described(label: Int, vararg args: Any) = app.getString(label, *args).let { text ->
+        find { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && n.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(text) == true }
+    }
+
+    private fun labelled(text: String) = find { n -> n.texts().any { it == text } } != null
 
     private fun onPage(page: Int) = pageLabel()?.first == page
 
@@ -198,7 +227,7 @@ class BackToPageTest {
         )
         entry("nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li></ol></nav></body></html>""")
         val paragraph = "<p>" + "The harbour was quiet that morning and the boats lay still against the wall. ".repeat(12) + "</p>"
-        (1..6).forEach { entry("c$it.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><h2>$it</h2>${paragraph.repeat(6)}</body></html>""") }
+        (1..6).forEach { entry("c$it.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><h2>$it</h2>${if (it == 4 || it == 6) "<p>Lighthouse.</p>" else ""}${paragraph.repeat(6)}</body></html>""") }
     }
 
     private companion object {
