@@ -27,7 +27,7 @@ The reader is the product. Everything else exists only to get a book open and ba
   - top: back, book title (up to two lines), Aa, search;
   - bottom: chapter name, page x of y, progress slider with chapter ticks, Contents, Notebook and the bookmark toggle.
 - A quiet progress line under the text cycles on tap between *time left in chapter*, *time left in book*, *page x of y*, *percent* and off.
-- Slider, contents, notebook and search jumps leave a "back to page N" chip until the reader turns a page.
+- Slider, contents, notebook and search jumps leave a "back to page N" chip, shown with the controls, until the reader reads on a few pages. It works both ways: going back leaves a chip to the page the jump had reached. System Back undoes the jump once, then leaves the book.
 - Reading speed is learned locally from page-turn timing and drives the time-left estimates. Time left in book leaves out the notes, index, bibliography, glossary and colophon the book declares (EPUB 3 landmarks or `epub:type`, EPUB 2 guide); a general "backmatter" or "appendix" label is not enough, since books put conclusions under them.
 - Position saved continuously; reopening a book returns to the exact spot.
 

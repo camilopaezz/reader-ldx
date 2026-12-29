@@ -13,9 +13,15 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -36,6 +42,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -50,6 +57,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -63,14 +71,10 @@ import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
-import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
@@ -137,12 +141,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -152,6 +154,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import co.camilo.readerldx.R
 import co.camilo.readerldx.book.Highlight
 import co.camilo.readerldx.book.HighlightColor
@@ -169,12 +172,19 @@ import co.camilo.readerldx.ui.common.GlassSurface
 import co.camilo.readerldx.ui.common.SolidWhileLeaving
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.LargeFontScale
+import co.camilo.readerldx.ui.common.LocalGlassSolid
 import co.camilo.readerldx.ui.common.SheetExitMillis
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** The space between the jump chip and the panel. */
+private val ChipGap = 12.dp
+
+/** What the jump chip adds to the panel's slide: its gap and its height, with room for a large font. */
+private val ChipTravel = 84.dp
 
 /** Everything in the reader's control layer. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -217,61 +227,56 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         }
     }
 
-    AnimatedVisibility(
-        controller.chromeVisible && pages != null, Modifier.align(Alignment.BottomCenter).onSizeChanged { panelHeight = it.height },
-        enter = slideInVertically(spatial) { it }, exit = slideOutVertically(spatial) { it },
+    // "Back to page N" shows with the controls after a jump, until the reader reads on; it goes back and forth between
+    // the two ends of the jump, its arrow pointing the way through the book. After a search jump the chip also steps
+    // through results, and that part stays when the controls hide.
+    val searching = controller.searchIndex != null
+    val covered = controller.selection != null || controller.sheet != ReaderSheet.None
+    val jumped = controller.jumpOrigin != null && !searching && !covered
+    val chipShown = !covered && (searching || jumped && controller.chromeVisible && panelHeight > 0)
+    val panel = updateTransition(controller.chromeVisible && pages != null, label = "panel")
+    // A chip that comes or goes with the controls slides as one with the panel, both far enough to clear the screen.
+    val chipTravel = with(density) { ChipTravel.roundToPx() }
+
+    panel.AnimatedVisibility(
+        { it }, Modifier.align(Alignment.BottomCenter).onSizeChanged { if (it.height > 0) panelHeight = it.height },
+        enter = slideInVertically(spatial) { if (jumped) it + chipTravel else it }, exit = slideOutVertically(spatial) { if (jumped) it + chipTravel else it },
     ) {
         if (pages != null) ProgressPanel(controller, currentPage, pages.size, bookmarked) { page?.let(controller::toggleBookmark) }
     }
 
-    // "Back to page N" after a jump, until the reader turns a page; after a search jump it also steps through results.
-    val origin = controller.jumpOrigin
-    val searchIndex = controller.searchIndex
+    val raised = panel.animateFloat({ scale }, label = "chip") { if (it) 1f else 0f }
+    // A jump made while the panel is still arriving grows its chip in, rather than sliding it up over the panel.
+    val waiting = remember(controller.chromeVisible) { jumped }
+    val withPanel = jumped && (!controller.chromeVisible || waiting && panel.currentState != panel.targetState)
     AnimatedVisibility(
-        (origin != null || searchIndex != null) && controller.selection == null && controller.sheet == ReaderSheet.None,
-        Modifier.align(Alignment.BottomCenter),
-        // Grows in like the selection menu; leaving, it draws solid for its short fade.
-        enter = scaleIn(scale, initialScale = .85f), exit = scaleOut(scale, targetScale = .9f) + fadeOut(tween(80)),
-    ) { transition.SolidWhileLeaving {
+        chipShown, Modifier.align(Alignment.BottomCenter),
+        // The chip itself moves and scales, below, about its own middle.
+        enter = EnterTransition.None, exit = ExitTransition.None,
+    ) {
         // The panel's measured height already includes the bottom inset, so sit 12 dp above it; otherwise float above the inset.
         // Without the chrome it takes the progress line's 40 dp band (the line hides meanwhile), clear of the text.
         val safeBottom = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues().calculateBottomPadding()
-        val place = if (controller.chromeVisible) Modifier.padding(bottom = with(density) { panelHeight.toDp() } + 12.dp) else Modifier.padding(bottom = (safeBottom - 4.dp).coerceAtLeast(0.dp))
-        Box(place, contentAlignment = Alignment.Center) {
-            GlassSurface {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val count = controller.searchResults?.size ?: 0
-                    val backLabel = origin?.let { stringResource(R.string.reader_back_to_page, it + 1) }
-                    if (searchIndex != null) {
-                        // Search mode: step through results, "4 of 53"; going back is an icon to leave room.
-                        IconButton(onClick = { controller.stepSearch(-1) }, shapes = IconButtonDefaults.shapes(), enabled = searchIndex > 0) {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(R.string.previous_result))
-                        }
-                        Text(
-                            stringResource(R.string.search_position, searchIndex + 1, count),
-                            style = MaterialTheme.typography.labelLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                        IconButton(onClick = { controller.stepSearch(1) }, shapes = IconButtonDefaults.shapes(), enabled = searchIndex < count - 1) {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(R.string.next_result))
-                        }
-                        if (origin != null && backLabel != null) TextButton(
-                            onClick = controller::returnToOrigin, shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = backLabel },
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
-                            Text(stringResource(R.string.back_short, origin + 1), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
-                        }
-                    } else if (backLabel != null) {
-                        TextButton(onClick = controller::returnToOrigin, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp).padding(start = 4.dp)) {
-                            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
-                            Text(backLabel, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    IconButton(onClick = controller::clearJump, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Close, stringResource(R.string.dismiss)) }
-                }
-            }
+        val band = with(density) { (safeBottom - 4.dp).coerceAtLeast(0.dp).toPx() }
+        val gap = with(density) { ChipGap.toPx() }
+        // The results chip travels between the two with the panel. Tapping back meanwhile must not cut that short.
+        var travels by remember { mutableStateOf(searching) }
+        if (searching) travels = true else if (panel.currentState == panel.targetState) travels = false
+        val held = remember { floatArrayOf(0f) }
+        // Settled as it starts: the panel may arrive a frame earlier, and an enter that changed then would run again.
+        val slidesIn = remember(chipShown) { withPanel }
+        CompositionLocalProvider(LocalGlassSolid provides (LocalGlassSolid.current || !chipShown && !withPanel)) {
+            Box(Modifier.offset {
+                // Leaving, it stays where it is.
+                if (chipShown) held[0] = lerp(band, panelHeight + gap, if (travels) raised.value else 1f)
+                IntOffset(0, -held[0].roundToInt())
+            }.animateEnterExit(
+                // On its own it grows in like the selection menu; leaving, it draws solid for its short fade.
+                enter = if (slidesIn) slideInVertically(spatial) { panelHeight + chipTravel } else scaleIn(scale, initialScale = .85f),
+                exit = if (withPanel) slideOutVertically(spatial) { panelHeight + chipTravel } else scaleOut(effects, targetScale = .9f) + fadeOut(effects),
+            )) { JumpChip(controller, currentPage, chipShown) }
         }
-    } }
+    }
 
     SelectionLayer(controller, theme, pagePadding, lift, snackbar, rememberCoroutineScope())
 
@@ -427,13 +432,17 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
 }
 
 /** The quiet progress line under the text (content layer). A tap cycles what it shows. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List<Page>, currentPage: Int, modifier: Modifier = Modifier) {
     val mode = controller.settings.progressMode
     // The panel shows position while the chrome is open; the quiet line would only peek out under it.
     if (mode == ProgressMode.Off || controller.chromeVisible) return
-    // The "back to page" chip takes this band while it shows.
-    if ((controller.jumpOrigin != null || controller.searchIndex != null) && controller.selection == null && controller.sheet == ReaderSheet.None) return
+    // The search results chip takes this band while it shows.
+    val covered = controller.searchIndex != null && controller.selection == null && controller.sheet == ReaderSheet.None
+    // Slower than the chip leaves, so the two don't read as doubled text.
+    val back by animateFloatAsState(if (covered) 0f else 1f, if (covered) snap() else MaterialTheme.motionScheme.slowEffectsSpec(), label = "footer")
+    if (covered) return
     // Covers and plates stay clean; a short text page (a chapter's last lines) keeps its line.
     val page = pages.getOrNull(currentPage) ?: return
     if (page.items.none { it is TextItem } || page.items.any { it is ImageItem } && page.chars < MinFooterChars) return
@@ -454,7 +463,7 @@ fun ProgressFooter(controller: ReaderController, theme: ReaderTheme, pages: List
     val cycleLabel = stringResource(R.string.cycle_progress)
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
         Box(
-            modifier.fillMaxWidth().height(40.dp).semantics { onClick(cycleLabel) { controller.cycleProgress(); true } },
+            modifier.fillMaxWidth().height(40.dp).graphicsLayer { alpha = back }.semantics { onClick(cycleLabel) { controller.cycleProgress(); true } },
             contentAlignment = Alignment.Center,
         ) {
             Text(text, style = MaterialTheme.typography.labelMedium, color = theme.text.copy(alpha = .55f), maxLines = 1)
