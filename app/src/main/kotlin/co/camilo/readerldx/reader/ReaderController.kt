@@ -329,7 +329,35 @@ class ReaderController(
         }
     }
 
-    fun clearSelection() { selection = null; activeHighlight = null; stopDrag() }
+    /** Lets go of the selection, and of the Look up sheet that was about it. */
+    fun clearSelection() {
+        selection = null
+        activeHighlight = null
+        if (sheet == ReaderSheet.LookUp) sheet = ReaderSheet.None
+        stopDrag()
+    }
+
+    fun lookUp() {
+        // An open sheet has been looking the word up since the press.
+        if (sheet != ReaderSheet.LookUp) lookupPending = true
+        sheet = ReaderSheet.LookUp
+    }
+
+    /** A freshly selected word is looked up by itself; a passage, or an opened highlight, waits to be asked. */
+    private fun lookUpWord() {
+        val span = selection ?: return
+        if (activeHighlight != null) return
+        scope.launch {
+            val word = isSingleWord(selectedText())
+            if (word && selection == span && activeHighlight == null && !selecting && (sheet == ReaderSheet.None || sheet == ReaderSheet.LookUp)) lookUp()
+        }
+    }
+
+    /** One end moved: the Look up sheet, open for what was selected before, gets out of the way. */
+    private fun reselect(span: TextSpan) {
+        if (span != selection && sheet == ReaderSheet.LookUp) sheet = ReaderSheet.None
+        selection = span
+    }
 
     /** A finger is moving one end of the selection: the menu waits until it lifts. */
     var selecting by mutableStateOf(false)
@@ -364,6 +392,7 @@ class ReaderController(
         if (drag == null) return
         stopDrag()
         finishResize()
+        lookUpWord()
     }
 
     /** A finger took a selection handle at height [y]; the other end stays where it is, on whichever page that is. */
@@ -402,7 +431,7 @@ class ReaderController(
         // Just turned to and not measured to its end yet: the nearest text would be the wrong one.
         val m = layout?.peek(page) ?: return
         val hit = PageText.anchorAt(page, m, point) ?: return
-        drag.reach(hit, PageText.wordAt(m, hit))?.let { selection = it }
+        drag.reach(hit, PageText.wordAt(m, hit))?.let(::reselect)
     }
 
     /**
@@ -427,7 +456,7 @@ class ReaderController(
             val texts = page.items.filterIsInstance<TextItem>()
             val word = if (delta > 0) Anchor(page.chapter, texts.first().block, texts.first().startChar).let { PageText.nextWord(chapter, it) ?: PageText.wordAt(chapter, it) }
             else Anchor(page.chapter, texts.last().block, texts.last().endChar).let { PageText.previousWord(chapter, it) ?: PageText.wordAt(chapter, it) }
-            drag.reach(word.start, word)?.let { selection = it }
+            drag.reach(word.start, word)?.let(::reselect)
             turn(to - from)
             return true
         }
@@ -447,7 +476,7 @@ class ReaderController(
             val chapter = book.content.chapter((if (moveEnd) span.end else span.start).chapter)
             val next = SelectionDrag.step(chapter, span, moveEnd, forward) ?: return@launch
             if (selection != span) return@launch
-            selection = next
+            reselect(next)
             finishResize()
             // The end that moved stays on screen, once its page is laid out.
             val moved = if (moveEnd) next.end.copy(char = next.end.char - 1) else next.start
@@ -481,6 +510,7 @@ class ReaderController(
         activeHighlight = null
         chromeVisible = false
         selection = word
+        if (sheet == ReaderSheet.LookUp) lookupPending = true
         startDrag(word, point.y, handle = null)
         return true
     }

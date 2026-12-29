@@ -107,6 +107,7 @@
     <string name="selection_word_back">Move back one word</string>
     <string name="selection_next_page">Extend to the next page</string>
     <string name="selection_previous_page">Extend to the previous page</string>
+    <string name="highlight">Highlight</string>
     <string name="highlight_color">Highlight %1$s</string>
     <string name="color_yellow">yellow</string>
     <string name="color_blue">blue</string>
@@ -136,6 +137,8 @@
     <string name="bookmark_remove_short">Bookmarked</string>
     <string name="action_share">Share</string>
     <!-- Beside Share in the selection menu, where only a short label fits. -->
+    <string name="action_share_text_short">Text</string>
+    <string name="action_share_text">Share as text</string>
     <string name="action_share_image_short">Image</string>
     <string name="action_share_image">Share as image</string>
     <string name="quote_image_shortened">This quote is too long for one image, so the card shows only its beginning</string>
