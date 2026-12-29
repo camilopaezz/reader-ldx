@@ -66,6 +66,8 @@ class SelectAcrossPagesTest {
     @After fun removeBook() {
         scenario.close()
         while (true) app.store.remove(book() ?: break)
+        // On disk before the process is killed after the last test, or the next run opens where this one left off.
+        app.getSharedPreferences("books", 0).edit().commit()
     }
 
     @Test fun aLongPressDragGoesOnOverSeveralPages() {
@@ -190,6 +192,7 @@ class SelectAcrossPagesTest {
         waitFor("the book with a cover to be paginated") { position() != null && laidOut() }
         settle()
         val cover = position()!!
+        assertEquals("it opens on the picture", 0, cover.chapter)
         finger(Offset(.93f, .5f)) { pause(LongPress) }
         assertEquals(cover, position())
         assertFalse(shown(end))
