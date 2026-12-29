@@ -1,11 +1,18 @@
 package co.camilo.readerldx.reader
 
+import co.camilo.readerldx.ui.common.LocalFloatingInsets
+import co.camilo.readerldx.ui.common.screenTransition
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.animation.AnimatedContent
+import androidx.activity.compose.BackHandler
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,7 +54,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -57,7 +63,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -116,7 +121,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -281,8 +285,8 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
     ) {
         NoteEditor(controller, theme)
     }
-    // Opens at half height so the selected word stays in view above it; closing it returns to the selection.
-    LookUpSheet(controller, onDictionary) { q -> controller.clearSelection(); controller.sheet = ReaderSheet.None; controller.pane = ReaderPane.Search; controller.search(q) }
+    // Opens low, under the selection and its menu, which stay live above it.
+    LookUpSheet(controller, onDictionary) { q -> controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) }
 
     GlassSheet(
         controller.sheet == ReaderSheet.Footnote, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close),
@@ -486,7 +490,8 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
     // After a sheet closes, the handles and menu wait for it to slide away instead of appearing under it.
     var sheetGone by remember { mutableStateOf(true) }
     LaunchedEffect(controller.sheet) {
-        if (controller.sheet != ReaderSheet.None) sheetGone = false
+        if (controller.sheet == ReaderSheet.LookUp) sheetGone = true // it shares the page with them
+        else if (controller.sheet != ReaderSheet.None) sheetGone = false
         else if (!sheetGone) { delay(SheetExitMillis.toLong()); sheetGone = true }
     }
     val sliding = controller.pager?.isScrollInProgress == true
@@ -495,22 +500,36 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
     val page = index?.let { controller.pages?.getOrNull(it) }
     var measured by remember(page, layout) { mutableStateOf(page?.let { layout?.peek(it) }) }
     if (controller.selection != null) LaunchedEffect(page, layout) { if (page != null && layout != null) measured = layout.measure(page) }
+    val lookingUp = controller.sheet == ReaderSheet.LookUp
     val live = run {
         val span = controller.selection ?: return@run null
-        if (controller.sheet != ReaderSheet.None || !sheetGone || sliding || page == null) return@run null
+        if (!lookingUp && (controller.sheet != ReaderSheet.None || !sheetGone) || sliding || page == null) return@run null
         val m = measured ?: return@run null
         PageText.ends(page, m, span)?.let { (first, last) ->
             SelectionOnPage(first, last, PageText.startsOn(page, span), PageText.endsOn(page, span), controller.wordAtEnd(page, moveEnd = false), controller.wordAtEnd(page, moveEnd = true))
         }
     }
+    val density = LocalDensity.current
+    val pageTop = with(density) { pagePadding.calculateTopPadding().toPx() }
+    val handle = with(density) { 22.dp.toPx() }
+    val edge = with(density) { 8.dp.toPx() }
+    val screen = LocalWindowInfo.current.containerSize.height.toFloat()
+    val ceiling = WindowInsets.systemBars.getTop(density) + edge
+    val sheetTop = screen * (1 - LookUpPeek) - LocalFloatingInsets.current.getBottom(density) - with(density) { GlassTokens.SheetInset.toPx() }
+    // The page moves up as far as it takes to keep the selection's last line above the Look up sheet, but never its
+    // first line off the top. It holds still under a finger, and while a page slides.
+    val lift = when {
+        controller.selecting -> null
+        !lookingUp -> 0f
+        else -> live?.let { (it.last.bottom + pageTop + handle + edge - sheetTop).coerceAtMost(it.first.top + pageTop - ceiling).coerceAtLeast(0f) }
+    }
+    val liftSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    LaunchedEffect(lift) { if (lift != null) controller.lift.animateTo(lift, liftSpec) }
     val held = remember { mutableStateOf<SelectionOnPage?>(null) }
     SideEffect { if (live != null) held.value = live }
     val ends = live ?: held.value ?: return
-    val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val left = with(density) { pagePadding.calculateLeftPadding(direction).toPx() }
-    val top = with(density) { pagePadding.calculateTopPadding().toPx() }
-    val handle = with(density) { 22.dp.toPx() }
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val haptics = LocalHapticFeedback.current
@@ -521,7 +540,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
     fun Handle(edge: Rect, word: String, moveEnd: Boolean, drawn: Boolean) {
         val label = stringResource(if (moveEnd) R.string.selection_end else R.string.selection_start)
         val x = (if (moveEnd) edge.right else edge.left) + left
-        val y = edge.bottom + top
+        val y = edge.bottom + pageTop
         val current by rememberUpdatedState(Offset(x - left, edge.center.y))
         val pageLabel = stringResource(if (moveEnd) R.string.selection_next_page else R.string.selection_previous_page)
         val forwardLabel = stringResource(R.string.selection_word_forward)
@@ -529,7 +548,7 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
         val touch = with(density) { 48.dp.toPx() }
         Box(
             // Absolute: the page's text keeps its place on a right-to-left phone.
-            Modifier.absoluteOffset { IntOffset((x - touch / 2).roundToInt(), y.roundToInt()) }
+            Modifier.absoluteOffset { IntOffset((x - touch / 2).roundToInt(), (y - controller.lift.value).roundToInt()) }
                 .size(48.dp)
                 .semantics {
                     contentDescription = label
@@ -584,18 +603,16 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
     // measured height in the same frame, so it never lands somewhere first and jumps.
     // A line's height of clearance, so the line above the selection stays readable.
     val gap = ends.first.height + with(density) { 4.dp.toPx() }
-    val screen = LocalWindowInfo.current.containerSize.height.toFloat()
-    val bottomLimit = screen - WindowInsets.systemBars.getBottom(density) - with(density) { 8.dp.toPx() }
-    val ceiling = WindowInsets.systemBars.getTop(density) + with(density) { 8.dp.toPx() }
-    val selectionTop = ends.first.top + top
-    val below = ends.last.bottom + top + handle + gap
+    val bottomLimit = (if (lookingUp) sheetTop else screen - WindowInsets.systemBars.getBottom(density)) - edge
     // Grows out of the side that faces the selection.
     val placedAbove = remember { mutableStateOf(true) }
     AnimatedVisibility(
         live != null && !controller.selecting,
         Modifier.fillMaxWidth().layout { measurable, constraints ->
             val p = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-            val above = selectionTop - p.height - gap
+            val shift = pageTop - controller.lift.value
+            val above = ends.first.top + shift - p.height - gap
+            val below = ends.last.bottom + shift + handle + gap
             val floor = bottomLimit - p.height
             placedAbove.value = above >= ceiling
             val y = when {
@@ -619,95 +636,47 @@ private fun BoxScope.SelectionLayer(controller: ReaderController, theme: ReaderT
 /** The part of the selection on the page shown: its first and last characters there, and whether either is a real end of it. */
 private data class SelectionOnPage(val first: Rect, val last: Rect, val startsHere: Boolean, val endsHere: Boolean, val firstWord: String, val lastWord: String)
 
+/** What the selection menu shows: its few actions, or one of them opened in their place. */
+private enum class MenuLevel { Actions, Highlight, Share }
+
+/**
+ * The actions on the selection, in one row. Highlight marks it straight away in the last color used and opens the
+ * colors in the row's place; Share opens its two forms the same way. Look up is there while its sheet isn't.
+ */
 @Composable
 // [scope] outlives the menu: an undo snackbar must survive the selection closing.
 private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snackbar: SnackbarHostState, scope: CoroutineScope) {
-    val context = LocalContext.current
     val active = controller.activeHighlight
-    val deletedLabel = stringResource(R.string.highlight_deleted)
-    val undoLabel = stringResource(R.string.undo)
-    // As wide as its actions, not the screen: it reads as a menu attached to the text.
+    var level by remember { mutableStateOf(MenuLevel.Actions) }
+    LaunchedEffect(controller.selecting) { if (controller.selecting) level = MenuLevel.Actions }
+    BackHandler(level != MenuLevel.Actions) { level = MenuLevel.Actions }
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    val room = LocalConfiguration.current.screenWidthDp.dp - bars.calculateLeftPadding(direction) - bars.calculateRightPadding(direction) -
+        GlassTokens.Gutter * 2 - 16.dp
+    // One width for every level, so opening one never resizes the glass.
+    val width = room.coerceAtMost(SelectionMenuWidth)
     GlassSurface(Modifier.padding(horizontal = GlassTokens.Gutter), shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.width(IntrinsicSize.Max).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            // Swatches spread across the menu; the delete slot is always reserved, so picking a color never shifts the row.
-            Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                HighlightColor.entries.forEach { color ->
-                    val selected = active?.color == color
-                    val label = stringResource(R.string.highlight_color, colorName(color))
-                    Box(
-                        Modifier.size(44.dp, 48.dp).clip(CircleShape)
-                            .selectable(selected, role = Role.RadioButton) { controller.highlight(color) }
-                            .semantics(mergeDescendants = true) { contentDescription = label },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier.size(26.dp).background(theme.swatch(color), CircleShape)
-                                .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
-                        )
-                    }
-                }
-                if (active == null) Spacer(Modifier.size(48.dp)) else IconButton(onClick = {
-                    controller.book.annotations.removeHighlight(active.id)
-                    controller.clearSelection()
-                    scope.launch {
-                        if (snackbar.showSnackbar(deletedLabel, undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) controller.book.annotations.restoreHighlight(active)
-                    }
-                }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight)) }
-            }
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp).width(width)) {
             // An opened highlight's note reads right here; tapping it edits.
             active?.note?.let { note ->
                 Text(
                     note, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
                         .clickable(role = Role.Button, onClickLabel = stringResource(R.string.edit_note)) { controller.sheet = ReaderSheet.Note }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                 )
+                HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
             }
-            HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-            // Labeled actions in one even row, or two where six labels would not fit; icons only with large text.
-            val fontScale = LocalDensity.current.fontScale
-            val labeled = fontScale < 1.3f
-            val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
-            val direction = LocalLayoutDirection.current
-            val room = LocalConfiguration.current.screenWidthDp.dp - bars.calculateLeftPadding(direction) - bars.calculateRightPadding(direction) -
-                GlassTokens.Gutter * 2 - 16.dp
-            val actions = listOf(
-                SelectionAction(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up)) { controller.lookupPending = true; controller.sheet = ReaderSheet.LookUp },
-                SelectionAction(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.note)) { controller.sheet = ReaderSheet.Note },
-                SelectionAction(Icons.Outlined.ContentCopy, stringResource(R.string.copy)) { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } },
-                SelectionAction(Icons.Outlined.Share, stringResource(R.string.action_share)) { scope.launch { shareQuote(context, controller); controller.clearSelection() } },
-                SelectionAction(Icons.Outlined.Image, stringResource(R.string.action_share_image_short), stringResource(R.string.action_share_image)) {
-                    scope.launch {
-                        val quote = controller.selection?.let { controller.quoteLines(it) }.orEmpty()
-                        controller.clearSelection()
-                        // A passage that isn't highlighted yet is drawn in yellow, like a new note's.
-                        shareQuoteImage(context, controller, theme, quote, active?.color ?: HighlightColor.Yellow)
+            AnimatedContent(level, transitionSpec = screenTransition { targetState != MenuLevel.Actions }, label = "selection menu") { shown ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (shown != MenuLevel.Actions) IconButton(onClick = { level = MenuLevel.Actions }, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                SelectionAction(Icons.AutoMirrored.Outlined.ManageSearch, stringResource(R.string.action_search)) {
-                    scope.launch { val q = controller.selectedText(); controller.clearSelection(); controller.pane = ReaderPane.Search; controller.search(q) }
-                },
-            )
-            val perRow = selectionActionsPerRow(room.value, actions.size, labeled, fontScale)
-            val slot = (room / perRow).coerceAtMost(if (labeled) 64.dp else 48.dp)
-            Column(Modifier.padding(vertical = 4.dp)) {
-                actions.chunked(perRow).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        row.forEach { action ->
-                            Column(
-                                Modifier.width(slot).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = action.onClick)
-                                    .then(if (labeled && action.description == action.label) Modifier else Modifier.semantics { contentDescription = action.description })
-                                    .padding(vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(action.icon, null, Modifier.size(22.dp))
-                                // A label that differs from the description is read once, as the description.
-                                if (labeled) Text(
-                                    action.label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                                    modifier = Modifier.padding(top = 4.dp).then(if (action.description == action.label) Modifier else Modifier.clearAndSetSemantics {}),
-                                )
-                            }
-                        }
+                    when (shown) {
+                        MenuLevel.Actions -> SelectionActions(controller, theme, width, scope) { level = it }
+                        MenuLevel.Highlight -> HighlightColors(controller, theme, snackbar, scope)
+                        MenuLevel.Share -> ShareActions(controller, theme, width, scope)
                     }
                 }
             }
@@ -715,13 +684,97 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
     }
 }
 
-private class SelectionAction(val icon: ImageVector, val label: String, val description: String = label, val onClick: () -> Unit)
+/** Five labeled actions at 64 dp each. */
+private val SelectionMenuWidth = 320.dp
+private const val SelectionMenuActions = 5
 
-/** All [count] actions in one row when each keeps a readable label (or a 48 dp target without one), else two even rows. */
-internal fun selectionActionsPerRow(roomDp: Float, count: Int, labeled: Boolean, fontScale: Float): Int {
-    val each = if (labeled) (52f * fontScale).coerceAtLeast(48f) else 48f
-    return if (each * count <= roomDp) count else (count + 1) / 2
+@Composable
+private fun RowScope.SelectionActions(controller: ReaderController, theme: ReaderTheme, width: Dp, scope: CoroutineScope, onOpen: (MenuLevel) -> Unit) {
+    val context = LocalContext.current
+    val active = controller.activeHighlight
+    val labeled = selectionLabelsFit(width.value, SelectionMenuActions, LocalDensity.current.fontScale)
+    SelectionAction(Icons.Outlined.BorderColor, stringResource(R.string.highlight), labeled, swatch = active?.let { theme.swatch(it.color) }) {
+        if (active == null) controller.highlight(controller.settings.highlightColor)
+        onOpen(MenuLevel.Highlight)
+    }
+    SelectionAction(Icons.Outlined.EditNote, stringResource(if (active?.note != null) R.string.edit_note else R.string.note), labeled) { controller.sheet = ReaderSheet.Note }
+    SelectionAction(Icons.Outlined.ContentCopy, stringResource(R.string.copy), labeled) { scope.launch { copy(context, controller.selectedText()); controller.clearSelection() } }
+    SelectionAction(Icons.Outlined.Share, stringResource(R.string.action_share), labeled) { onOpen(MenuLevel.Share) }
+    if (controller.sheet != ReaderSheet.LookUp) SelectionAction(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.look_up), labeled, onClick = controller::lookUp)
 }
+
+@Composable
+private fun RowScope.HighlightColors(controller: ReaderController, theme: ReaderTheme, snackbar: SnackbarHostState, scope: CoroutineScope) {
+    val active = controller.activeHighlight
+    val deletedLabel = stringResource(R.string.highlight_deleted)
+    val undoLabel = stringResource(R.string.undo)
+    Row(Modifier.weight(1f).selectableGroup()) {
+        HighlightColor.entries.forEach { color ->
+            val selected = active?.color == color
+            val label = stringResource(R.string.highlight_color, colorName(color))
+            Box(
+                Modifier.weight(1f).height(48.dp).clip(CircleShape)
+                    .selectable(selected, role = Role.RadioButton) { controller.settings.updateHighlightColor(color); controller.highlight(color) }
+                    .semantics(mergeDescendants = true) { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(26.dp).background(theme.swatch(color), CircleShape)
+                        .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                )
+            }
+        }
+    }
+    // Its place is kept for the moment the highlight takes to be made.
+    if (active == null) Spacer(Modifier.size(48.dp)) else IconButton(onClick = {
+        controller.book.annotations.removeHighlight(active.id)
+        controller.clearSelection()
+        scope.launch {
+            if (snackbar.showSnackbar(deletedLabel, undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) controller.book.annotations.restoreHighlight(active)
+        }
+    }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight)) }
+}
+
+@Composable
+private fun RowScope.ShareActions(controller: ReaderController, theme: ReaderTheme, width: Dp, scope: CoroutineScope) {
+    val context = LocalContext.current
+    val active = controller.activeHighlight
+    val labeled = selectionLabelsFit(width.value, SelectionMenuActions, LocalDensity.current.fontScale)
+    SelectionAction(Icons.AutoMirrored.Outlined.Notes, stringResource(R.string.action_share_text_short), labeled, stringResource(R.string.action_share_text)) {
+        scope.launch { shareQuote(context, controller); controller.clearSelection() }
+    }
+    SelectionAction(Icons.Outlined.Image, stringResource(R.string.action_share_image_short), labeled, stringResource(R.string.action_share_image)) {
+        scope.launch {
+            val quote = controller.selection?.let { controller.quoteLines(it) }.orEmpty()
+            controller.clearSelection()
+            // A passage that isn't highlighted yet is drawn in yellow, like a new note's.
+            shareQuoteImage(context, controller, theme, quote, active?.color ?: HighlightColor.Yellow)
+        }
+    }
+    // As wide as the back button, so the two sit in the middle.
+    Spacer(Modifier.size(48.dp))
+}
+
+/** An icon over its label; [swatch] draws a dot of that color in the icon's place. */
+@Composable
+private fun RowScope.SelectionAction(icon: ImageVector, label: String, labeled: Boolean, description: String = label, swatch: Color? = null, onClick: () -> Unit) {
+    Column(
+        Modifier.weight(1f).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick)
+            .then(if (labeled && description == label) Modifier else Modifier.semantics { contentDescription = description })
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        if (swatch == null) Icon(icon, null, Modifier.size(22.dp)) else Box(Modifier.size(22.dp).background(swatch, CircleShape))
+        // A label that differs from the description is read once, as the description.
+        if (labeled) Text(
+            label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+            modifier = Modifier.padding(top = 4.dp).then(if (description == label) Modifier else Modifier.clearAndSetSemantics {}),
+        )
+    }
+}
+
+/** Whether each of [count] actions keeps a readable label in a menu [widthDp] wide; without room the icons stand alone. */
+internal fun selectionLabelsFit(widthDp: Float, count: Int, fontScale: Float): Boolean = fontScale < 1.3f && 52f * fontScale * count <= widthDp
 
 @Composable
 fun colorName(color: HighlightColor) = stringResource(

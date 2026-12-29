@@ -124,6 +124,8 @@ fun BoxScope.GlassSheet(
     onDismiss: () -> Unit,
     dismissLabel: String,
     peekFraction: Float? = null,
+    /** False leaves the screen behind the sheet live: nothing covers it, and a touch there is its own to handle. */
+    modal: Boolean = true,
     /** Shown in the sheet's top bar beside the close button; null when the content opens with its own heading. */
     title: String? = null,
     /** What the top bar's close button does and says; by default the same as dismissing. */
@@ -250,7 +252,7 @@ fun BoxScope.GlassSheet(
     }
     val expandLabel = stringResource(R.string.expand)
     val collapseLabel = stringResource(R.string.collapse)
-    AnimatedVisibility(visible, Modifier.matchParentSize(), enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
+    if (modal) AnimatedVisibility(visible, Modifier.matchParentSize(), enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
         Box(
             // A peeking sheet changes the page above it, so the page stays unshaded; a full sheet dims it a little.
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = if (peekFraction != null) 0f else .12f))

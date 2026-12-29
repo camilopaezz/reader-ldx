@@ -49,6 +49,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -192,7 +193,8 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpe
 
     BackHandler {
         when {
-            controller.sheet != ReaderSheet.None -> controller.sheet = ReaderSheet.None
+            // The Look up sheet goes with its selection: it may have come up by itself, so one Back leaves both.
+            controller.sheet != ReaderSheet.None && controller.sheet != ReaderSheet.LookUp -> controller.sheet = ReaderSheet.None
             controller.selection != null -> controller.clearSelection()
             controller.pane != ReaderPane.Page -> controller.pane = ReaderPane.Page
             // After a jump, Back undoes it before it leaves the book: to the results after a search jump,
@@ -248,7 +250,7 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpe
 @Composable
 private fun WindowEffects(controller: ReaderController, keepScreenOn: Boolean, orientation: Orientation) {
     val activity = LocalActivity.current ?: return
-    val immersive = controller.pane == ReaderPane.Page && !controller.chromeVisible && controller.sheet == ReaderSheet.None
+    val immersive = controller.pane == ReaderPane.Page && !controller.chromeVisible && (controller.sheet == ReaderSheet.None || controller.sheet == ReaderSheet.LookUp)
     DisposableEffect(immersive) {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -292,7 +294,7 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
         background = theme.background,
         controls = { ReaderControls(controller, theme, highlights, pagePadding, onClose, onDictionary) },
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().selectsText(controller, pagePadding, direction, haptics)) {
+        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationY = -controller.lift.value }.selectsText(controller, pagePadding, direction, haptics)) {
             val geometry = with(density) {
                 val left = pagePadding.calculateLeftPadding(direction).roundToPx()
                 val right = pagePadding.calculateRightPadding(direction).roundToPx()

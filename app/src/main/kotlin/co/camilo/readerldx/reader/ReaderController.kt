@@ -1,6 +1,7 @@
 package co.camilo.readerldx.reader
 
 import android.content.Context
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,8 @@ class ReaderController(
     // Returning from the dictionary re-composes Look up without starting a new lookup.
     var lookupPending = false
     var selection by mutableStateOf<TextSpan?>(null)
+    /** How far the page is pushed up, in px, so the Look up sheet doesn't cover the selection. */
+    val lift = Animatable(0f)
     /** The highlight being edited when the selection came from tapping one. */
     var activeHighlight by mutableStateOf<Highlight?>(null)
     var jumpOrigin by mutableStateOf<Int?>(null)
@@ -307,7 +310,34 @@ class ReaderController(
         }
     }
 
-    fun clearSelection() { selection = null; activeHighlight = null; stopDrag() }
+    /** Lets go of the selection, and of the Look up sheet that was about it. */
+    fun clearSelection() {
+        selection = null
+        activeHighlight = null
+        if (sheet == ReaderSheet.LookUp) sheet = ReaderSheet.None
+        stopDrag()
+    }
+
+    fun lookUp() {
+        lookupPending = true
+        sheet = ReaderSheet.LookUp
+    }
+
+    /** A freshly selected word is looked up by itself; a passage, or an opened highlight, waits to be asked. */
+    private fun lookUpWord() {
+        val span = selection ?: return
+        if (activeHighlight != null) return
+        scope.launch {
+            val word = isSingleWord(selectedText())
+            if (word && selection == span && activeHighlight == null && !selecting && (sheet == ReaderSheet.None || sheet == ReaderSheet.LookUp)) lookUp()
+        }
+    }
+
+    /** One end moved: the Look up sheet, open for what was selected before, gets out of the way. */
+    private fun reselect(span: TextSpan) {
+        if (span != selection && sheet == ReaderSheet.LookUp) sheet = ReaderSheet.None
+        selection = span
+    }
 
     /** A finger is moving one end of the selection: the menu waits until it lifts. */
     var selecting by mutableStateOf(false)
@@ -342,6 +372,7 @@ class ReaderController(
         if (drag == null) return
         stopDrag()
         finishResize()
+        lookUpWord()
     }
 
     /** A finger took a selection handle at height [y]; the other end stays where it is, on whichever page that is. */
@@ -380,7 +411,7 @@ class ReaderController(
         // Just turned to and not measured to its end yet: the nearest text would be the wrong one.
         val m = layout?.peek(page) ?: return
         val hit = PageText.anchorAt(page, m, point) ?: return
-        drag.reach(hit, PageText.wordAt(m, hit))?.let { selection = it }
+        drag.reach(hit, PageText.wordAt(m, hit))?.let(::reselect)
     }
 
     /**
@@ -405,7 +436,7 @@ class ReaderController(
             val texts = page.items.filterIsInstance<TextItem>()
             val word = if (delta > 0) Anchor(page.chapter, texts.first().block, texts.first().startChar).let { PageText.nextWord(chapter, it) ?: PageText.wordAt(chapter, it) }
             else Anchor(page.chapter, texts.last().block, texts.last().endChar).let { PageText.previousWord(chapter, it) ?: PageText.wordAt(chapter, it) }
-            drag.reach(word.start, word)?.let { selection = it }
+            drag.reach(word.start, word)?.let(::reselect)
             turn(to - from)
             return true
         }
@@ -425,7 +456,7 @@ class ReaderController(
             val chapter = book.content.chapter((if (moveEnd) span.end else span.start).chapter)
             val next = SelectionDrag.step(chapter, span, moveEnd, forward) ?: return@launch
             if (selection != span) return@launch
-            selection = next
+            reselect(next)
             finishResize()
             // The end that moved stays on screen, once its page is laid out.
             val moved = if (moveEnd) next.end.copy(char = next.end.char - 1) else next.start

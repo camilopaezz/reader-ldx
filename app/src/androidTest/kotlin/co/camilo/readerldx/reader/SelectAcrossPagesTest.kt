@@ -195,6 +195,32 @@ class SelectAcrossPagesTest {
         assertEquals("a tap still turns it", 1, position()!!.chapter)
     }
 
+    /** A word brings the Look up sheet up by itself, with the menu still there; a passage doesn't. One tap closes both. */
+    @Test fun aWordIsLookedUpAndAPassageIsNot() {
+        val sheet = app.getString(R.string.search_in_book)
+        val highlight = app.getString(R.string.highlight)
+        val lookUp = app.getString(R.string.look_up)
+        // Low on the page, where the sheet would cover it.
+        finger(Offset(.5f, .85f)) { pause(LongPress) }
+        waitFor("the sheet") { shown(sheet) }
+        assertTrue("the menu is up with it", shown(highlight))
+        assertFalse("looking up is already done", shown(lookUp))
+        assertTrue("the word is lifted clear of the sheet", handle(end).y < .62f)
+        // Dragged on over more words, it is a passage: the sheet leaves.
+        finger(handle(end)) { to(Offset(.5f, .3f)) }
+        settle()
+        assertFalse(shown(sheet))
+        assertTrue(shown(lookUp))
+        tap(.5f); settle()
+        assertFalse(shown(end))
+
+        finger(Offset(.5f, .5f)) { pause(LongPress) }
+        waitFor("the sheet again") { shown(sheet) }
+        touchAt(Offset(.5f, .2f)); settle()
+        assertFalse("one tap closes the sheet", shown(sheet))
+        assertFalse("and lets go of the word", shown(end))
+    }
+
     private fun act(handle: String, label: Int) {
         val node = node(handle)
         assertTrue(node.performAction(node.actionList.single { it.label == app.getString(label) }.id))
@@ -212,7 +238,7 @@ class SelectAcrossPagesTest {
 
     private fun find(description: String): AccessibilityNodeInfo? {
         fun search(node: AccessibilityNodeInfo): AccessibilityNodeInfo? =
-            if (node.contentDescription?.toString() == description) node
+            if (node.contentDescription?.toString() == description || node.text?.toString() == description) node
             else (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let(::search) }
         return instrumentation.uiAutomation.rootInActiveWindow?.let(::search)?.takeIf { it.refresh() && it.isVisibleToUser }
     }
@@ -237,11 +263,15 @@ class SelectAcrossPagesTest {
     }
 
     private fun highlight(): Highlight {
-        // Compose reports a button's description as a child of the button.
-        val label = node(app.getString(R.string.highlight_color, app.getString(R.string.color_yellow)))
-        assertTrue(generateSequence(label) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        press(app.getString(R.string.highlight))
         waitFor("the highlight to be saved") { highlights().isNotEmpty() }
         return saved()
+    }
+
+    private fun press(label: String) {
+        // Compose reports a button's label as a child of the button.
+        waitFor(label) { shown(label) }
+        assertTrue(generateSequence(find(label)!!) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
 
     private fun highlights() = AnnotationStore(File(app.filesDir, "annotations/${book()!!.id}.json")).highlights.value
@@ -265,9 +295,11 @@ class SelectAcrossPagesTest {
         settle()
     }
 
-    private fun tap(x: Float) {
+    private fun tap(x: Float) = touchAt(Offset(x, .5f))
+
+    private fun touchAt(at: Offset) {
         val down = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) touch(down, action, Offset(x, .5f))
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) touch(down, action, at)
     }
 
     private fun touch(down: Long, action: Int, at: Offset) = instrumentation.runOnMainSync {
