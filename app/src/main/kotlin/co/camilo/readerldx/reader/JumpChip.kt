@@ -151,7 +151,7 @@ private fun SwappingText(value: String, modifier: Modifier = Modifier, live: Boo
         value, modifier.clearAndSetSemantics { text = AnnotatedString(value); if (live) liveRegion = LiveRegionMode.Polite },
         transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) using SizeTransform(clip = false) { _, _ -> size } },
         contentAlignment = Alignment.CenterStart, label = "chip text",
-    ) { Text(it, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
+    ) { Text(it, style = MaterialTheme.typography.labelLarge) }
 }
 
 /** Takes touches without acting on them, so a second tap on a leaving control doesn't fall through to the page. */

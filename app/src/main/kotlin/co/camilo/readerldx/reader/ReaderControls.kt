@@ -263,6 +263,8 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
         var travels by remember { mutableStateOf(searching) }
         if (searching) travels = true else if (panel.currentState == panel.targetState) travels = false
         val held = remember { floatArrayOf(0f) }
+        // Settled as it starts: the panel may arrive a frame earlier, and an enter that changed then would run again.
+        val slidesIn = remember(chipShown) { withPanel }
         CompositionLocalProvider(LocalGlassSolid provides (LocalGlassSolid.current || !chipShown && !withPanel)) {
             Box(Modifier.offset {
                 // Leaving, it stays where it is.
@@ -270,7 +272,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
                 IntOffset(0, -held[0].roundToInt())
             }.animateEnterExit(
                 // On its own it grows in like the selection menu; leaving, it draws solid for its short fade.
-                enter = if (withPanel) slideInVertically(spatial) { panelHeight + chipTravel } else scaleIn(scale, initialScale = .85f),
+                enter = if (slidesIn) slideInVertically(spatial) { panelHeight + chipTravel } else scaleIn(scale, initialScale = .85f),
                 exit = if (withPanel) slideOutVertically(spatial) { panelHeight + chipTravel } else scaleOut(effects, targetScale = .9f) + fadeOut(effects),
             )) { JumpChip(controller, currentPage, chipShown) }
         }

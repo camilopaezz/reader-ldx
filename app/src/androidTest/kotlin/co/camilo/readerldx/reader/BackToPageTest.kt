@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -109,6 +110,34 @@ class BackToPageTest {
         val leaving = frames.dropLast(1)
         assertTrue("the chip takes a few frames to leave: $frames", leaving.size > 2)
         assertTrue("the label stays until the chip is gone: $frames", leaving.all { it.second })
+    }
+
+    /** After a jump from the contents, the chip slides in with the controls and must not shrink once it is there. */
+    @Test fun theChipArrivesWithTheControlsAtItsFullSize() {
+        val contents = app.getString(R.string.reader_contents)
+        click(find { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && n.texts().any { it == contents } })
+        val chapter = { find { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && n.texts().any { it == "One" } } }
+        waitFor("the contents") { chapter() != null }
+        click(chapter())
+        waitFor("the page") { chapter() == null }
+        SystemClock.sleep(500)
+        // The chip's height in every frame while the controls arrive and settle, once it has been laid out.
+        val heights = mutableListOf<Float>()
+        val label = app.getString(R.string.reader_back_to_page, 2)
+        val settled = CountDownLatch(1)
+        val end = SystemClock.uptimeMillis() + 3_000
+        val everyFrame = object : Choreographer.FrameCallback {
+            override fun doFrame(time: Long) {
+                findNow { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && n.texts().any { it == label } }
+                    ?.layoutInfo?.coordinates?.takeIf { it.size.height > 0 }?.let { heights += (it.localToWindow(Offset(0f, it.size.height.toFloat())) - it.localToWindow(Offset.Zero)).y }
+                if (SystemClock.uptimeMillis() < end) Choreographer.getInstance().postFrameCallback(this) else settled.countDown()
+            }
+        }
+        tapMiddle()
+        instrumentation.runOnMainSync { Choreographer.getInstance().postFrameCallback(everyFrame) }
+        assertTrue(settled.await(10, TimeUnit.SECONDS))
+        assertTrue("the chip shows", heights.isNotEmpty())
+        assertTrue("the chip keeps its size: ${heights.distinct()}", heights.all { it > heights.last() - 1 })
     }
 
     /** Without the controls, a search jump keeps its previous and next, but not the way back. */
