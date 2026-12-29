@@ -98,6 +98,15 @@ import kotlin.concurrent.thread
 internal fun lookUpQuery(text: String): String =
     text.replace(Regex("\\s+"), " ").trim().trim { !it.isLetterOrDigit() }.take(120)
 
+/** Whether [text] is one word, inner hyphens and apostrophes included, give or take the punctuation around it. */
+internal fun isSingleWord(text: String): Boolean {
+    val query = lookUpQuery(text)
+    return query.any(Char::isLetter) && query.all { it.isLetterOrDigit() || it in "'’-" }
+}
+
+/** How much of the screen the sheet opens to: enough for a definition, with the menu and the text still above it. */
+internal const val LookUpPeek = .4f
+
 /** Offline definitions precede the optional Wikipedia summary and the assistant and search actions. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -115,7 +124,7 @@ fun BoxScope.LookUpSheet(controller: ReaderController, onDictionary: (String, St
     if (visible && !voiced) SideEffect { voiced = true }
     val speaker = if (voiced) rememberSpeaker(locale) else null
     GlassSheet(
-        visible, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .5f,
+        visible, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = LookUpPeek, modal = false,
         topBar = { LookUpHeader(query, speaker, controller) },
     ) {
         if (query.isNotEmpty()) LookUpBody(controller, selection, query, locale, onDictionary, onSearchBook)

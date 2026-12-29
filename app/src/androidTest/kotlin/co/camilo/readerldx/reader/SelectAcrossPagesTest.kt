@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
@@ -21,6 +22,7 @@ import co.camilo.readerldx.book.Highlight
 import co.camilo.readerldx.book.ReadingPosition
 import co.camilo.readerldx.render.Anchor
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -64,6 +66,8 @@ class SelectAcrossPagesTest {
     @After fun removeBook() {
         scenario.close()
         while (true) app.store.remove(book() ?: break)
+        // On disk before the process is killed after the last test, or the next run opens where this one left off.
+        app.getSharedPreferences("books", 0).edit().commit()
     }
 
     @Test fun aLongPressDragGoesOnOverSeveralPages() {
@@ -188,11 +192,68 @@ class SelectAcrossPagesTest {
         waitFor("the book with a cover to be paginated") { position() != null && laidOut() }
         settle()
         val cover = position()!!
+        assertEquals("it opens on the picture", 0, cover.chapter)
         finger(Offset(.93f, .5f)) { pause(LongPress) }
         assertEquals(cover, position())
         assertFalse(shown(end))
         tap(.93f); settle()
         assertEquals("a tap still turns it", 1, position()!!.chapter)
+    }
+
+    /** A word brings the Look up sheet up by itself, with the menu still there; a passage doesn't. One tap closes both. */
+    @Test fun aWordIsLookedUpAndAPassageIsNot() {
+        val sheet = app.getString(R.string.search_in_book)
+        val highlight = app.getString(R.string.highlight)
+        val lookUp = app.getString(R.string.look_up)
+        // Low on the page, where the sheet would cover it.
+        finger(Offset(.5f, .85f)) { pause(LongPress) }
+        waitFor("the sheet") { shown(sheet) }
+        assertTrue("the menu is up with it", shown(highlight))
+        assertFalse("looking up is already done", shown(lookUp))
+        assertTrue("the word is lifted clear of the sheet", handle(end).y < .62f)
+        // Dragged on over more words, it is a passage: the sheet leaves.
+        finger(handle(end)) { to(Offset(.5f, .3f)) }
+        settle()
+        assertFalse(shown(sheet))
+        node(lookUp)
+        tap(.5f); settle()
+        assertFalse(shown(end))
+
+        finger(Offset(.5f, .5f)) { pause(LongPress) }
+        waitFor("the sheet again") { shown(sheet) }
+        touchAt(Offset(.5f, .2f)); settle()
+        assertFalse("one tap closes the sheet", shown(sheet))
+        assertFalse("and lets go of the word", shown(end))
+    }
+
+    /** Page keys work as before beside the sheet that came up by itself. */
+    @Test fun aPageKeyTurnsThePageWithAWordSelected() {
+        val pages = stops(1)
+        finger(Offset(.5f, .85f)) { pause(LongPress) }
+        waitFor("the sheet") { shown(app.getString(R.string.search_in_book)) }
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) instrumentation.runOnMainSync { activity.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_PAGE_DOWN)) }
+        settle()
+        assertEquals(pages[1], position())
+    }
+
+    /** The second word is looked up while its finger is still down: the sheet is already open. */
+    @Test fun everyWordLookedUpIsARecentLookup() {
+        val store = app.settings.dictionaries
+        waitFor("the dictionaries") { !store.busy.value }
+        store.add(Uri.fromFile(File(app.cacheDir, "select-words.zip").also(::writeDictionary)))
+        waitFor("the test dictionary") { store.installed.value.any { it.dictionary.name == Title } }
+        val installed = store.installed.value.single { it.dictionary.name == Title }
+        fun recent() = store.history.recent.value.filter { it.dictionaryId == installed.id }
+        try {
+            finger(Offset(.5f, .3f)) { pause(LongPress) }
+            waitFor("the first word") { recent().size == 1 }
+            finger(Offset(.2f, .4f)) { pause(3 * LongPress) }
+            assertEquals(2, recent().size)
+        } finally {
+            instrumentation.runOnMainSync { recent().forEach(store.history::remove) }
+            store.remove(installed.dictionary)
+            waitFor("the test dictionary to go") { !store.busy.value }
+        }
     }
 
     private fun act(handle: String, label: Int) {
@@ -212,7 +273,7 @@ class SelectAcrossPagesTest {
 
     private fun find(description: String): AccessibilityNodeInfo? {
         fun search(node: AccessibilityNodeInfo): AccessibilityNodeInfo? =
-            if (node.contentDescription?.toString() == description) node
+            if (node.contentDescription?.toString() == description || node.text?.toString() == description) node
             else (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let(::search) }
         return instrumentation.uiAutomation.rootInActiveWindow?.let(::search)?.takeIf { it.refresh() && it.isVisibleToUser }
     }
@@ -237,11 +298,15 @@ class SelectAcrossPagesTest {
     }
 
     private fun highlight(): Highlight {
-        // Compose reports a button's description as a child of the button.
-        val label = node(app.getString(R.string.highlight_color, app.getString(R.string.color_yellow)))
-        assertTrue(generateSequence(label) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        press(app.getString(R.string.highlight))
         waitFor("the highlight to be saved") { highlights().isNotEmpty() }
         return saved()
+    }
+
+    private fun press(label: String) {
+        // Compose reports a button's label as a child of the button.
+        waitFor(label) { shown(label) }
+        assertTrue(generateSequence(find(label)!!) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
 
     private fun highlights() = AnnotationStore(File(app.filesDir, "annotations/${book()!!.id}.json")).highlights.value
@@ -265,9 +330,11 @@ class SelectAcrossPagesTest {
         settle()
     }
 
-    private fun tap(x: Float) {
+    private fun tap(x: Float) = touchAt(Offset(x, .5f))
+
+    private fun touchAt(at: Offset) {
         val down = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) touch(down, action, Offset(x, .5f))
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) touch(down, action, at)
     }
 
     private fun touch(down: Long, action: Int, at: Offset) = instrumentation.runOnMainSync {
@@ -291,6 +358,16 @@ class SelectAcrossPagesTest {
 
     private fun settle() = SystemClock.sleep(900)
 
+    /** A StarDict dictionary of the book's words. */
+    private fun writeDictionary(file: File) = ZipOutputStream(file.outputStream()).use { zip ->
+        fun entry(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
+        val words = Sentence.lowercase().split(Regex("\\W+")).filter(String::isNotEmpty).toSet()
+        val index = ByteArrayOutputStream().also { out -> DataOutputStream(out).run { words.forEach { write("$it\u0000".toByteArray()); writeInt(0); writeInt(4) } } }.toByteArray()
+        entry("words.ifo", "StarDict's dict ifo file\nversion=3.0.0\nbookname=$Title\nwordcount=${words.size}\nidxfilesize=${index.size}\nsametypesequence=m\n".toByteArray())
+        entry("words.idx", index)
+        entry("words.dict", "word".toByteArray())
+    }
+
     private fun writeEpub(file: File, cover: Boolean, paragraphs: (Int) -> Int) = ZipOutputStream(file.outputStream()).use { zip ->
         // A fixed time, so writing the same book again keeps its id.
         fun entry(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name).apply { time = 1_000_000_000_000 }); zip.write(bytes); zip.closeEntry() }
@@ -304,7 +381,7 @@ class SelectAcrossPagesTest {
                 """<item id="picture" href="picture.png" media-type="image/png"/>""" + chapters.joinToString("") { """<item id="c$it" href="c$it.xhtml" media-type="application/xhtml+xml"/>""" } +
                 "</manifest><spine>" + chapters.joinToString("") { """<itemref idref="c$it"/>""" } + "</spine></package>",
         )
-        val paragraph = "<p>" + "The harbour was quiet that morning and the boats lay still against the wall. ".repeat(12) + "</p>"
+        val paragraph = "<p>" + Sentence.repeat(12) + "</p>"
         val picture = ByteArrayOutputStream().also { Bitmap.createBitmap(300, 450, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }.compress(Bitmap.CompressFormat.PNG, 100, it) }
         entry("picture.png", picture.toByteArray())
         chapters.forEach {
@@ -315,6 +392,7 @@ class SelectAcrossPagesTest {
 
     private companion object {
         const val Title = "Select across pages"
+        const val Sentence = "The harbour was quiet that morning and the boats lay still against the wall. "
         const val LongPress = 700L
         const val Hold = 1100L
         val Middle = Offset(.5f, .5f)
