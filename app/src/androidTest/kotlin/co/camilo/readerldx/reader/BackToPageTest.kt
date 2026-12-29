@@ -3,6 +3,7 @@ package co.camilo.readerldx.reader
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -22,6 +23,8 @@ import co.camilo.readerldx.App
 import co.camilo.readerldx.MainActivity
 import co.camilo.readerldx.R
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.After
@@ -79,6 +82,33 @@ class BackToPageTest {
         tapMiddle()
         waitFor("the chip to return with the controls") { onPage(far) && chip(2) != null }
         back(to = 2, leaves = far)
+    }
+
+    /** Leaving, the chip still says where it led; it must not empty first. */
+    @Test fun theDismissedChipKeepsItsLabelWhileItLeaves() {
+        jumpToEnd()
+        SystemClock.sleep(500)
+        val back = app.getString(R.string.reader_back_to_page, 2)
+        val dismiss = app.getString(R.string.dismiss)
+        // Every frame from the tap until the chip is gone: whether its close button and its label are there.
+        val frames = mutableListOf<Pair<Boolean, Boolean>>()
+        val gone = CountDownLatch(1)
+        val everyFrame = object : Choreographer.FrameCallback {
+            override fun doFrame(time: Long) {
+                val close = findNow { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(dismiss) == true } != null
+                frames += close to (findNow { n -> n.texts().any { it == back } } != null)
+                if (close) Choreographer.getInstance().postFrameCallback(this) else gone.countDown()
+            }
+        }
+        val close = checkNotNull(described(R.string.dismiss))
+        instrumentation.runOnMainSync {
+            close.config[SemanticsActions.OnClick].action!!()
+            Choreographer.getInstance().postFrameCallback(everyFrame)
+        }
+        assertTrue("the chip leaves", gone.await(10, TimeUnit.SECONDS))
+        val leaving = frames.dropLast(1)
+        assertTrue("the chip takes a few frames to leave: $frames", leaving.size > 2)
+        assertTrue("the label stays until the chip is gone: $frames", leaving.all { it.second })
     }
 
     /** Without the controls, a search jump keeps its previous and next, but not the way back. */
@@ -179,12 +209,17 @@ class BackToPageTest {
     private fun SemanticsNode.texts() = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
 
     private fun find(match: (SemanticsNode) -> Boolean): SemanticsNode? {
+        var found: SemanticsNode? = null
+        instrumentation.runOnMainSync { found = findNow(match) }
+        return found
+    }
+
+    /** On the main thread. */
+    private fun findNow(match: (SemanticsNode) -> Boolean): SemanticsNode? {
         fun SemanticsNode.search(): SemanticsNode? = if (match(this)) this else children.firstNotNullOfOrNull { it.search() }
         fun View.search(): SemanticsNode? =
             (this as? RootForTest)?.semanticsOwner?.rootSemanticsNode?.search() ?: (this as? ViewGroup)?.children?.firstNotNullOfOrNull { it.search() }
-        var found: SemanticsNode? = null
-        instrumentation.runOnMainSync { found = activity.window.decorView.search() }
-        return found
+        return activity.window.decorView.search()
     }
 
     private fun press(keyCode: Int) {
