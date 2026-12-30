@@ -124,13 +124,16 @@ private val BookmarkCorner = 56.dp
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpened: () -> Unit, onClose: () -> Unit) {
+fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as App
     // The controller's work ends with its book, also when the same one is opened again over itself.
     val scope = key(book) { rememberCoroutineScope() }
     val controller = remember(book) { ReaderController(context, book, app.settings, app.store, scope) }
-    val theme = ReaderTheme.resolve(app.settings.readerTheme, systemDark)
+    // Read out here, where the scheme is still the app's own.
+    val appColors = MaterialTheme.colorScheme
+    val appPage = remember(appColors, appDark) { ReaderTheme.fromApp(appColors, appDark) }
+    val theme = ReaderTheme.resolve(app.settings.readerTheme, appPage)
 
     // A font-scale or theme change recreates the activity: the Aa sheet and the open pane come back as they were.
     var dictionary by rememberSaveable { mutableStateOf<List<String>?>(null) }
@@ -209,7 +212,7 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpe
     ReaderLdxTheme(
         darkTheme = theme.dark,
         dynamicColor = app.settings.dynamicColor,
-        adapt = theme::chrome,
+        adapt = theme.chrome,
     ) {
         // The dictionary arrives over the book like a deeper screen. The book stays composed underneath, so Back
         // returns to it exactly as it was, Look up sheet and all, without laying it out or looking up again.
@@ -218,7 +221,7 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpe
         if (request != null) shown = request
         Box(Modifier.fillMaxSize()) {
             Box(if (request != null) Modifier.clearAndSetSemantics {} else Modifier) {
-                CompositionLocalProvider(LocalCovered provides (request != null)) {
+                CompositionLocalProvider(LocalCovered provides (request != null), LocalAppPage provides appPage) {
                     when (controller.pane) {
                         ReaderPane.Page -> ReadingPage(controller, theme, onClose) { name, word -> dictionary = listOf(name, word) }
                         ReaderPane.Contents -> ContentsPane(controller)

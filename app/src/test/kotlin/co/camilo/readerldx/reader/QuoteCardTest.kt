@@ -223,7 +223,7 @@ class QuoteCardTest {
     }
 
     @Test fun `the card is drawn in the page's colors`() {
-        for (theme in ReaderTheme.entries) {
+        for (theme in ReaderTheme.Fixed) {
             val card = card(short, theme = theme, color = HighlightColor.Blue)
             val l = card.layout()!!
             val bitmap = draw("theme-${theme.name.lowercase()}", card)
