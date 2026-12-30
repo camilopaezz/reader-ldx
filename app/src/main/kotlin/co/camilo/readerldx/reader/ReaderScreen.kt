@@ -89,7 +89,6 @@ import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.LocalCovered
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
-import co.camilo.readerldx.ui.theme.SepiaColors
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -206,12 +205,11 @@ fun ReaderScreen(book: OpenBook, systemDark: Boolean, pageKeys: Flow<Int>, onOpe
         }
     }
 
-    // Chrome follows the page: light scheme on light pages, dark on black (override 1). Sepia has its own
-    // scheme built from the paper, so cool wallpaper colors don't sit on a warm page.
+    // Chrome follows the page: every page color has surfaces built from its own paper (overrides 1 and 10).
     ReaderLdxTheme(
         darkTheme = theme.dark,
         dynamicColor = app.settings.dynamicColor,
-        colorScheme = if (theme == ReaderTheme.Sepia) SepiaColors else null,
+        adapt = theme::chrome,
     ) {
         // The dictionary arrives over the book like a deeper screen. The book stays composed underneath, so Back
         // returns to it exactly as it was, Look up sheet and all, without laying it out or looking up again.

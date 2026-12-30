@@ -380,7 +380,7 @@ private fun ProgressPanel(controller: ReaderController, currentPage: Int, pageCo
                         }
                         // The chapter under the thumb, as a bar beneath the track: where it starts and ends.
                         val from = chapterStarts.getOrNull(chapter) ?: return@Canvas
-                        val to = chapterStarts.getOrNull(chapter + 1) ?: (last + 1)
+                        val to = chapterStarts.getOrNull(chapter + 1) ?: last
                         val bar = 3.dp.toPx()
                         drawRoundRect(
                             colors.activeTrackColor,
