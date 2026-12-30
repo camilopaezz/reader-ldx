@@ -58,7 +58,7 @@ internal val SepiaColors = lightColorScheme(
     surfaceContainerHighest = Color(0xFFDACCAA),
     inverseSurface = Color(0xFF3B3223), inverseOnSurface = Color(0xFFF7F0DF), inversePrimary = Color(0xFFDEC38A),
     outline = Color(0xFF7F7058), outlineVariant = Color(0xFFBFAF8C),
-    error = Color(0xFFBA1A1A), onError = Color.White,
+    error = Color(0xFFA51515), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
 )
 
@@ -78,7 +78,7 @@ internal val GreenColors = lightColorScheme(
     surfaceContainerHighest = Color(0xFFB5CFB4),
     inverseSurface = Color(0xFF263528), inverseOnSurface = Color(0xFFDBECDA), inversePrimary = Color(0xFF9BD0A1),
     outline = Color(0xFF5F7261), outlineVariant = Color(0xFF93AD94),
-    error = Color(0xFFBA1A1A), onError = Color.White,
+    error = Color(0xFFA51515), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
 )
 
