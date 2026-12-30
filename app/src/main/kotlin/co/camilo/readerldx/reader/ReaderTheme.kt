@@ -1,12 +1,18 @@
 package co.camilo.readerldx.reader
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import co.camilo.readerldx.book.HighlightColor
 import co.camilo.readerldx.book.ReaderThemeChoice
+import co.camilo.readerldx.ui.theme.GreenColors
+import co.camilo.readerldx.ui.theme.SepiaColors
+import co.camilo.readerldx.ui.theme.onBlackPage
+import co.camilo.readerldx.ui.theme.onGrayPage
+import co.camilo.readerldx.ui.theme.onWhitePage
 
 /**
- * Page colors (override 1 in docs/android-design.md): data colors defined once here. The chrome uses the
- * app color scheme in light or dark to match [dark].
+ * Page colors (override 1 in docs/android-design.md): data colors defined once here. The chrome's
+ * color scheme follows the page too: see [chrome].
  */
 enum class ReaderTheme(val label: String, val background: Color, val text: Color, val dark: Boolean) {
     White("White", Color(0xFFFFFFFF), Color(0xFF1C1B1A), false),
@@ -15,6 +21,18 @@ enum class ReaderTheme(val label: String, val background: Color, val text: Color
     /** Dark without the glare of white on pure black, for dim rooms that aren't pitch dark. */
     Gray("Gray", Color(0xFF222222), Color(0xFFD9D6D0), true),
     Black("Black", Color(0xFF000000), Color(0xFFD4D2CE), true);
+
+    /**
+     * The chrome's colors on this page (override 10), given the [app]'s scheme in light or dark to match [dark].
+     * Tinted papers have a whole scheme of their own; neutral ones keep the app's accents, Material You included.
+     */
+    fun chrome(app: ColorScheme): ColorScheme = when (this) {
+        White -> app.onWhitePage()
+        Sepia -> SepiaColors
+        Green -> GreenColors
+        Gray -> app.onGrayPage()
+        Black -> app.onBlackPage()
+    }
 
     val rule get() = text.copy(alpha = .3f)
     /** Link text, note calls above all: a quiet blue that keeps its contrast on every page color. */
