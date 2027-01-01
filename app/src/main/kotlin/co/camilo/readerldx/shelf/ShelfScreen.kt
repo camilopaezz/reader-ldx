@@ -68,6 +68,8 @@ import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.floatingBottomPadding
 import co.camilo.readerldx.ui.common.floatingHeaderPadding
 import co.camilo.readerldx.ui.common.segmentedRowShape
+import co.camilo.readerldx.update.UpdateNotice
+import co.camilo.readerldx.update.Updates
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,6 +80,7 @@ private val DockClearance = 52.dp + 32.dp
 @Composable
 fun ShelfScreen(
     books: List<StoredBook>,
+    updates: Updates,
     snackbar: SnackbarHostState,
     onOpen: (StoredBook) -> Unit,
     onRemove: (StoredBook) -> Unit,
@@ -125,6 +128,7 @@ fun ShelfScreen(
             item {
                 Text(stringResource(R.string.shelf_title), style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(bottom = 24.dp))
             }
+            item { UpdateNotice(updates) }
             if (books.isEmpty()) item {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
                     Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

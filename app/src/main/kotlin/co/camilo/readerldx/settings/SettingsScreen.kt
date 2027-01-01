@@ -54,12 +54,14 @@ import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.SegmentedRow
 import co.camilo.readerldx.ui.common.SegmentedSectionLabel
 import co.camilo.readerldx.ui.theme.LumbreFont
+import co.camilo.readerldx.update.UpdateSettings
+import co.camilo.readerldx.update.Updates
 
 private data class Toggle(val title: String, val supporting: String?, val value: Boolean, val onChange: (Boolean) -> Unit)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
+fun SettingsScreen(settings: Settings, updates: Updates, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val list = rememberLazyListState()
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
@@ -107,6 +109,7 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                 ToggleGroup(listOf(Toggle(stringResource(R.string.wikipedia), stringResource(R.string.wikipedia_body), settings.wikipedia, settings::updateWikipedia)))
             }
             item { Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) { AskAiGroup(settings) } }
+            item { Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) { UpdateSettings(updates) } }
             item {
                 SegmentedSectionLabel(stringResource(R.string.about))
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {

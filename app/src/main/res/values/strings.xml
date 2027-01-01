@@ -234,7 +234,7 @@
     <string name="volume_keys">Turn pages with volume keys</string>
     <string name="volume_keys_body">Volume down goes forward, volume up goes back</string>
     <string name="animate_page_turns">Animate page turns</string>
-    <string name="wikipedia_body">Shows the Wikipedia summary in Look up. The app goes online only for this, and only when you look something up.</string>
+    <string name="wikipedia_body">Shows the Wikipedia summary in Look up. Goes online only when you look something up.</string>
     <string name="about">About</string>
     <string name="speak">Read aloud</string>
     <string name="search_in_book">Search in this book</string>

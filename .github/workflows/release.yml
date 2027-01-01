@@ -55,7 +55,7 @@ jobs:
           config.chmod(0o600)
           PY
       - name: Test, lint, and build release
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+        run: ./gradlew --no-daemon :app:testGithubDebugUnitTest :app:lintGithubRelease :app:assembleGithubRelease
       - name: Verify and package APK
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -63,16 +63,16 @@ jobs:
           python3 - <<'PY'
           import os, re
           from pathlib import Path
-          config = Path('app/build/generated/source/buildConfig/release/co/camilo/readerldx/BuildConfig.java').read_text()
+          config = Path('app/build/generated/source/buildConfig/github/release/co/camilo/readerldx/BuildConfig.java').read_text()
           assert 'DEBUG = false' in config
           version = re.search(r'VERSION_NAME = "([^"]+)"', config).group(1)
           tag = os.environ['RELEASE_TAG']
           assert tag == 'v' + version, f'Tag {tag} does not match versionName {version}'
           assert Path(f'docs/releases/{tag}.md').is_file(), f'Missing docs/releases/{tag}.md'
           PY
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/github/release/app-github-release.apk
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/lumbre-${RELEASE_TAG}.apk"
+          cp app/build/outputs/apk/github/release/app-github-release.apk "dist/lumbre-${RELEASE_TAG}.apk"
           cd dist
           sha256sum *.apk > SHA256SUMS.txt
       - name: Upload signed artifact
