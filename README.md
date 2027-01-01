@@ -2,7 +2,7 @@
 
 # Lumbre
 
-An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. Browse and download from your own library server over OPDS (Kavita, Komga, Calibre-Web, calibre, BookLore, Jellyfin with its OPDS plugin). No store, no account, no analytics; the app goes online only to reach servers you add and for the opt-in Wikipedia summary.
+An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. Browse and download from your own Jellyfin, or from any server that speaks OPDS (Kavita, Komga, Calibre-Web, calibre, BookLore). No store, no account, no analytics; the app goes online only to reach servers you add and for the opt-in Wikipedia summary.
 
 ## Features
 
@@ -13,7 +13,9 @@ An open source Android reader for DRM-free EPUBs, built around the reading exper
 - Contents, bookmarks, highlights in four colors, notes, and a notebook you can filter and export as Markdown; share any quote as text or as an image card.
 - Search the whole book. Look up words offline with imported StarDict dictionaries, in another app, or on Wikipedia.
 - Volume-key page turns, orientation lock, keep screen on.
+- Jellyfin libraries: enter your server's address and sign in; no plugin needed to browse, search and download.
 - Remote libraries: add any OPDS 1.x or 2.0 catalog, browse its folders and groups, search, and download EPUBs into the app. Basic and Digest sign-in; passwords are encrypted with the Android Keystore.
+- Reading position sync through your own Jellyfin, with the [Lumbre Sync plugin](jellyfin-plugin/README.md): open a book where you left it on another device.
 
 The scope and what comes next are in [docs/mvp.md](docs/mvp.md); the UI system and its overrides in [docs/android-design.md](docs/android-design.md).
 

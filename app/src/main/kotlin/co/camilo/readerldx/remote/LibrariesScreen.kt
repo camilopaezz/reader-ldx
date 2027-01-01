@@ -131,7 +131,7 @@ fun LibrariesScreen(
     DisposableEffect(editing) { onDispose { check.job?.cancel() } }
 
     /**
-     * Checks that the address answers with a catalog, then saves. A server that wants a sign-in the form doesn't
+     * Checks that the address answers with a catalog, or is a Jellyfin, then saves. A server that wants a sign-in the form doesn't
      * show yet opens the sign-in rows instead of failing: the address alone is enough for public catalogs.
      */
     fun connect() {
@@ -140,13 +140,20 @@ fun LibrariesScreen(
         val existing = servers.get(id)
         val address = normalizeAddress(form.url) ?: run { form.error = badAddress; return }
         form.url = address
-        val server = Server(existing?.id ?: servers.newId(), form.name.trim(), address, form.username.trim(), form.password)
         form.connecting = true
         form.error = null
         check.job = scope.launch {
-            runCatching { remote.feed(server, address, refresh = true) }
-                .onSuccess { feed ->
-                    val saved = server.copy(name = server.name.ifEmpty { feed.title.ifBlank { server.host } })
+            runCatching {
+                val jellyfin = remote.findJellyfin(address)
+                val server = Server(
+                    existing?.id ?: servers.newId(), form.name.trim(), jellyfin?.url ?: address, form.username.trim(), form.password,
+                    if (jellyfin != null) ServerKind.Jellyfin else ServerKind.Opds,
+                )
+                val title = remote.feed(server, server.url, refresh = true).title
+                server.copy(name = server.name.ifEmpty { (jellyfin?.name ?: title).ifBlank { server.host } })
+            }
+                .onSuccess { saved ->
+                    if (saved.kind == ServerKind.Jellyfin) remote.inheritDownloads(saved, servers.servers)
                     servers.save(saved)
                     remote.forget(saved.id)
                     editing = null
@@ -209,7 +216,7 @@ fun LibrariesScreen(
             }
             itemsIndexed(all, key = { _, s -> s.id }) { i, server ->
                 SegmentedRow(
-                    i, all.size, server.name, modifier = listItemMotion(), supporting = server.host, icon = Icons.Outlined.LocalLibrary,
+                    i, all.size, server.name, modifier = listItemMotion(), supporting = if (server.kind == ServerKind.Jellyfin) stringResource(R.string.library_jellyfin_at, server.host) else server.host, icon = Icons.Outlined.LocalLibrary,
                     rowModifier = Modifier.clickable(role = Role.Button) { onOpen(server) },
                     trailing = {
                         OverflowMenu(stringResource(R.string.more_for, server.name), listOf(
@@ -376,10 +383,12 @@ internal fun remoteErrorText(): (Throwable) -> String {
     val unauthorized = stringResource(R.string.error_unauthorized)
     val network = stringResource(R.string.error_network)
     val notCatalog = stringResource(R.string.error_not_catalog)
+    val forbidden = stringResource(R.string.error_forbidden)
     val resources = LocalResources.current
     return { e ->
         when (e) {
             is RemoteError.Unauthorized -> unauthorized
+            is RemoteError.Forbidden -> forbidden
             is RemoteError.Network -> network
             is RemoteError.Http -> resources.getString(R.string.error_http, e.code)
             else -> notCatalog

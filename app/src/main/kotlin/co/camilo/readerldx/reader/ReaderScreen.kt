@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import co.camilo.readerldx.App
 import co.camilo.readerldx.book.OpenBook
 import co.camilo.readerldx.book.Orientation
@@ -94,6 +95,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** Page turns never overshoot (override 4 in docs/android-design.md). */
 val PageTurnSpec = MotionScheme.standard().fastSpatialSpec<Float>()
@@ -188,6 +190,15 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened
         snapshotFlow { controller.opened || controller.pane != ReaderPane.Page || dictionary != null || controller.layout?.flat?.isEmpty() == true }.first { it }
         controller.opened = true
         latestOnOpened()
+    }
+
+    // Where another device left off, each time the book comes to the front; where this one did, each time it leaves.
+    LifecycleStartEffect(controller) {
+        val catchingUp = scope.launch { controller.catchUp(app.sync) }
+        onStopOrDispose {
+            catchingUp.cancel()
+            app.sync.push()
+        }
     }
 
     WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)

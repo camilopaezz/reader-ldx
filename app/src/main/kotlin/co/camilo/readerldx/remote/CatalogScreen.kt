@@ -74,7 +74,10 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,7 +126,7 @@ private sealed interface Load {
 }
 
 /**
- * Browses one server's catalog: folders push onto a stack (Back pops), books open a sheet that downloads
+ * Browses one server's catalog, OPDS or Jellyfin: folders push onto a stack (Back pops), books open a sheet that downloads
  * the EPUB into the library and opens it.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -210,7 +213,10 @@ fun CatalogScreen(
     var alive by remember { mutableStateOf(true) }
     DisposableEffect(Unit) { onDispose { alive = false } }
     val latestSelected by rememberUpdatedState(selectedId)
+    // Why the last download failed, with its book's id.
+    var failure by remember { mutableStateOf<Pair<String, String>?>(null) }
     fun download(publication: Publication) {
+        failure = null
         remote.download(server, publication) { result ->
             downloadedVersion++
             if (!alive) return@download
@@ -222,7 +228,9 @@ fun CatalogScreen(
                     if (r == SnackbarResult.ActionPerformed) onOpenBook(file)
                 }
             }.onFailure { e ->
-                scope.launch { snackbar.showSnackbar(resources.getString(R.string.download_failed, publication.title, errorText(e))) }
+                val reason = resources.getString(R.string.download_failed, publication.title, errorText(e))
+                // The book's sheet would cover a snackbar, so it says it itself.
+                if (latestSelected == publication.id) failure = publication.id to reason else scope.launch { snackbar.showSnackbar(reason) }
             }
         }
     }
@@ -259,7 +267,7 @@ fun CatalogScreen(
         GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         GlassSheet(selected != null, onDismiss = { selectedId = null }, dismissLabel = stringResource(R.string.close)) {
             if (selected != null) key(selected.id, downloadedVersion) {
-                PublicationSheet(server, selected, remote, onDownload = { download(selected) }, onRead = { file -> selectedId = null; onOpenBook(file) })
+                PublicationSheet(server, selected, remote, failure?.takeIf { it.first == selected.id }?.second, onDownload = { download(selected) }, onRead = { file -> selectedId = null; onOpenBook(file) })
             }
         }
     }) {
@@ -370,7 +378,7 @@ private fun PublicationRow(server: Server, publication: Publication, remote: Rem
 
 /** The book's cover, title, authors and summary, with the one action that fits: download, cancel, or read. */
 @Composable
-private fun PublicationSheet(server: Server, publication: Publication, remote: RemoteLibrary, onDownload: () -> Unit, onRead: (File) -> Unit) {
+private fun PublicationSheet(server: Server, publication: Publication, remote: RemoteLibrary, failure: String?, onDownload: () -> Unit, onRead: (File) -> Unit) {
     val download = remote.downloads[remote.key(server, publication)]
     val file = remember(publication.id) { remote.downloaded(server, publication) }
     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -411,6 +419,7 @@ private fun PublicationSheet(server: Server, publication: Publication, remote: R
                 )
             }
         } }
+        if (failure != null && action == SheetAction.Download) Text(failure, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         val summary = remember(publication.summary) { publication.summary?.let(Opds::plainText)?.takeIf { it.isNotBlank() } }
         if (summary != null) Text(summary, style = MaterialTheme.typography.bodyMedium)
     }

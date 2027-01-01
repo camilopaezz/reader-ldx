@@ -16,8 +16,11 @@ import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A library server the reader added: an OPDS catalog address and how to sign in to it. */
-data class Server(val id: String, val name: String, val url: String, val username: String, val password: String) {
+/** How a library is browsed: through an OPDS catalog, or a Jellyfin's own API. */
+enum class ServerKind { Opds, Jellyfin }
+
+/** A library server the reader added: the address of its catalog, or of a Jellyfin, and how to sign in to it. */
+data class Server(val id: String, val name: String, val url: String, val username: String, val password: String, val kind: ServerKind = ServerKind.Opds) {
     val credentials get() = Credentials(username, password, runCatching { java.net.URL(url).host }.getOrDefault(""))
     val host: String get() = runCatching { java.net.URL(url).let { if (it.port > 0) "${it.host}:${it.port}" else it.host } }.getOrDefault(url)
 }
@@ -51,7 +54,7 @@ class ServerStore(context: Context) {
     private fun persist() {
         val array = JSONArray()
         servers.forEach { s ->
-            array.put(JSONObject().put("id", s.id).put("name", s.name).put("url", s.url).put("username", s.username)
+            array.put(JSONObject().put("id", s.id).put("name", s.name).put("url", s.url).put("username", s.username).put("kind", s.kind.name)
                 .put("password", if (s.password.isEmpty()) "" else runCatching { encrypt(s.password) }.getOrDefault("")))
         }
         prefs.edit().putString("servers", array.toString()).apply()
@@ -63,7 +66,9 @@ class ServerStore(context: Context) {
             val o = array.getJSONObject(i)
             val secret = o.optString("password")
             Server(o.getString("id"), o.optString("name"), o.getString("url"), o.optString("username"),
-                if (secret.isEmpty()) "" else runCatching { decrypt(secret) }.getOrDefault(""))
+                if (secret.isEmpty()) "" else runCatching { decrypt(secret) }.getOrDefault(""),
+                // Libraries saved before there were kinds are all OPDS.
+                ServerKind.entries.firstOrNull { it.name == o.optString("kind") } ?: ServerKind.Opds)
         }
     }.getOrDefault(emptyList())
 

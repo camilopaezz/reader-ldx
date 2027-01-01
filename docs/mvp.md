@@ -63,7 +63,7 @@ The reader is the product. Everything else exists only to get a book open and ba
 
 1. Full library: cover grid, "Continue reading" hero, sort, search, book details, collections.
 2. Continuous scroll mode; publisher-embedded fonts.
-3. Position and annotation sync: KOReader sync server (kosync) protocol, then WebDAV / Calibre content server. This is our answer to cross-device sync without an Amazon-style cloud.
+3. Annotation sync over the Jellyfin plugin, and position sync with other servers (positions sync with Jellyfin, below): KOReader sync server (kosync) protocol, then WebDAV / Calibre content server. This is our answer to cross-device sync without an Amazon-style cloud.
 4. Tags. (OPDS catalog browsing shipped as Remote libraries, below.)
 5. "Page flip" peek view that browses without losing position.
 6. PDF and comics (CBZ); fixed-layout EPUB.
@@ -76,25 +76,29 @@ Never: a store, DRM removal, accounts, X-Ray/Word Wise clones that depend on pro
 
 ## Remote libraries (after the MVP)
 
-Read from a server you run. One protocol covers nearly every self-hosted book server: **OPDS** (1.x Atom and 2.0 JSON).
+Read from a server you run. **Jellyfin** is browsed through its own API. One protocol covers nearly every other self-hosted book server: **OPDS** (1.x Atom and 2.0 JSON).
 
-| Server | Catalog address |
+| Server | Address |
 | --- | --- |
 | Kavita | the OPDS URL from Settings → 3rd party clients (holds an API key; no username) |
 | Komga | `…/opds/v2/catalog` (or `/opds/v1.2/catalog`), Komga email and password |
 | Calibre-Web, Calibre-Web Automated | `…/opds`, Basic sign-in |
 | calibre content server | `…/opds`, Digest sign-in over http |
 | BookLore / Grimmory | `…/api/v1/opds`, OPDS credentials from its settings |
-| Jellyfin | `…/opds` with the OPDS plugin (official repo for 10.11; community fork for 12.x), Jellyfin login |
+| Jellyfin | the server's own address, such as `http://192.168.1.10:8096`, Jellyfin login. `…/opds` works too where the OPDS plugin is installed |
 | Public catalogs | Project Gutenberg (one-tap add), any other OPDS feed |
 
-Jellyfin 12 has no built-in OPDS; a native Jellyfin client would be the fallback if the plugin falls behind. Audiobookshelf has OPDS only through third-party add-ons.
+Audiobookshelf has OPDS only through third-party add-ons.
 
 **What it does:** add a server (address, username, password, optional name; Connect checks the address answers with a catalog). Browse folders (navigation feeds) and OPDS 2 groups, page through long lists, search (OpenSearch descriptions and OPDS 2 templates), open a book's sheet (cover, authors, edition, summary) and download its EPUB. Downloads go into the same content-hash library as imported files, so a book downloaded twice or also imported is one book. Catalog entries already on the device are marked. Non-EPUB files are listed with their format but can't be opened yet.
 
 **How:** `remote/Opds.kt` parses both OPDS versions into one model (own parser on Jsoup and org.json rather than `readium-opds`, which mislabels folders whose first link is a thumbnail, and so the parser runs in JVM unit tests). `remote/Http.kt` is a small `HttpURLConnection` client: Basic auth up front, Digest on challenge, redirects followed by hand so credentials stay with the host the reader typed. `remote/Servers.kt` keeps servers in SharedPreferences with passwords encrypted under an Android Keystore AES-GCM key (a restored backup keeps the servers and asks for passwords again). `remote/RemoteLibrary.kt` caches feeds and covers and runs downloads in an app-wide scope so they survive leaving the screen. Cleartext http is allowed because home servers rarely have certificates; the editor warns when a password would cross the network unencrypted.
 
-**Next:** reading-position sync. Komga's OPDS 2 feed links a Readium progression endpoint per book, the Jellyfin OPDS fork speaks OPDS Progression 1.0, and BookLore and Kavita speak the KOReader sync protocol (item 3 above).
+**Jellyfin:** an address without `opds` in it is first asked whether it is a Jellyfin (`/System/Info/Public`, no password). `remote/JellyfinClient.kt` signs in and keeps the token in memory; `remote/JellyfinCatalog.kt` turns Jellyfin's answers into the same `Feed`s OPDS gives, so one screen shows both: continue reading, libraries, authors, recently added, and search by title or author. Tested with Jellyfin 12. Book ids match the OPDS plugin's, so a library switched from `…/opds`, or added next to it with the same username, still knows what was downloaded.
+
+**Position sync:** books downloaded from a Jellyfin with the [Lumbre Sync plugin](../jellyfin-plugin/README.md) keep their place across devices (`sync/`). The newest position wins; only turning pages dates one, so opening a book on a stale device changes nothing. The app asks for a newer position each time the book comes to the front and jumps there, with "back to page N" and the controls showing; it sends its own when the book leaves the screen, and a network-bound job sends what couldn't go. A position travels as chapter, block and character with the text it starts at: if that text isn't there it is searched for in the chapter, and failing that the percentage decides. Percentages count text, not pages, so they agree between screens.
+
+**Next:** position sync with other servers. Komga's OPDS 2 feed links a Readium progression endpoint per book, the Jellyfin OPDS fork speaks OPDS Progression 1.0, and BookLore and Kavita speak the KOReader sync protocol (item 3 above).
 
 ## Technical baseline
 

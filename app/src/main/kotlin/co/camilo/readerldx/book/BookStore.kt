@@ -31,16 +31,19 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
 /** A book on disk plus what we remember about it. */
 data class StoredBook(val id: String, val file: File, val title: String, val author: String?, val progression: Double?, val lastOpened: Long, val cover: File?)
 
-/** Where the reader is: the first block and character on screen, plus overall progress for the shelf. */
-data class ReadingPosition(val anchor: Anchor, val progression: Double) {
+/**
+ * Where the reader is: the first block and character on screen, plus overall progress for the shelf. [href] is the
+ * chapter's file and [text] the first words there, so another device can find the place in its own copy.
+ */
+data class ReadingPosition(val anchor: Anchor, val progression: Double, val href: String? = null, val text: String? = null) {
     fun toJson(): String = JSONObject()
         .put("chapter", anchor.chapter).put("block", anchor.block).put("char", anchor.char)
-        .put("progression", progression).toString()
+        .put("progression", progression).putOpt("href", href).putOpt("text", text).toString()
 
     companion object {
         fun fromJson(json: String): ReadingPosition? = runCatching {
             val o = JSONObject(json)
-            ReadingPosition(Anchor(o.getInt("chapter"), o.getInt("block"), o.getInt("char")), o.getDouble("progression"))
+            ReadingPosition(Anchor(o.getInt("chapter"), o.getInt("block"), o.getInt("char")), o.getDouble("progression"), o.optString("href").ifEmpty { null }, o.optString("text").ifEmpty { null })
         }.getOrNull()
     }
 }
@@ -121,8 +124,10 @@ class BookStore(private val context: Context) {
         val title = publication.metadata.title ?: prefs.getString("name.$id", null) ?: file.name
         val author = publication.metadata.authors.firstOrNull()?.name
         val now = System.currentTimeMillis()
+        val position = position(id)
+        // Positions weren't dated before there was sync: the last opening is the closest there is.
+        if (!prefs.contains("moved.$id") && position != null && position.anchor != Start) prefs.edit().putLong("moved.$id", prefs.getLong("opened.$id", 0L)).apply()
         prefs.edit().putString("title.$id", title).putString("author.$id", author).putLong("opened.$id", now).apply()
-        val position = prefs.getString("position.$id", null)?.let(ReadingPosition::fromJson)
         val cover = File(context.filesDir, "covers/$id.png")
         val savingCover = if (cover.exists()) null else background.launch { runCatching { saveCover(publication, cover) } }
         // Layouts were JSON up to 1.0.0-beta.1.
@@ -161,9 +166,28 @@ class BookStore(private val context: Context) {
         }
     }
 
+    fun position(id: String): ReadingPosition? = prefs.getString("position.$id", null)?.let(ReadingPosition::fromJson)
+
+    /** Saves where the reader is. Only a change of place dates it: opening a book must not make its old place the newest. */
     fun savePosition(id: String, position: ReadingPosition) {
-        prefs.edit().putString("position.$id", position.toJson()).apply()
+        val moved = position.anchor != (position(id)?.anchor ?: Start)
+        prefs.edit().putString("position.$id", position.toJson()).apply { if (moved) putLong("moved.$id", System.currentTimeMillis()) }.apply()
     }
+
+    /** Takes over a position another device reached at [moved]. */
+    fun adoptPosition(id: String, position: ReadingPosition, moved: Long) {
+        prefs.edit().putString("position.$id", position.toJson()).putLong("moved.$id", moved).putLong("synced.$id", moved).apply()
+    }
+
+    /** When the reader last changed place in the book; 0 if never. */
+    fun moved(id: String): Long = prefs.getLong("moved.$id", 0L)
+
+    /** The position reached at [moved] is on the server. */
+    fun setSynced(id: String, moved: Long) = prefs.edit().putLong("synced.$id", moved).apply()
+
+    /** Books whose position the server doesn't have yet. */
+    fun unsynced(): List<String> = prefs.all.keys.filter { it.startsWith("moved.") }.map { it.removePrefix("moved.") }
+        .filter { moved(it) > 0 && moved(it) != prefs.getLong("synced.$it", 0L) }
 
     fun recent(): List<StoredBook> = dir.listFiles().orEmpty().filter { it.extension == "epub" }.mapNotNull { file ->
         val id = file.nameWithoutExtension
@@ -184,7 +208,12 @@ class BookStore(private val context: Context) {
         File(context.filesDir, "covers/${book.id}.png").delete()
         File(context.filesDir, "annotations/${book.id}.json").delete()
         File(context.cacheDir, "layouts/${book.id}.pages").delete()
-        prefs.edit().apply { listOf("name", "title", "author", "opened", "position", "style").forEach { remove("$it.${book.id}") } }.apply()
+        prefs.edit().apply { listOf("name", "title", "author", "opened", "position", "moved", "synced", "style").forEach { remove("$it.${book.id}") } }.apply()
+    }
+
+    private companion object {
+        /** Where a book opens the first time. */
+        val Start = Anchor(0, 0, 0)
     }
 
     private fun displayName(uri: Uri): String? = runCatching {
