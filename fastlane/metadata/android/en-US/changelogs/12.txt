@@ -1,0 +1,1 @@
+Second public beta: Lumbre in Spanish, books that open several times faster, quotes as image cards, text selection across pages, a simpler selection menu with instant look-up, a page color that follows the app, a blur switch, and dictionaries of up to 5 million entries. Plus fixes to page turns, search, lists and time left.
