@@ -15,27 +15,33 @@
     <string name="preparing_book">Preparing book…</string>
     <string name="open_failed">Couldn\'t open this book: %1$s</string>
 
-    <!-- Libraries (OPDS servers) -->
+    <!-- Libraries (Jellyfin and OPDS servers) -->
     <string name="libraries">Libraries</string>
     <string name="add_library">Add library</string>
     <string name="edit_library">Edit library</string>
     <string name="libraries_empty_title">Read from your own server</string>
-    <string name="libraries_empty_body">Connect any server that publishes an OPDS catalog: Kavita, Komga, Calibre-Web, calibre\'s content server, BookLore, or Jellyfin with its OPDS plugin. Books you open are downloaded to this device.</string>
+    <string name="libraries_empty_body">Connect your Jellyfin, or any server that publishes an OPDS catalog: Kavita, Komga, Calibre-Web, calibre\'s content server or BookLore. Books you open are downloaded to this device.</string>
+    <string name="library_jellyfin_at">Jellyfin · %1$s</string>
+    <string name="continue_reading">Continue reading</string>
+    <string name="recently_added">Recently added</string>
+    <string name="browse">Browse</string>
+    <string name="all_books">All books</string>
+    <string name="authors">Authors</string>
     <string name="add_gutenberg">Add Project Gutenberg</string>
     <string name="gutenberg">Project Gutenberg</string>
     <string name="library_removed">Removed %1$s</string>
     <string name="library_name">Name</string>
-    <string name="library_name_hint">From the catalog</string>
+    <string name="library_name_hint">From the server</string>
     <string name="library_address">Address</string>
     <string name="library_address_placeholder">books.example.com/opds</string>
-    <string name="library_address_footer">The OPDS address of your server. Public catalogs need nothing else.</string>
+    <string name="library_address_footer">Your Jellyfin address, or the OPDS address of another server. Public catalogs need nothing else.</string>
     <string name="library_answered">The server answered</string>
     <string name="library_address_where">Where to find it</string>
     <string name="library_hint_kavita">Kavita: copy the OPDS URL from Settings → 3rd party clients. It holds your key, so leave the sign-in empty.</string>
     <string name="library_hint_komga">Komga: …/opds/v2/catalog</string>
     <string name="library_hint_calibre">Calibre-Web and calibre: …/opds</string>
     <string name="library_hint_booklore">BookLore: …/api/v1/opds</string>
-    <string name="library_hint_jellyfin">Jellyfin: …/opds, with the OPDS plugin installed</string>
+    <string name="library_hint_jellyfin">Jellyfin: the address you open it at, such as http://192.168.1.10:8096. Install the Lumbre Sync plugin there to keep your place on every device.</string>
     <string name="sign_in">Sign in</string>
     <string name="sign_in_needed">This server needs a sign-in</string>
     <string name="required">Required</string>
@@ -48,9 +54,10 @@
     <string name="connecting">Connecting…</string>
     <string name="cleartext_warning">This address isn\'t encrypted (http). Your password can be read by anyone on the network; use it only at home.</string>
     <string name="error_unauthorized">The server didn\'t accept these credentials.</string>
+    <string name="error_forbidden">Your account isn\'t allowed to do this. The server\'s owner can change that.</string>
     <string name="error_network">Can\'t reach the server. Check the address and your connection.</string>
     <string name="error_http">The server answered with an error (%1$d).</string>
-    <string name="error_not_catalog">That address doesn\'t serve an OPDS catalog.</string>
+    <string name="error_not_catalog">That address is neither a Jellyfin server nor an OPDS catalog.</string>
     <string name="error_bad_address">Enter a full address starting with http:// or https://</string>
     <string name="catalog_empty">Nothing here</string>
     <string name="search_library">Search %1$s</string>

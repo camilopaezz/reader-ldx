@@ -4,6 +4,9 @@
     <!-- Only for library servers the reader adds (OPDS catalogs) and the opt-in Wikipedia summary in Look up. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Lets reading positions wait for a network before they are sent. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Look up asks assistant apps (process text), reads aloud and searches the web through these. -->
     <queries>
         <intent>
@@ -49,6 +52,11 @@
                 <data android:mimeType="application/epub+zip" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".sync.PositionSyncJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Hands quote images to the app picked in the share sheet, one read grant at a time. -->
         <provider

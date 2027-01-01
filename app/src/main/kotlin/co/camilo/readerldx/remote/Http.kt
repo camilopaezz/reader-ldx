@@ -18,11 +18,13 @@ import kotlin.coroutines.coroutineContext
 sealed class RemoteError(message: String, cause: Throwable? = null) : Exception(message, cause) {
     /** 401/403: missing or wrong username, password or key. */
     class Unauthorized : RemoteError("Unauthorized")
+    /** The sign-in is good, but the account may not do this. */
+    class Forbidden : RemoteError("Forbidden")
     class Http(val code: Int) : RemoteError("HTTP $code")
     /** No connection, DNS failure, timeout, TLS error. */
     class Network(cause: IOException) : RemoteError(cause.message ?: "Network error", cause)
-    /** The server answered with something that isn't a catalog. */
-    class NotACatalog(cause: Throwable? = null) : RemoteError("Not an OPDS catalog", cause)
+    /** The server answered with something that isn't a library. */
+    class NotACatalog(cause: Throwable? = null) : RemoteError("Not a catalog", cause)
 }
 
 class Response(val body: ByteArray, val contentType: String?, val url: String) {
@@ -108,6 +110,7 @@ class RemoteHttp(private val userAgent: String) {
                         }
                         throw RemoteError.Unauthorized()
                     }
+                    code == 403 && creds?.header != null -> throw RemoteError.Forbidden()
                     code == 401 || code == 403 -> throw RemoteError.Unauthorized()
                     code !in 200..299 -> throw RemoteError.Http(code)
                 }
@@ -120,6 +123,7 @@ class RemoteHttp(private val userAgent: String) {
     }
 
     private fun authorization(url: URL, creds: Credentials): String? {
+        creds.header?.let { return it }
         digests[url.host]?.let { return it.answer(creds, "GET", url.file.ifEmpty { "/" }) }
         if (creds.username.isEmpty()) return null
         return "Basic " + Base64.getEncoder().encodeToString("${creds.username}:${creds.password}".toByteArray())
@@ -152,9 +156,9 @@ class RemoteHttp(private val userAgent: String) {
     }
 }
 
-/** A sign-in for one server; [host] is the only host it is ever sent to. */
-data class Credentials(val username: String, val password: String, val host: String) {
-    val isEmpty get() = username.isEmpty() && password.isEmpty()
+/** A sign-in for one server; [host] is the only host it is ever sent to. [header] is sent as it is, in place of the rest. */
+data class Credentials(val username: String, val password: String, val host: String, val header: String? = null) {
+    val isEmpty get() = username.isEmpty() && password.isEmpty() && header == null
 }
 
 /** RFC 7616 Digest (MD5, qop=auth), as calibre and some reverse proxies use it. */

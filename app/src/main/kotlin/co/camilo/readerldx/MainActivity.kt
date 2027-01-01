@@ -209,6 +209,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Whatever was read where there was no network.
+        app.sync.push()
+    }
+
     private fun session() = getSharedPreferences("session", MODE_PRIVATE)
 
     private var openBookId: String? = null

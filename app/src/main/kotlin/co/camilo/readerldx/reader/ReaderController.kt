@@ -37,6 +37,9 @@ import co.camilo.readerldx.render.ReaderStyle
 import co.camilo.readerldx.render.TextBlock
 import co.camilo.readerldx.render.TextItem
 import co.camilo.readerldx.render.TextSpan
+import co.camilo.readerldx.sync.PositionSync
+import co.camilo.readerldx.sync.pageAt
+import co.camilo.readerldx.sync.progressionAt
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -220,8 +223,32 @@ class ReaderController(
         // Before the whole book is paged only one chapter exists: a jump into another waits for the full list.
         if (flat == null && anchor.chapter != page.chapter) return
         if (anchor < page.anchor || anchor >= page.end) anchor = page.anchor
-        val progression = if (flat != null) index.toDouble() / (flat.size - 1).coerceAtLeast(1) else book.position?.progression ?: 0.0
-        if (!justJumped) store.savePosition(book.book.id, ReadingPosition(anchor, progression))
+        if (justJumped) return
+        val progression = flat?.progressionAt(index) ?: store.position(book.book.id)?.progression ?: 0.0
+        store.savePosition(book.book.id, positionAt(anchor, progression, layout?.peek(page.chapter)?.chapter))
+    }
+
+    private fun positionAt(anchor: Anchor, progression: Double, chapter: Chapter?): ReadingPosition {
+        val text = (chapter?.blocks?.getOrNull(anchor.block) as? TextBlock)?.text?.text?.drop(anchor.char)?.take(PlaceTextChars)
+        return ReadingPosition(anchor, progression, chapter?.href, text?.ifEmpty { null })
+    }
+
+    /** Goes to where another device left the book, if that is newer than this one's place; "back to page N" returns. */
+    suspend fun catchUp(sync: PositionSync) {
+        val id = book.book.id
+        val remote = sync.newer(id) ?: return
+        // Not under an open sheet, pane or selection, and not before there is a page to come from.
+        snapshotFlow { pager != null && pane == ReaderPane.Page && sheet == ReaderSheet.None && selection == null }.first { it }
+        val target = remote.locate(book.content)
+            ?: snapshotFlow { layout?.flat }.filterNotNull().first().let { it.getOrNull(it.pageAt(remote.progression)) }?.anchor ?: return
+        // A book not read here yet has no place to go back to.
+        val placed = store.moved(id) > 0
+        store.adoptPosition(id, positionAt(target, remote.progression, book.content.chapter(target.chapter)), remote.modified)
+        val moves = !hasPage(target) || indexOf(target) != pager?.currentPage
+        anchor = target
+        jumpTo(target, rememberOrigin = placed)
+        // The way back shows with the controls, and this jump nobody asked for.
+        if (placed && moves) chromeVisible = true
     }
 
     /** Keeps [from] as the way back. Several jumps in a row lead back to where the first one started. */
@@ -776,6 +803,8 @@ class ReaderController(
     companion object {
         const val MaxSearchResults = 500
         const val JumpKeepPages = 5
+        /** Enough words to tell a place from others in its chapter. */
+        const val PlaceTextChars = 80
         /** How long a selection drag holds past the page's text before the page turns: longer than a pause to aim. */
         const val EdgeHoldMillis = 600L
         /** How far back over the text (dp) the finger comes before holding can turn another page. */
