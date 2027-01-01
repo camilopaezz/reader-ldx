@@ -109,7 +109,7 @@ fun SettingsScreen(settings: Settings, updates: Updates, onBack: () -> Unit) {
                 ToggleGroup(listOf(Toggle(stringResource(R.string.wikipedia), stringResource(R.string.wikipedia_body), settings.wikipedia, settings::updateWikipedia)))
             }
             item { Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) { AskAiGroup(settings) } }
-            item { Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) { UpdateSettings(updates) } }
+            item { UpdateSettings(updates) }
             item {
                 SegmentedSectionLabel(stringResource(R.string.about))
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {

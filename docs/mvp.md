@@ -56,7 +56,7 @@ The reader is the product. Everything else exists only to get a book open and ba
 - Settings: default reading prefs, page-turn options, theme, about/licenses.
 - Material 3 Expressive with Lumbre colors by default and optional Material You colors on Android 12+; glass control layer everywhere.
 - TalkBack-usable library and reader, font scale up to 200 % in the app chrome.
-- Network only for library servers the reader adds (see Remote libraries below), the opt-in Wikipedia summary, and the update check in GitHub builds (on request, or on launch when turned on); nothing else goes online.
+- Network only for library servers the reader adds (see Remote libraries below), the opt-in Wikipedia summary, and the update check in GitHub builds (on launch unless turned off, and on request); nothing else goes online.
 - Distribution: GitHub releases, which update themselves from Settings, and the `store` flavor for F-Droid and Google Play, which leaves updates to the store.
 
 ## Not in the MVP (ordered by likely next)

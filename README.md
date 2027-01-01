@@ -2,7 +2,7 @@
 
 # Lumbre
 
-An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. Browse and download from your own library server over OPDS (Kavita, Komga, Calibre-Web, calibre, BookLore, Jellyfin with its OPDS plugin). No store, no account, no analytics; the app goes online only to reach servers you add, for the opt-in Wikipedia summary, and to look for updates on GitHub when you ask (or on launch, if you turn that on).
+An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. Browse and download from your own library server over OPDS (Kavita, Komga, Calibre-Web, calibre, BookLore, Jellyfin with its OPDS plugin). No store, no account, no analytics; the app goes online only to reach servers you add, for the opt-in Wikipedia summary, and, in the GitHub build, to look for a new version when it opens, which you can turn off in Settings.
 
 ## Features
 

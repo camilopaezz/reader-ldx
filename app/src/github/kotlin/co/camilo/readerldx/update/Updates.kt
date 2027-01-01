@@ -54,7 +54,7 @@ class Updates(private val context: Context, userAgent: String) {
 
     var state by mutableStateOf<UpdateState>(UpdateState.Unknown())
         private set
-    var automatic by mutableStateOf(prefs.getBoolean("automatic", false))
+    var automatic by mutableStateOf(prefs.getBoolean("automatic", true))
         private set
 
     fun updateAutomatic(v: Boolean) {
