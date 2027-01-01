@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Replaces main's list: quote images on their way to another app, and updates on their way to the installer. -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+    <cache-path name="updates" path="updates/" />
+</paths>

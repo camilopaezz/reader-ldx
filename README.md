@@ -2,7 +2,7 @@
 
 # Lumbre
 
-An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. Browse and download from your own library server over OPDS (Kavita, Komga, Calibre-Web, calibre, BookLore, Jellyfin with its OPDS plugin). No store, no account, no analytics; the app goes online only to reach servers you add and for the opt-in Wikipedia summary.
+An open source Android reader for DRM-free EPUBs, built around the reading experience: tap zones, chrome only when you ask for it, a typography panel, time-left estimates learned from your own reading speed, highlights, notes, and full-text search. Browse and download from your own library server over OPDS (Kavita, Komga, Calibre-Web, calibre, BookLore, Jellyfin with its OPDS plugin). No store, no account, no analytics; the app goes online only to reach servers you add, for the opt-in Wikipedia summary, and, in the GitHub build, to look for a new version when it opens, which you can turn off in Settings.
 
 ## Features
 
@@ -28,13 +28,15 @@ Long-press a word and its definition comes up by itself; for a phrase, tap **Loo
 Requires JDK 21 and the Android SDK with platform 37.1.
 
 ```sh
-./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleGithubDebug        # app/build/outputs/apk/github/debug/app-github-debug.apk
+./gradlew :app:testGithubDebugUnitTest
 ```
+
+There are two flavors. `github` is the one on the releases page and can update itself (**Settings → Updates**). `store` is for F-Droid and Google Play, which deliver updates themselves: it has no updater and doesn't ask for permission to install packages.
 
 Debug, preview and release builds install side by side, each with its own icon and name: Lumbre (brown) is the release, Lumbre preview is blue with a PREVIEW band, and Lumbre debug is green with a DEBUG band.
 
-Signed APKs are on the [releases page](https://github.com/camilopaezz/reader-ldx/releases). To publish one, set `versionName` in `app/build.gradle.kts`, add `docs/releases/v<version>.md`, and push the tag `v<version>`. The release workflow needs the `ANDROID_SIGNING_KEYSTORE` (base64), `ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` and `ANDROID_SIGNING_KEY_PASSWORD` secrets. Tags with a suffix such as `-beta.1` publish as prereleases.
+Signed APKs are on the [releases page](https://github.com/camilopaezz/reader-ldx/releases). To publish one, raise `versionCode` and set `versionName` in `app/build.gradle.kts`, add `docs/releases/v<version>.md`, and push the tag `v<version>`. The release workflow needs the `ANDROID_SIGNING_KEYSTORE` (base64), `ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` and `ANDROID_SIGNING_KEY_PASSWORD` secrets. Tags with a suffix such as `-beta.1` publish as prereleases. Installed copies find the release through the GitHub API: prereleases are offered only to people already on one, and the APK must keep the same signing key.
 
 Minimum Android version: 9 (API 28). Glass blur needs Android 12; older versions get a tinted fallback.
 

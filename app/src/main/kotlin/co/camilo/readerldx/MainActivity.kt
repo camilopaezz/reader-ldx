@@ -172,7 +172,7 @@ class MainActivity : ComponentActivity() {
                 // Screens fade while they slide, so their glass draws solid until the change settles.
                 ) { shown -> CompositionLocalProvider(LocalScreenScope provides this) { transition.SolidWhileRunning { when {
                     shown == Screen.Dictionary -> DictionaryScreen(settings.dictionaries) { screen = Screen.Shelf }
-                    shown == Screen.Settings -> SettingsScreen(settings) { screen = Screen.Shelf }
+                    shown == Screen.Settings -> SettingsScreen(settings, app.updates) { screen = Screen.Shelf }
                     shown == Screen.Libraries -> LibrariesScreen(
                         app.servers, app.remote, snackbar,
                         onOpen = { catalogServer = it.id; screen = Screen.Catalog },
@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
                     )
                     else -> ShelfScreen(
                         books = books,
+                        updates = app.updates,
                         snackbar = snackbar,
                         onOpen = { if (opening == 0) openFile(it.file) },
                         onRemove = { removed ->
@@ -207,6 +208,11 @@ class MainActivity : ComponentActivity() {
                 PreparingBook(resumed && (requests > 0 || book != null && book !== ready), Modifier.align(Alignment.Center))
             } } }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.updates.checkIfDue()
     }
 
     private fun session() = getSharedPreferences("session", MODE_PRIVATE)

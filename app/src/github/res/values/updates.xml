@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updates">Updates</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_none">You have the latest version</string>
+    <string name="update_check_failed">Couldn’t check: %1$s</string>
+    <string name="update_available">Lumbre %1$s is available</string>
+    <string name="update_get">Update</string>
+    <string name="update_downloading">Downloading Lumbre %1$s</string>
+    <string name="update_failed">Couldn’t update: %1$s</string>
+    <string name="update_ready">Lumbre %1$s is ready to install</string>
+    <string name="update_install">Install</string>
+    <string name="update_no_connection">no connection</string>
+    <string name="update_server_error">GitHub answered with an error (%1$d)</string>
+    <string name="update_rate_limited">GitHub is limiting requests. Try again later</string>
+    <string name="update_damaged">the file arrived damaged</string>
+    <string name="update_unreadable">GitHub’s answer couldn’t be read</string>
+    <string name="update_notes">What’s new in %1$s</string>
+    <string name="update_automatic">Check automatically</string>
+    <string name="update_automatic_body">Asks GitHub for a new version when you open Lumbre. Nothing downloads until you choose Update.</string>
+</resources>

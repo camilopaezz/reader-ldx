@@ -61,6 +61,17 @@ android {
         }
     }
 
+    // Who delivers updates: the GitHub build updates itself from the releases page; the store build (F-Droid,
+    // Google Play) has neither that code nor the permission to install packages.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+        }
+        create("store") { dimension = "distribution" }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

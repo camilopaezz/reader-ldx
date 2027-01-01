@@ -108,7 +108,9 @@ Motion: from the book, the dictionary slides in over the page like a deeper scre
 
 ### Settings
 
-Floating header, joined. Segmented groups throughout: app theme as radio rows, Appearance (Material You colors and Glass blur, API 31+) as switch rows, reading and Wikipedia options as switch rows, dictionary switches with a menu to reorder or remove each dictionary, an archive picker, about with version and licenses.
+Floating header, joined. Segmented groups throughout: app theme as radio rows, Appearance (Material You colors and Glass blur, API 31+) as switch rows, reading and Wikipedia options as switch rows, dictionary switches with a menu to reorder or remove each dictionary, an archive picker, updates, about with version and licenses.
+
+Updates (GitHub release builds only) is one row that says where the update stands and carries its one action: check, Update, cancel the download or Install. “What’s new” joins it once there is a version to offer, and a switch turns off the check at launch (on by default). The shelf shows the same row above the books while an update is on offer. Android’s installer asks for the final confirmation. The row’s states crossfade with `crossfadeTransition` inside a segment that stays put, the download’s wavy bar and percentage glide between steps, and “What’s new” and the shelf’s notice unfold with `reveal`/`conceal`.
 
 ## Overrides
 

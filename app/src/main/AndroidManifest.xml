@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only for library servers the reader adds (OPDS catalogs) and the opt-in Wikipedia summary in Look up. -->
+    <!-- Only for library servers the reader adds (OPDS catalogs), the opt-in Wikipedia summary in Look up, and the update check in GitHub builds. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Look up asks assistant apps (process text), reads aloud and searches the web through these. -->
