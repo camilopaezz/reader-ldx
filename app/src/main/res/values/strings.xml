@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Lumbre</string>
+    <string name="app_name" translatable="false">Lumbre</string>
     <!-- Name under the launcher icon; debug and preview builds replace it. -->
-    <string name="launcher_name">Lumbre</string>
+    <string name="launcher_name" translatable="false">Lumbre</string>
 
     <!-- Shelf -->
     <string name="shelf_title">Reading</string>
@@ -22,7 +22,7 @@
     <string name="libraries_empty_title">Read from your own server</string>
     <string name="libraries_empty_body">Connect any server that publishes an OPDS catalog: Kavita, Komga, Calibre-Web, calibre\'s content server, BookLore, or Jellyfin with its OPDS plugin. Books you open are downloaded to this device.</string>
     <string name="add_gutenberg">Add Project Gutenberg</string>
-    <string name="gutenberg">Project Gutenberg</string>
+    <string name="gutenberg" translatable="false">Project Gutenberg</string>
     <string name="library_removed">Removed %1$s</string>
     <string name="library_name">Name</string>
     <string name="library_name_hint">From the catalog</string>
@@ -144,7 +144,7 @@
     <string name="quote_image_shortened">This quote is too long for one image, so the card shows only its beginning</string>
     <string name="quote_image_failed">Couldn\'t make an image of this quote</string>
     <string name="action_search">Search</string>
-    <string name="wikipedia">Wikipedia</string>
+    <string name="wikipedia" translatable="false">Wikipedia</string>
     <string name="ask_ai">Ask AI</string>
     <string name="ask_ai_choose">Choose your AI app</string>
     <string name="ask_ai_once">Ask another app once</string>
@@ -177,6 +177,10 @@
     <string name="share_notebook">Share notebook</string>
     <string name="save_notebook">Save notebook as Markdown</string>
     <string name="notebook_saved">Notebook saved</string>
+    <!-- File name for the exported notebook; %1$s is the book's title. -->
+    <string name="notebook_file">%1$s – notes.md</string>
+    <!-- A bookmark in the exported notebook; %1$s is the text at it. -->
+    <string name="notebook_bookmark">Bookmark: %1$s</string>
 
     <!-- Search -->
     <string name="search_placeholder">Search this book</string>

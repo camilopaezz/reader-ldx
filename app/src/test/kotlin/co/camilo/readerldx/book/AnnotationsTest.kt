@@ -32,4 +32,13 @@ class AnnotationsTest {
         assertEquals(merged, read.span)
         assertEquals("kept", read.note)
     }
+
+    @Test fun theNotebookWordsItsBookmarksInTheAppsLanguage() {
+        val store = AnnotationStore(File(folder.root, "b.json"))
+        store.addBookmark(Anchor(0, 1, 0), "Era el mejor de los tiempos", "Uno")
+        assertEquals(
+            "# Historia\n\n## Uno\n\n- Marcador: Era el mejor de los tiempos\n",
+            store.toMarkdown("Historia", null) { "Marcador: $it" },
+        )
+    }
 }

@@ -109,8 +109,8 @@ class AnnotationStore(private val file: File) {
         tmp.renameTo(file)
     }
 
-    /** The notebook as Markdown, in reading order. */
-    fun toMarkdown(title: String, author: String?): String = buildString {
+    /** The notebook as Markdown, in reading order; [bookmarkLine] words a bookmark from the text at it. */
+    fun toMarkdown(title: String, author: String?, bookmarkLine: (String) -> String): String = buildString {
         append("# ").append(title).append('\n')
         if (author != null) append("\n*").append(author).append("*\n")
         var chapter: String? = null
@@ -123,7 +123,7 @@ class AnnotationStore(private val file: File) {
                     append('\n').append(item.text.lines().joinToString("\n") { "> $it" }).append('\n')
                     item.note?.let { append("\n").append(it).append('\n') }
                 }
-                is Bookmark -> append("\n- Bookmark: ").append(item.snippet).append('\n')
+                is Bookmark -> append("\n- ").append(bookmarkLine(item.snippet)).append('\n')
             }
         }
     }
