@@ -2,6 +2,8 @@ package co.camilo.readerldx.dictionary
 
 import android.content.Context
 import android.net.Uri
+import android.system.ErrnoException
+import android.system.OsConstants
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +22,14 @@ internal fun restoreDictionaries(files: List<StarDict>, order: List<String>, dis
         .sortedWith(compareBy({ rank[it.id] ?: Int.MAX_VALUE }, { it.dictionary.name }))
 }
 
+/** Archive and format errors come in many types, so anything unrecognized means the file couldn't be read. */
+internal fun importFailure(error: Throwable): DictionaryFailure = when {
+    error is DictionaryException -> error.reason
+    error is OutOfMemoryError -> DictionaryFailure.TooLarge
+    generateSequence(error) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC } -> DictionaryFailure.NoStorage
+    else -> DictionaryFailure.Unreadable
+}
+
 /** Owned by the application so rotating or leaving Settings doesn't interrupt an import. */
 internal class DictionaryStore(private val context: Context) {
     private val root = context.noBackupFilesDir.resolve("dictionaries")
@@ -28,7 +38,7 @@ internal class DictionaryStore(private val context: Context) {
     val history = LookupHistory(preferences)
     val installed = MutableStateFlow<List<InstalledDictionary>>(emptyList())
     val busy = MutableStateFlow(true)
-    val failed = MutableStateFlow(false)
+    val failure = MutableStateFlow<DictionaryFailure?>(null)
 
     init {
         scope.launch {
@@ -41,14 +51,16 @@ internal class DictionaryStore(private val context: Context) {
         }
     }
 
-    private fun change(action: () -> Unit) {
+    private fun change(failureOf: (Throwable) -> DictionaryFailure, action: () -> Unit) {
         if (!busy.compareAndSet(false, true)) return
-        failed.value = false
+        failure.value = null
         scope.launch {
             try {
                 action()
-            } catch (_: Exception) {
-                failed.value = true
+            } catch (e: Exception) {
+                failure.value = failureOf(e)
+            } catch (e: OutOfMemoryError) {
+                failure.value = failureOf(e)
             } finally {
                 busy.value = false
             }
@@ -77,23 +89,25 @@ internal class DictionaryStore(private val context: Context) {
         save(items)
     }
 
-    fun add(uri: Uri) = change {
+    fun add(uri: Uri) = change(::importFailure) {
         val staging = root.resolve("pending")
         try {
-            check(staging.mkdirs())
+            if (!staging.mkdirs()) throw DictionaryException(DictionaryFailure.Other)
             checkNotNull(context.contentResolver.openInputStream(uri)).use { unpackDictionary(it, staging) }
             val candidate = StarDict(staging)
-            require(installed.value.none { it.dictionary.name == candidate.name })
+            if (installed.value.any { it.dictionary.name == candidate.name }) {
+                throw DictionaryException(DictionaryFailure.AlreadyAdded)
+            }
             candidate.buildIndex()
             val destination = root.resolve("dict-${UUID.randomUUID()}")
-            check(staging.renameTo(destination))
+            if (!staging.renameTo(destination)) throw DictionaryException(DictionaryFailure.Other)
             save(installed.value + InstalledDictionary(StarDict(destination)))
         } finally {
             staging.deleteRecursively()
         }
     }
 
-    fun remove(dict: StarDict) = change {
+    fun remove(dict: StarDict) = change({ DictionaryFailure.Other }) {
         val pending = root.resolve("pending")
         check(dict.dir.renameTo(pending))
         save(installed.value.filterNot { it.dictionary == dict })

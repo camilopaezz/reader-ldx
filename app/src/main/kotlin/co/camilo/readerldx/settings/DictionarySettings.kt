@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import co.camilo.readerldx.R
+import co.camilo.readerldx.dictionary.DictionaryFailure
 import co.camilo.readerldx.dictionary.DictionaryStore
 import co.camilo.readerldx.dictionary.StarDict
 import co.camilo.readerldx.ui.common.SegmentedRow
@@ -46,7 +47,7 @@ import co.camilo.readerldx.ui.common.SegmentedRow
 internal fun DictionarySettings(store: DictionaryStore) {
     val dictionaries by store.installed.collectAsState()
     val busy by store.busy.collectAsState()
-    val failed by store.failed.collectAsState()
+    val failure by store.failure.collectAsState()
     val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let(store::add) }
     var removing by remember { mutableStateOf<StarDict?>(null) }
     val context = LocalContext.current
@@ -90,8 +91,17 @@ internal fun DictionarySettings(store: DictionaryStore) {
             stringResource(if (busy) R.string.dictionary_busy else R.string.add_dictionary),
             supporting = stringResource(R.string.dictionary_formats), icon = Icons.Outlined.Add,
             rowModifier = Modifier.clickable(enabled = !busy) { picker.launch(arrayOf("*/*")) })
-        if (failed) Text(stringResource(R.string.dictionary_failed), Modifier.padding(16.dp),
-            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        failure?.let { reason ->
+            val message = when (reason) {
+                DictionaryFailure.TooLarge -> R.string.dictionary_too_large
+                DictionaryFailure.AlreadyAdded -> R.string.dictionary_already_added
+                DictionaryFailure.NoStorage -> R.string.dictionary_no_storage
+                DictionaryFailure.Unreadable -> R.string.dictionary_unreadable
+                DictionaryFailure.Other -> R.string.dictionary_failed
+            }
+            Text(stringResource(message), Modifier.padding(16.dp),
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
         TextButton(onClick = {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://freedict.org/downloads/"))) }
         }, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(start = 8.dp)) { Text(stringResource(R.string.find_dictionaries)) }
