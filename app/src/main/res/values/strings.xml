@@ -268,7 +268,11 @@
     <string name="dictionary_busy">Updating dictionaries…</string>
     <string name="add_dictionary">Add dictionary</string>
     <string name="dictionary_formats">Choose a StarDict archive (.tar.xz, .tar.bz2, .tar.gz or .zip) for offline lookup.</string>
-    <string name="dictionary_failed">Couldn’t update dictionaries. Check available storage and choose a single StarDict archive you haven’t already added.</string>
+    <string name="dictionary_too_large">This dictionary is too large to add.</string>
+    <string name="dictionary_already_added">You’ve already added this dictionary.</string>
+    <string name="dictionary_no_storage">There isn’t enough storage to add this dictionary. Free up some space and try again.</string>
+    <string name="dictionary_unreadable">Couldn’t read this file. Choose an archive that contains a single StarDict dictionary.</string>
+    <string name="dictionary_failed">Couldn’t update dictionaries. Try again.</string>
     <string name="find_dictionaries">Browse dictionaries on FreeDict ↗</string>
     <string name="looking_up">Looking up…</string>
     <string name="no_definition">No matching entry in your dictionaries.</string>

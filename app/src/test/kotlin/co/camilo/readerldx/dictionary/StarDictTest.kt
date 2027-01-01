@@ -210,6 +210,16 @@ class StarDictTest {
         assertEquals(emptyList<DictionaryResult>(), definitions(items.map { it.copy(enabled = false) }, "cafe", "cafe"))
     }
 
+    @Test fun saysWhyAnImportFailed() {
+        fun failure(action: () -> Unit) = importFailure(assertThrows(Throwable::class.java) { action() })
+        val dir = fixture()
+        val ifo = dir.resolve("ifo")
+        ifo.writeText(ifo.readText().replace("synwordcount=1", "synwordcount=5000000"))
+        assertEquals(DictionaryFailure.TooLarge, failure { StarDict(dir).buildIndex() })
+        assertEquals(DictionaryFailure.TooLarge, importFailure(OutOfMemoryError()))
+        assertEquals(DictionaryFailure.Unreadable, failure { unpackDictionary("not an archive".byteInputStream(), temp.newFolder()) })
+    }
+
     @Test fun rejectsInvalidOffsets() {
         assertThrows(IllegalArgumentException::class.java) { StarDict(fixture(offset = Long.MAX_VALUE)).buildIndex() }
     }

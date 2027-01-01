@@ -13,6 +13,12 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.tukaani.xz.XZInputStream
 
+internal enum class DictionaryFailure { TooLarge, AlreadyAdded, NoStorage, Unreadable, Other }
+
+internal class DictionaryException(val reason: DictionaryFailure) : Exception(reason.name)
+
+private const val MAX_ENTRIES = 5_000_000
+
 /** A single StarDict package. Archive paths are only used to match siblings, never as output paths. */
 internal fun unpackDictionary(source: InputStream, dir: File) {
     val input = source.buffered()
@@ -44,7 +50,7 @@ internal fun unpackDictionary(source: InputStream, dir: File) {
                 val n = decoded.read(buf)
                 if (n < 0) break
                 total += n
-                require(total <= limit)
+                if (total > limit) throw DictionaryException(DictionaryFailure.TooLarge)
                 out.write(buf, 0, n)
             }
         }
@@ -102,7 +108,8 @@ internal class StarDict(val dir: File) {
         val idx = dir.resolve("idx")
         val syn = dir.resolve("syn")
         val aliases = info["synwordcount"]?.toInt() ?: 0
-        require(count in 1..2_000_000 && aliases in 0..(2_000_000 - count))
+        require(count > 0 && aliases >= 0)
+        if (count.toLong() + aliases > MAX_ENTRIES) throw DictionaryException(DictionaryFailure.TooLarge)
         require(idx.length() == info.getValue("idxfilesize").toLong() && idx.length() >= 10L * count)
         require(syn.length() >= 6L * aliases)
         val wide = when (info["idxoffsetbits"]) {
