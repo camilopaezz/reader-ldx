@@ -78,6 +78,11 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
+    // Lists the translations in res/values-* so Android 13 and later offer them in the app's language setting.
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

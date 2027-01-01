@@ -90,6 +90,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -213,8 +214,10 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
     var filter by rememberSaveable { mutableStateOf(NotebookFilter.All) }
     var color by rememberSaveable { mutableStateOf<HighlightColor?>(null) }
     val book = controller.book.book
-    val markdown = { controller.book.annotations.toMarkdown(book.title, book.author) }
+    val resources = LocalResources.current
+    val markdown = { controller.book.annotations.toMarkdown(book.title, book.author) { resources.getString(R.string.notebook_bookmark, it) } }
     val saved = stringResource(R.string.notebook_saved)
+    val fileName = stringResource(R.string.notebook_file, book.title)
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
         if (uri != null) runCatching {
             context.contentResolver.openOutputStream(uri)?.use { it.write(markdown().toByteArray()) }
@@ -245,7 +248,7 @@ fun NotebookPane(controller: ReaderController, theme: ReaderTheme) {
                 MenuAction(stringResource(R.string.share_notebook), Icons.Outlined.Share) {
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, book.title).putExtra(Intent.EXTRA_TEXT, markdown()), null))
                 },
-                MenuAction(stringResource(R.string.save_notebook), Icons.Outlined.FileDownload) { save.launch("${book.title} – notes.md") },
+                MenuAction(stringResource(R.string.save_notebook), Icons.Outlined.FileDownload) { save.launch(fileName) },
             ))
         }
     }) {
