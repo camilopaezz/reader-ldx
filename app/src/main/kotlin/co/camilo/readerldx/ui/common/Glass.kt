@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -136,8 +138,19 @@ fun Transition<EnterExitState>.SolidWhileLeaving(content: @Composable () -> Unit
 val LocalBackdrop = compositionLocalOf<HazeState?> { null }
 val LocalFloatingInsets = compositionLocalOf { WindowInsets(0, 0, 0, 0) }
 
+/** Whether this is the reader, which hides the system bars over the page and floats its controls where they end. */
+val LocalHidesBars = compositionLocalOf { false }
+
+/**
+ * The system bars a screen keeps clear of. Outside the reader they count while they are still sliding back in, so a
+ * screen uncovered by a closing book is in its place from its first frame.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+val ScreenBars: WindowInsets
+    @Composable get() = if (LocalHidesBars.current) WindowInsets.systemBars else WindowInsets.systemBarsIgnoringVisibility
+
 val DefaultFloatingInsets: WindowInsets
-    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    @Composable get() = ScreenBars.union(WindowInsets.displayCutout)
 
 /**
  * The content slot is the screen's only blur source, attached only while blur is on and something can sample it

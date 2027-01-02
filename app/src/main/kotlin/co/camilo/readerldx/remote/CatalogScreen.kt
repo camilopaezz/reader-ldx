@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -87,6 +85,7 @@ import co.camilo.readerldx.ui.common.GlassSnackbarHost
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.Morph
 import co.camilo.readerldx.ui.common.LargeFontScale
+import co.camilo.readerldx.ui.common.ScreenBars
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.SegmentedGroupGap
@@ -229,7 +228,7 @@ fun CatalogScreen(
 
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
     val canScrollForward by remember { derivedStateOf { list.canScrollForward } }
-    val bars = WindowInsets.systemBars.asPaddingValues()
+    val bars = ScreenBars.asPaddingValues()
     val top = bars.calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.HeaderBottom
     val title = if (stack.size == 1) server.name else (load as? Load.Loaded)?.first?.title?.ifBlank { null } ?: server.name
     val sections = (shown as? Load.Loaded)?.sections.orEmpty()

@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -88,6 +89,7 @@ import co.camilo.readerldx.ui.common.AfterDelay
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.LocalCovered
+import co.camilo.readerldx.ui.common.LocalHidesBars
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -119,12 +121,13 @@ private val BookmarkCorner = 56.dp
 
 /**
  * The reader. The page is the content layer and the sole blur source; header, progress panel, sheets and
- * the selection menu are glass controls above it. [onOpened] is called once there is something to read.
+ * the selection menu are glass controls above it. [onOpened] is called once there is something to read. While
+ * [closing] the page is only still drawn: Back, the system bars and the rest of the window are the next screen's.
  * See docs/android-design.md → Reader.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened: () -> Unit, onClose: () -> Unit) {
+fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing: Boolean, onOpened: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as App
     // The controller's work ends with its book, also when the same one is opened again over itself.
@@ -198,10 +201,10 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened
         latestOnOpened()
     }
 
-    WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)
+    if (!closing) WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)
     LaunchedEffect(controller) { pageKeys.collect { if (controller.pane == ReaderPane.Page && (controller.sheet == ReaderSheet.None || controller.sheet == ReaderSheet.LookUp) && dictionary == null) controller.turn(it) } }
 
-    BackHandler {
+    BackHandler(!closing) {
         when {
             // What was typed is kept, as when the sheet is tapped away; its ✕ discards.
             controller.sheet == ReaderSheet.Note -> controller.dismissNote()
@@ -223,13 +226,14 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened
         darkTheme = theme.dark,
         dynamicColor = app.settings.dynamicColor,
         adapt = theme.chrome,
+        barIcons = !closing,
     ) {
         // The dictionary arrives over the book like a deeper screen. The book stays composed underneath, so Back
         // returns to it exactly as it was, Look up sheet and all, without laying it out or looking up again.
         val request = dictionary
         var shown by remember { mutableStateOf(request) }
         if (request != null) shown = request
-        Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalHidesBars provides true) { Box(Modifier.fillMaxSize()) {
             Box(if (request != null) Modifier.clearAndSetSemantics {} else Modifier) {
                 CompositionLocalProvider(LocalCovered provides (request != null), LocalAppPage provides appPage) {
                     when (controller.pane) {
@@ -255,7 +259,7 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -303,12 +307,14 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
     )
     // How far the page is pushed up, in px, so the Look up sheet doesn't cover the selection.
     val lift = remember { Animatable(0f) }
+    // The first page is ready a moment after the reader shows: it fades in on the paper instead of popping up.
+    val ink by animateFloatAsState(if (controller.opened) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec())
 
     GlassScaffold(
         background = theme.background,
         controls = { ReaderControls(controller, theme, highlights, pagePadding, lift, onClose, onDictionary) },
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationY = -lift.value }.selectsText(controller, pagePadding, direction, haptics)) {
+        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationY = -lift.value; alpha = ink }.selectsText(controller, pagePadding, direction, haptics)) {
             val geometry = with(density) {
                 val left = pagePadding.calculateLeftPadding(direction).roundToPx()
                 val right = pagePadding.calculateRightPadding(direction).roundToPx()
