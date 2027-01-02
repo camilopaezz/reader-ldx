@@ -55,7 +55,7 @@ class GlassBudgetTest {
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit()
         // Enough books that the shelf scrolls, each a different file so each is its own book.
         if (app.store.recent().none { it.title.startsWith(BookPrefix) }) runBlocking {
-            // A book reaches the shelf once it has been opened.
+            // Opened once, for its own title and cover.
             repeat(12) { i ->
                 val file = app.store.adopt(epub("$BookPrefix ${i + 1}", chapters = if (i == 0) 3 else 1), "budget-$i.epub")
                 app.store.open(file).getOrThrow().content.publication.close()
