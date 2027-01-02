@@ -88,7 +88,7 @@ fun UpdateSettings(updates: Updates) {
     )
 }
 
-/** Where the update stands and the one thing to do about it: check, update, cancel or install. */
+/** Where the update stands and the one thing to do about it: check, download, cancel or open Downloads. */
 @Composable
 private fun UpdateRow(updates: Updates, index: Int, count: Int) {
     // The segment itself stays put, so only what it says crossfades and its height follows.
@@ -138,7 +138,8 @@ private fun UpdateStateRow(updates: Updates, state: UpdateState, index: Int, cou
         }
         is UpdateState.Ready -> SegmentedRow(
             index, count, stringResource(R.string.update_ready, state.release.version.name), icon = icon, stackTrailing = stack,
-            trailing = { RowButton(stringResource(R.string.update_install), updates::update) },
+            supporting = stringResource(R.string.update_ready_body),
+            trailing = { RowButton(stringResource(R.string.update_open), updates::update) },
         )
     }
 }

@@ -6,11 +6,12 @@
     <string name="update_none">Tienes la última versión</string>
     <string name="update_check_failed">No se pudo comprobar: %1$s</string>
     <string name="update_available">Lumbre %1$s está disponible</string>
-    <string name="update_get">Actualizar</string>
+    <string name="update_get">Descargar</string>
     <string name="update_downloading">Descargando Lumbre %1$s</string>
-    <string name="update_failed">No se pudo actualizar: %1$s</string>
-    <string name="update_ready">Lumbre %1$s está lista para instalar</string>
-    <string name="update_install">Instalar</string>
+    <string name="update_failed">No se pudo descargar: %1$s</string>
+    <string name="update_ready">Lumbre %1$s está en Descargas</string>
+    <string name="update_ready_body">Abre el archivo allí para instalarlo</string>
+    <string name="update_open">Abrir</string>
     <string name="update_no_connection">sin conexión</string>
     <string name="update_server_error">GitHub respondió con un error (%1$d)</string>
     <string name="update_rate_limited">GitHub está limitando las solicitudes. Inténtalo más tarde</string>
@@ -18,5 +19,5 @@
     <string name="update_unreadable">no se pudo leer la respuesta de GitHub</string>
     <string name="update_notes">Novedades de %1$s</string>
     <string name="update_automatic">Buscar automáticamente</string>
-    <string name="update_automatic_body">Pregunta a GitHub si hay una versión nueva cuando abres Lumbre. No se descarga nada hasta que eliges Actualizar.</string>
+    <string name="update_automatic_body">Pregunta a GitHub si hay una versión nueva cuando abres Lumbre. No se descarga nada hasta que eliges Descargar.</string>
 </resources>

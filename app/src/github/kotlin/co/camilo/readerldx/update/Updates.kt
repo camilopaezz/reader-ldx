@@ -1,18 +1,27 @@
 package co.camilo.readerldx.update
 
+import android.app.DownloadManager
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.SystemClock
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.FileProvider
 import co.camilo.readerldx.BuildConfig
 import co.camilo.readerldx.R
 import co.camilo.readerldx.remote.RemoteError
 import co.camilo.readerldx.remote.RemoteHttp
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -32,13 +41,14 @@ sealed interface UpdateState {
     data object UpToDate : UpdateState
     data class Available(val release: Release, val error: String? = null) : UpdateState
     data class Downloading(val release: Release, val progress: Float?) : UpdateState
-    /** Downloaded and checked; Android's installer has been opened with it and can be opened again. */
+    /** Checked and saved in Downloads, which has been opened and can be opened again. */
     data class Ready(val release: Release) : UpdateState
 }
 
 /**
- * Updates from the project's GitHub releases. Android's installer does the installing: it asks for permission
- * and confirmation, and refuses an APK not signed with the installed app's key.
+ * Updates from the project's GitHub releases. The APK is saved in Downloads for the reader to open from there:
+ * installing it from here takes REQUEST_INSTALL_PACKAGES, which may be why Play Protect blocked 1.0.0-beta.2.
+ * Android refuses an APK not signed with the installed app's key.
  */
 class Updates(private val context: Context, userAgent: String) {
     /** Debug and preview builds have their own package and key, so a release can't update them. */
@@ -98,7 +108,7 @@ class Updates(private val context: Context, userAgent: String) {
         }
     }
 
-    /** Downloads the release on offer, unless it is here already, and opens the installer with it. */
+    /** Saves the release on offer in Downloads, unless it is there already, and opens Downloads. */
     fun update() {
         // A tap on Update while an automatic check runs wins over it.
         val release = when (val s = state) {
@@ -106,13 +116,20 @@ class Updates(private val context: Context, userAgent: String) {
             is UpdateState.Ready -> s.release
             else -> return
         }
+        // Android 9 lets an app write to Downloads only with access to all storage; the browser already can.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            open(Intent(Intent.ACTION_VIEW, Uri.parse(release.apkUrl)))
+            return
+        }
         job?.cancel()
         state = UpdateState.Downloading(release, null)
         job = scope.launch {
             val me = coroutineContext[Job]
             try {
-                val apk = File(dir, "lumbre-${release.version}.apk")
-                if (!matches(apk, release)) {
+                val name = "lumbre-v${release.version}.apk"
+                if (!withContext(Dispatchers.IO) { isSaved(release) }) {
+                    // Downloads only ever gets a file that passed the check.
+                    val apk = File(dir, name)
                     withContext(Dispatchers.IO) {
                         dir.deleteRecursively()
                         if (!dir.mkdirs()) throw IOException("Can't create $dir")
@@ -126,10 +143,14 @@ class Updates(private val context: Context, userAgent: String) {
                             scope.launch { if (job === me && state is UpdateState.Downloading) state = UpdateState.Downloading(release, rounded) }
                         }
                     }
-                    if (!matches(apk, release)) throw DamagedDownload()
+                    withContext(Dispatchers.IO) {
+                        if (apk.inputStream().use(::sha256) != release.sha256) throw DamagedDownload()
+                        save(apk, name)
+                        dir.deleteRecursively()
+                    }
                 }
                 state = UpdateState.Ready(release)
-                install(apk)
+                openDownloads()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -145,15 +166,56 @@ class Updates(private val context: Context, userAgent: String) {
         state = UpdateState.Available(downloading.release)
     }
 
-    private fun install(apk: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.shared", apk)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+    /**
+     * Opens the Downloads folder as part of the phone's storage. The system's own Downloads list comes second: up
+     * to Android 13 it names the app that saved the APK to the installer, which then quits without a word because
+     * that app, this one, can't install packages.
+     */
+    private fun openDownloads() {
+        val folder = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:${Environment.DIRECTORY_DOWNLOADS}")
+        if (!open(Intent(Intent.ACTION_VIEW).setDataAndType(folder, DocumentsContract.Document.MIME_TYPE_DIR))) {
+            open(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        }
     }
 
-    private suspend fun matches(file: File, release: Release) = withContext(Dispatchers.IO) { file.isFile && sha256(file) == release.sha256 }
+    /** False on a device with no app for [intent]. */
+    private fun open(intent: Intent): Boolean =
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+
+    /**
+     * Whether an earlier tap left the release in Downloads. Only files this app saved are visible to it. Found by
+     * size because Android renames the copy when a browser already saved a file with the same name.
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun isSaved(release: Release): Boolean {
+        val resolver = context.contentResolver
+        val uris = resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Downloads._ID),
+            "${MediaStore.Downloads.SIZE} = ?", arrayOf(release.size.toString()), null,
+        )?.use { rows -> buildList { while (rows.moveToNext()) add(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, rows.getLong(0))) } }
+        // The row can outlive a file deleted behind MediaStore's back.
+        return uris.orEmpty().any { uri -> runCatching { resolver.openInputStream(uri)?.use(::sha256) }.getOrNull() == release.sha256 }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun save(apk: File, name: String) {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Can't write to Downloads")
+        try {
+            val out = resolver.openOutputStream(uri) ?: throw IOException("Can't write to Downloads")
+            out.use { apk.inputStream().use { input -> input.copyTo(it) } }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
+        }
+    }
 
     private fun reason(e: Exception): String = when (e) {
         // GitHub answers 403 or 429 once an address has asked too often in an hour.
@@ -172,15 +234,13 @@ class Updates(private val context: Context, userAgent: String) {
     }
 }
 
-internal fun sha256(file: File): String {
+private fun sha256(input: InputStream): String {
     val digest = MessageDigest.getInstance("SHA-256")
-    file.inputStream().use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val n = input.read(buffer)
-            if (n < 0) break
-            digest.update(buffer, 0, n)
-        }
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) break
+        digest.update(buffer, 0, n)
     }
     return digest.digest().joinToString("") { "%02x".format(it) }
 }
