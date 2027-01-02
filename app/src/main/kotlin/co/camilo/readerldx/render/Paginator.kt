@@ -176,7 +176,24 @@ class Typesetter(context: Context, private val geometry: PageGeometry, private v
             val natural = lineRuns[i].getHorizontalPosition(l.end - l.start, true) + if (l.hyphen) hyphen.size.width else 0
             l.copy(word = (width - l.x - natural) / spaces)
         }
-        return SetText(text, pos, hyphen, drawn, hyphen.getLineBottom(0) - hyphen.getLineTop(0), lineRuns)
+        return SetText(text, pos, hyphen, drawn, lineTops(block, runStyle, lines, hyphen.getLineBottom(0) - hyphen.getLineTop(0)), lineRuns)
+    }
+
+    /**
+     * Where each line starts, then where the last ends: [lineHeight] apart, but a line with enlarged type is as
+     * tall as it measures. Measured the same for pagination and drawing, so pages match what they show.
+     */
+    private fun lineTops(block: TextBlock, runStyle: TextStyle, lines: List<SetLine>, lineHeight: Float): FloatArray {
+        val enlarged = block.text.spanStyles.filter { it.item.fontSize.isEm && it.item.fontSize.value > 1f }
+        val tops = FloatArray(lines.size + 1)
+        lines.forEachIndexed { i, l ->
+            val height = if (enlarged.none { it.start < l.end && it.end > l.start }) lineHeight else {
+                val run = measurer.measure(block.text.subSequence(l.start, l.end), runStyle, constraints = Constraints(), density = geometry.density, skipCache = true)
+                maxOf(lineHeight, run.getLineBottom(0) - run.getLineTop(0))
+            }
+            tops[i + 1] = tops[i] + height
+        }
+        return tops
     }
 
     private val spaceAdvances = HashMap<TextStyle, Float>()
