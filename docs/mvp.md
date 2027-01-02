@@ -15,7 +15,7 @@ The reader is the product. Everything else exists only to get a book open and ba
 ### Opening books (minimal)
 - Open an EPUB from the system file picker, "Open with" from other apps, or share-to.
 - Books are copied into app storage on open so positions and annotations survive.
-- Launch screen: a plain recent-books list (cover, title, author, progress); tap to resume, remove with undo. Launching the app with a book in progress goes straight back into it.
+- Launch screen: a plain list of the books on the device, last opened or added first (cover, title, author, progress); tap to resume, remove with undo. Downloads show as soon as they finish, and a file that won't open stays listed until it is removed. Launching the app with a book in progress goes straight back into it.
 - No grid, sorting, search, details sheet or collections yet; the full library moves to post-MVP.
 
 ### Reader

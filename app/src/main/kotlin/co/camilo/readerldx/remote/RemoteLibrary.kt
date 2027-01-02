@@ -98,7 +98,7 @@ class RemoteLibrary(private val context: Context, private val store: BookStore, 
                     val rounded = p?.let { (it * 100).toInt() / 100f }
                     if (rounded != last) { last = rounded ?: -1f; scope.launch { if (jobs[key] === me) downloads[key] = DownloadState(rounded) } }
                 }
-                val file = store.adopt(tmp, name ?: "${publication.title}.epub")
+                val file = store.adopt(tmp, name ?: "${publication.title}.epub", publication.title, publication.authors.firstOrNull())
                 prefs.edit().putString(key, file.nameWithoutExtension).apply()
                 file
             }

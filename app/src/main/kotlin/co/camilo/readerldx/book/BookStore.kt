@@ -15,6 +15,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,7 +32,7 @@ import org.readium.r2.shared.util.toUrl
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.DefaultPublicationParser
 
-/** A book on disk plus what we remember about it. */
+/** A book on disk plus what we remember about it. [lastOpened] is when it was added, for one never opened. */
 data class StoredBook(val id: String, val file: File, val title: String, val author: String?, val progression: Double?, val lastOpened: Long, val cover: File?)
 
 /** Where the reader is: the first block and character on screen, plus overall progress for the shelf. */
@@ -60,6 +64,15 @@ class BookStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("books", Context.MODE_PRIVATE)
     private val dir = File(context.filesDir, "books").apply { mkdirs() }
 
+    private val _changes = MutableStateFlow(0)
+    /** Counts the books added, removed and brought back, by whichever screen or download did it: time to ask for [recent] again. */
+    val changes: StateFlow<Int> = _changes.asStateFlow()
+
+    init {
+        // Removed just before the process died, while Undo was still on offer.
+        prefs.all.keys.filter { it.startsWith(Removed) }.forEach { delete(it.removePrefix(Removed)) }
+    }
+
     /** Copies [uri] into app storage, keyed by content hash so the same book imported twice is one book. */
     suspend fun import(uri: Uri): File = withContext(Dispatchers.IO) {
         val tmp = File.createTempFile("import", ".epub", context.cacheDir)
@@ -79,8 +92,11 @@ class BookStore(private val context: Context) {
         keep(tmp, digest, displayName(uri))
     }
 
-    /** Moves a downloaded [tmp] file into the library, under the same content-hash id an import would give it. */
-    suspend fun adopt(tmp: File, name: String?): File = withContext(Dispatchers.IO) {
+    /**
+     * Moves a downloaded [tmp] file into the library, under the same content-hash id an import would give it. The
+     * catalog's [title] and [author] stand on the shelf until the book is opened and says its own.
+     */
+    suspend fun adopt(tmp: File, name: String?, title: String? = null, author: String? = null): File = withContext(Dispatchers.IO) {
         val digest = MessageDigest.getInstance("SHA-256")
         tmp.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
@@ -90,18 +106,23 @@ class BookStore(private val context: Context) {
                 digest.update(buffer, 0, n)
             }
         }
-        keep(tmp, digest, name)
+        keep(tmp, digest, name, title, author)
     }
 
-    private fun keep(tmp: File, digest: MessageDigest, name: String?): File {
+    private fun keep(tmp: File, digest: MessageDigest, name: String?, title: String? = null, author: String? = null): File {
         val id = digest.digest().joinToString("") { "%02x".format(it) }.take(32)
         val target = File(dir, "$id.epub")
+        // First, so that a removal still waiting for its Undo to pass doesn't take the file away now.
+        prefs.edit().remove("$Removed$id").apply()
         if (target.exists()) tmp.delete() else check(tmp.renameTo(target) || (tmp.copyTo(target).exists() && tmp.delete())) { "Cannot store book" }
-        prefs.edit().putString("name.$id", name).apply()
+        prefs.edit().putString("name.$id", name).apply {
+            if (title != null && !prefs.contains("title.$id")) putString("title.$id", title).putString("author.$id", author)
+        }.apply()
+        _changes.update { it + 1 }
         return target
     }
 
-    fun file(id: String): File? = File(dir, "$id.epub").takeIf { it.exists() }
+    fun file(id: String): File? = File(dir, "$id.epub").takeIf { it.exists() && !isRemoved(id) }
 
     suspend fun open(file: File): Result<OpenBook> {
         var opened: OpenBook? = null
@@ -165,12 +186,16 @@ class BookStore(private val context: Context) {
         prefs.edit().putString("position.$id", position.toJson()).apply()
     }
 
-    fun recent(): List<StoredBook> = dir.listFiles().orEmpty().filter { it.extension == "epub" }.mapNotNull { file ->
+    /** Every book on the device, the last opened or added first; also one that wouldn't open, so that it can be removed. */
+    fun recent(): List<StoredBook> = dir.listFiles().orEmpty().filter { it.extension == "epub" && !isRemoved(it.nameWithoutExtension) }.map { file ->
         val id = file.nameWithoutExtension
-        val opened = prefs.getLong("opened.$id", 0L).takeIf { it > 0 } ?: return@mapNotNull null
+        val opened = prefs.getLong("opened.$id", 0L).takeIf { it > 0 } ?: file.lastModified()
         val progression = prefs.getString("position.$id", null)?.let(ReadingPosition::fromJson)?.progression
-        StoredBook(id, file, prefs.getString("title.$id", null) ?: file.name, prefs.getString("author.$id", null), progression, opened, File(context.filesDir, "covers/$id.png").takeIf { it.exists() })
+        StoredBook(id, file, prefs.getString("title.$id", null) ?: prefs.getString("name.$id", null)?.removeSuffix(".epub") ?: file.name, prefs.getString("author.$id", null), progression, opened, File(context.filesDir, "covers/$id.png").takeIf { it.exists() })
     }.sortedByDescending { it.lastOpened }
+
+    /** The book that was read last; one only added since doesn't count. */
+    fun lastRead(): StoredBook? = recent().firstOrNull { prefs.contains("opened.${it.id}") }
 
     /** A style that applies to this book only, or null to follow the global one. */
     fun bookStyle(id: String): ReaderStyle? = prefs.getString("style.$id", null)?.let { runCatching { ReaderStyle.fromJson(JSONObject(it)) }.getOrNull() }
@@ -179,12 +204,31 @@ class BookStore(private val context: Context) {
         prefs.edit().apply { if (style == null) remove("style.$id") else putString("style.$id", style.toJson().toString()) }.apply()
     }
 
-    fun remove(book: StoredBook) {
-        book.file.delete()
-        File(context.filesDir, "covers/${book.id}.png").delete()
-        File(context.filesDir, "annotations/${book.id}.json").delete()
-        File(context.cacheDir, "layouts/${book.id}.pages").delete()
-        prefs.edit().apply { listOf("name", "title", "author", "opened", "position", "style").forEach { remove("$it.${book.id}") } }.apply()
+    fun remove(book: StoredBook) = delete(book.id)
+
+    /** Takes [book] off the shelf at once and for good, unless [restore] brings it back before [finishRemoval] deletes it. */
+    fun hide(book: StoredBook) {
+        prefs.edit().putBoolean("$Removed${book.id}", true).apply()
+        _changes.update { it + 1 }
+    }
+
+    fun restore(book: StoredBook) {
+        prefs.edit().remove("$Removed${book.id}").apply()
+        _changes.update { it + 1 }
+    }
+
+    /** Deletes [book], unless it was restored or added again since [hide]. */
+    fun finishRemoval(book: StoredBook) { if (isRemoved(book.id)) delete(book.id) }
+
+    private fun isRemoved(id: String) = prefs.contains("$Removed$id")
+
+    private fun delete(id: String) {
+        File(dir, "$id.epub").delete()
+        File(context.filesDir, "covers/$id.png").delete()
+        File(context.filesDir, "annotations/$id.json").delete()
+        File(context.cacheDir, "layouts/$id.pages").delete()
+        prefs.edit().apply { listOf("name", "title", "author", "opened", "position", "style", "removed").forEach { remove("$it.$id") } }.apply()
+        _changes.update { it + 1 }
     }
 
     private fun displayName(uri: Uri): String? = runCatching {
@@ -192,4 +236,9 @@ class BookStore(private val context: Context) {
             if (c.moveToFirst()) c.getString(0) else null
         }
     }.getOrNull()
+
+    private companion object {
+        /** Marks a book the reader removed while it can still be brought back. */
+        const val Removed = "removed."
+    }
 }
