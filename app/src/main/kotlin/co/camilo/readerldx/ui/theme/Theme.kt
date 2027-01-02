@@ -149,18 +149,19 @@ private fun appColorScheme(darkTheme: Boolean, dynamicColor: Boolean): ColorSche
         if (darkTheme) dynamicDarkColorScheme(LocalContext.current) else dynamicLightColorScheme(LocalContext.current)
     } else if (darkTheme) DarkColors else LightColors
 
-/** [adapt] fits the app's color scheme to where it is used (the reader's page colors, say). */
+/** [adapt] fits the app's color scheme to where it is used (the reader's page colors, say). Without [barIcons] the system bars are left to the theme around it. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ReaderLdxTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean,
     adapt: (ColorScheme) -> ColorScheme = { it },
+    barIcons: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     // System bar icons follow this theme; a nested theme (the reader's) restores the outer one when it leaves.
     val activity = LocalActivity.current
-    if (activity != null) DisposableEffect(darkTheme) {
+    if (barIcons && activity != null) DisposableEffect(darkTheme) {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         val status = bars.isAppearanceLightStatusBars
         val nav = bars.isAppearanceLightNavigationBars

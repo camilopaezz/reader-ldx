@@ -13,9 +13,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -42,8 +48,8 @@ import co.camilo.readerldx.remote.CatalogScreen
 import co.camilo.readerldx.remote.LibrariesScreen
 import co.camilo.readerldx.settings.SettingsScreen
 import co.camilo.readerldx.shelf.ShelfScreen
-import co.camilo.readerldx.ui.common.DefaultFloatingInsets
 import co.camilo.readerldx.ui.common.GlassSnackbarHost
+import co.camilo.readerldx.ui.common.LeavingScreen
 import co.camilo.readerldx.ui.common.LocalFloatingInsets
 import co.camilo.readerldx.ui.common.LocalScreenScope
 import co.camilo.readerldx.ui.common.LocalBlurAllowed
@@ -148,26 +154,34 @@ class MainActivity : ComponentActivity() {
                 for (uri in incoming) importUri(uri).join()
             }
 
-            ReaderLdxTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) { CompositionLocalProvider(LocalBlurAllowed provides settings.glassBlur, LocalFloatingInsets provides DefaultFloatingInsets) { Box(Modifier.fillMaxSize()) {
+            ReaderLdxTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) { CompositionLocalProvider(LocalBlurAllowed provides settings.glassBlur, LocalFloatingInsets provides WindowInsets.systemBars.union(WindowInsets.displayCutout)) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 val book = open
-                if (book != null) {
-                    // The publication holds the EPUB open; it closes when the reader leaves or the activity goes.
-                    DisposableEffect(book) { shownBook = book; onDispose {
-                        shownBook = null
-                        if (ready === book) ready = null
-                        overBook.currentSnackbarData?.dismiss()
-                        store.close(book) { books = store.recent() }
-                    } }
-                    // Another book opened over this one starts its own screen: no pane, note or pager carries over.
-                    key(book.book.id) {
-                        ReaderScreen(book, dark, pageKeys, onOpened = { ready = book }) {
-                            open = null
-                            setOpenBook(null)
+                // The shelf and the screens above it on one side, the reader on the other; nothing morphs between them.
+                // A book opened over another takes its place at once.
+                if (book != null || resumed) AnimatedContent(
+                    book, label = "book", contentKey = { it != null },
+                    transitionSpec = screenTransition { targetState != null },
+                ) { shown -> transition.SolidWhileRunning {
+                    if (shown != null) {
+                        // The publication holds the EPUB open; it closes once the reader has left the screen or the activity goes.
+                        DisposableEffect(shown) { shownBook = shown; onDispose {
+                            shownBook = null
+                            if (ready === shown) ready = null
+                            overBook.currentSnackbarData?.dismiss()
+                            // A page still sliding as the book closed has settled by now.
                             books = store.recent()
+                            store.close(shown) { books = store.recent() }
+                        } }
+                        // Another book opened over this one starts its own screen: no pane, note or pager carries over.
+                        key(shown.book.id) {
+                            ReaderScreen(shown, dark, pageKeys, closing = book == null, onOpened = { ready = shown }) {
+                                open = null
+                                setOpenBook(null)
+                                books = store.recent()
+                            }
                         }
-                    }
-                // The top bar and dock morph into the next screen's while the screens slide (see Morph).
-                } else if (resumed) SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransitionScope provides this) { AnimatedContent(
+                    // The top bar and dock morph into the next screen's while the screens slide (see Morph).
+                    } else SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransitionScope provides this) { AnimatedContent(
                     screen, label = "screen",
                     // Screens are declared shallow to deep, so a deeper one slides in from the end and Back reverses it.
                     transitionSpec = screenTransition { targetState.ordinal > initialState.ordinal },
@@ -211,6 +225,8 @@ class MainActivity : ComponentActivity() {
                         onLibraries = { screen = Screen.Libraries },
                     )
                 } } } } } }
+                    LeavingScreen(transition)
+                } }
                 if (book != null) GlassSnackbarHost(overBook, Modifier.align(Alignment.BottomCenter))
                 // Over every screen, so it stays put from the shelf to the first page. The launch screen covers a resumed book until it is open.
                 PreparingBook(resumed && (requests > 0 || book != null && book !== ready), Modifier.align(Alignment.Center))

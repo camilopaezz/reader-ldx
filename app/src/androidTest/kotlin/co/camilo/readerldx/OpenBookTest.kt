@@ -24,9 +24,12 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import co.camilo.readerldx.book.AppTheme
+import co.camilo.readerldx.book.ReaderThemeChoice
 import co.camilo.readerldx.book.ReadingPosition
 import co.camilo.readerldx.render.Anchor
 import co.camilo.readerldx.render.BookLayout
@@ -77,6 +80,8 @@ class OpenBookTest {
         scenario?.close()
         session.edit().clear().commit()
         app.store.recent().filter { it.title.startsWith(Prefix) }.forEach(app.store::remove)
+        // The run may end here, before the removal reaches the disk, and its book would be missing its file in the next one.
+        app.getSharedPreferences("books", 0).edit().commit()
     }
 
     /** The chapter is long enough that its end is still being laid out when the link to it is followed. */
@@ -124,6 +129,65 @@ class OpenBookTest {
         compose.waitUntil("the way back", Patience) { showing(back) }
         compose.onNode(hasText(back, substring = true)).performClick()
         waitForPage("Reading here")
+    }
+
+    /** Frame by frame: the book and the shelf cross, and the shelf is in its place from the start. */
+    @Test fun aBookSlidesInAndOutOverTheShelf() {
+        val title = "$Prefix slides"
+        val id = runBlocking { app.store.import(Uri.fromFile(epub(title, "<p>The only page.</p>"))).also { app.store.open(it).getOrThrow().let(app.store::close) } }.nameWithoutExtension
+        // A black page over a light shelf, so the bars' icons differ.
+        val (appTheme, readerTheme) = app.settings.run { appTheme to readerTheme }
+        compose.runOnUiThread { app.settings.updateAppTheme(AppTheme.Light); app.settings.updateReaderTheme(ReaderThemeChoice.Black) }
+        try {
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            waitForPage(title)
+            val shelf = app.getString(R.string.shelf_title)
+            fun shelfTop() = compose.onNode(hasText(shelf)).fetchSemanticsNode().positionInRoot.y
+            val settled = shelfTop()
+            compose.mainClock.autoAdvance = false
+            compose.onNode(hasText(title)).performClick()
+            var crossed = false
+            compose.waitUntil("the book", Patience) {
+                compose.mainClock.advanceTimeByFrame()
+                val page = showing("The only page")
+                if (page && showing(shelf)) crossed = true
+                page && !showing(shelf)
+            }
+            assertTrue("the shelf shows while the book comes in", crossed)
+            compose.mainClock.advanceTimeBy(1_000)
+            assertFalse("the page has its own", darkBarIcons())
+
+            scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil("the shelf", Patience) { compose.mainClock.advanceTimeByFrame(); showing(shelf) }
+            assertTrue("the page shows while it leaves", showing("The only page"))
+            assertTrue("its book is open as long", isOpen(id))
+            assertTrue("the bars' icons are the shelf's at once", darkBarIcons())
+            assertEquals("the shelf doesn't move down as the bars return", settled, shelfTop())
+            compose.mainClock.autoAdvance = true
+            compose.waitUntil("the page to go", Patience) { !showing("The only page") }
+            compose.waitUntil("the book to be closed", Patience) { !isOpen(id) }
+            assertEquals(settled, shelfTop())
+        } finally { compose.runOnUiThread { app.settings.updateAppTheme(appTheme); app.settings.updateReaderTheme(readerTheme) } }
+    }
+
+    /** The shelf takes taps as soon as it shows, also on the book that is still leaving. */
+    @Test fun aBookOpenedAgainWhileItClosesComesBack() {
+        val title = "$Prefix again"
+        view(epub(title, "<p>The only page.</p>"))
+        waitForPage("The only page")
+        waitForNoPreparing()
+        compose.mainClock.autoAdvance = false
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil("the shelf", Patience) { compose.mainClock.advanceTimeByFrame(); showing(title) }
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue("still leaving", showing("The only page"))
+        compose.onNode(hasText(title)).performClick()
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil("the shelf to go", Patience) { !showing(app.getString(R.string.shelf_title)) }
+        waitForPage("The only page")
+        waitForNoPreparing()
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil("the shelf alone", Patience) { showing(title) && !showing("The only page") }
     }
 
     @Test fun aBookOpenedOverAnotherReplacesItAndClosesIt() {
@@ -187,19 +251,18 @@ class OpenBookTest {
         assertTrue("still on the shelf", showing(app.getString(R.string.shelf_title)))
         // Written on another thread: the pipe holds less than the book.
         val writing = thread { write(pipe, epub.readBytes()) }
-        val shelf = app.getString(R.string.shelf_title)
         var reader = false
         // One look at each frame: left to itself, the app can go from the wait to the page between two looks.
         compose.mainClock.autoAdvance = false
         compose.waitUntil("the far place", Patience) {
             compose.mainClock.advanceTimeByFrame()
-            val screen = compose.onAllNodes(hasText("The far place", substring = true) or hasText(preparing) or hasText(shelf) or isWaiting).fetchSemanticsNodes().filterNot { it.boundsInRoot.isEmpty }
+            val screen = compose.onAllNodes(hasText("The far place", substring = true) or hasText(preparing) or isWaiting).fetchSemanticsNodes().filterNot { it.boundsInRoot.isEmpty }
             fun shows(matcher: SemanticsMatcher) = screen.any(matcher::matches)
             val page = shows(hasText("The far place", substring = true))
             if (!page) {
                 assertTrue("no gap before the page", shows(hasText(preparing)))
                 assertFalse("no second indicator", shows(isWaiting))
-                reader = reader || !shows(hasText(shelf))
+                reader = reader || session.getBoolean("inReader", false)
             }
             page
         }
@@ -335,6 +398,12 @@ class OpenBookTest {
     private fun viewIntent(epub: File) = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(epub))
 
     private fun view(epub: File) { scenario = ActivityScenario.launch(viewIntent(epub)) }
+
+    private fun darkBarIcons(): Boolean {
+        var dark = false
+        scenario!!.onActivity { dark = WindowCompat.getInsetsController(it.window, it.window.decorView).isAppearanceLightStatusBars }
+        return dark
+    }
 
     private fun showing(text: String) = compose.onAllNodes(hasText(text, substring = true)).let { nodes -> nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() } }
 

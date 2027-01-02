@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -64,6 +62,7 @@ import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.LargeFontScale
 import co.camilo.readerldx.ui.common.MenuAction
 import co.camilo.readerldx.ui.common.OverflowMenu
+import co.camilo.readerldx.ui.common.ScreenBars
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.floatingBottomPadding
 import co.camilo.readerldx.ui.common.floatingHeaderPadding
@@ -92,7 +91,7 @@ fun ShelfScreen(
     val list = rememberLazyListState()
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
     val canScrollForward by remember { derivedStateOf { list.canScrollForward } }
-    val bars = WindowInsets.systemBars.asPaddingValues()
+    val bars = ScreenBars.asPaddingValues()
     GlassScaffold(controls = {
         ScrollEdgeBand(top = true, visible = canScrollBack, height = bars.calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
         ScrollEdgeBand(top = false, visible = canScrollForward, height = bars.calculateBottomPadding() + DockClearance + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.BottomCenter))

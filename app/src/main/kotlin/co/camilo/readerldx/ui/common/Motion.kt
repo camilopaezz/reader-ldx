@@ -9,6 +9,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,6 +17,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
@@ -57,6 +61,12 @@ fun <S> screenTransition(forward: AnimatedContentTransitionScope<S>.() -> Boolea
         (slideInHorizontally(spatial) { sign * it / ScreenShift } + fadeIn(effects)) togetherWith
             (slideOutHorizontally(spatial) { -sign * it / ScreenShift } + fadeOut(effects))
     }
+}
+
+/** Laid over a screen: once that one is on its way out it only shows, and touches are for the one coming in. */
+@Composable
+fun LeavingScreen(transition: Transition<EnterExitState>) {
+    if (transition.targetState == EnterExitState.PostExit) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
 }
 
 /**

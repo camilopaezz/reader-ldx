@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -50,6 +48,7 @@ import co.camilo.readerldx.reader.rememberAiApps
 import co.camilo.readerldx.ui.common.FloatingHeader
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.GlassTokens
+import co.camilo.readerldx.ui.common.ScreenBars
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.SegmentedRow
 import co.camilo.readerldx.ui.common.SegmentedSectionLabel
@@ -66,7 +65,7 @@ fun SettingsScreen(settings: Settings, updates: Updates, onBack: () -> Unit) {
     val list = rememberLazyListState()
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
     val canScrollForward by remember { derivedStateOf { list.canScrollForward } }
-    val bars = WindowInsets.systemBars.asPaddingValues()
+    val bars = ScreenBars.asPaddingValues()
     val top = bars.calculateTopPadding() + GlassTokens.HeaderTop + GlassTokens.HeaderHeight + GlassTokens.HeaderBottom
     GlassScaffold(controls = {
         ScrollEdgeBand(top = true, visible = canScrollBack, height = top + GlassTokens.EdgeBandExtra, modifier = Modifier.align(Alignment.TopCenter))
