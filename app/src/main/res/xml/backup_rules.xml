@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cloud backups hold 25 MB an app, and one that is over saves nothing. Books and their covers stay out, so that
+    highlights, notes and places always fit: they wait on the shelf until the same file is added again (BookStore.recent).
+    Moving straight to another phone has no such limit and takes everything. Dictionaries are never backed up.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="books/" />
+        <exclude domain="file" path="covers/" />
+    </cloud-backup>
+</data-extraction-rules>

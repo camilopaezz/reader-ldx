@@ -16,6 +16,7 @@ The reader is the product. Everything else exists only to get a book open and ba
 - Open an EPUB from the system file picker, "Open with" from other apps, or share-to.
 - Books are copied into app storage on open so positions and annotations survive.
 - Launch screen: a plain list of the books on the device, last opened or added first (cover, title, author, progress); tap to resume, remove with undo. Downloads show as soon as they finish, and a file that won't open stays listed until it is removed. Launching the app with a book in progress goes straight back into it.
+- Android's cloud backup keeps places, highlights, notes and settings, but not the books, which would not fit in it. After a restore each book read before is on the shelf without its file, and opening the same file again picks up where it was. Moving straight to another phone brings the books too (Android 12+).
 - No grid, sorting, search, details sheet or collections yet; the full library moves to post-MVP.
 
 ### Reader
