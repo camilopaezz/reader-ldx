@@ -47,6 +47,7 @@ class BackToPageTest {
     private lateinit var activity: MainActivity
     private var volumeKeys = false
     private var orientation = Orientation.Auto
+    private val style = app.settings.style
 
     @Before fun openBook() {
         volumeKeys = app.settings.volumeKeys
@@ -74,6 +75,7 @@ class BackToPageTest {
         instrumentation.runOnMainSync {
             app.settings.updateVolumeKeys(volumeKeys)
             app.settings.updateOrientation(orientation)
+            app.settings.updateStyle(style)
         }
     }
 
@@ -224,6 +226,22 @@ class BackToPageTest {
         waitFor("the place the jump started from") { position() == origin }
         rotate(Orientation.Portrait)
         waitFor("page 2, with a chip to page $far") { onPage(2) && chip(far) != null }
+    }
+
+    /** Larger text takes more pages; the few read on since the jump don't become too many. */
+    @Test fun largerTextAfterReadingOnKeepsTheWayBack() {
+        val far = jumpToEnd()
+        for (page in far - 1 downTo far - 4) {
+            press(KeyEvent.KEYCODE_VOLUME_UP)
+            waitFor("page $page") { onPage(page) }
+        }
+        SystemClock.sleep(500)
+        assertTrue("still the way back", chip(2) != null)
+        instrumentation.runOnMainSync { app.settings.updateStyle(style.copy(fontSize = style.fontSize * 1.6f)) }
+        waitFor("more pages") { pageLabel()?.let { it.second > far * 3 / 2 } == true }
+        SystemClock.sleep(900)
+        val back = app.getString(R.string.reader_back_to_page, 0).removeSuffix("0")
+        assertTrue("the way back from larger text", find { n -> n.texts().any { it.startsWith(back) } } != null)
     }
 
     private fun rotate(to: Orientation) {

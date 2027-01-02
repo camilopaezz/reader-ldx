@@ -95,14 +95,12 @@ class ReaderController(
     /** The reader is back where the jump started, and [jumpFrom] is where it had taken them. */
     var jumpReturned by mutableStateOf(false)
         private set
-    /** Where the last jump, or the way back from it, came down. */
-    var jumpLanding by mutableStateOf(Anchor(0, 0, 0))
-        private set
+    /** Where the last jump, or the way back from it, came down; where the reader was when the pages were last laid out anew. */
+    private var jumpLanding = Anchor(0, 0, 0)
 
     /** Takes up a jump made before the activity was recreated. */
-    fun restoreJump(from: Anchor, landing: Anchor, returned: Boolean) {
+    fun restoreJump(from: Anchor, returned: Boolean) {
         jumpFrom = from
-        jumpLanding = landing
         jumpReturned = returned
     }
 
@@ -151,6 +149,7 @@ class ReaderController(
         buildJob?.cancel()
         pager = null
         pagerPages = null
+        lastPage = -1
         val next = BookLayout(context, book.content, geometry, style, book.layoutCache)
         layout = next
         buildJob = scope.launch { next.build(anchor) }
@@ -194,11 +193,11 @@ class ReaderController(
         pager.scrollToPage(indexOf(target))
     }
 
-    /** Gives up a jump still waiting for its page, to stay around page [index]. */
-    private fun dropAwaitedJump(index: Int) {
+    /** Gives up a jump still waiting for its page, for [place]. */
+    private fun dropAwaitedJump(place: Anchor?) {
         if (awaitedJump == null) return
         awaitedJump = null
-        pages?.getOrNull(index)?.let { anchor = it.anchor }
+        place?.let { anchor = it }
         savePlace()
     }
 
@@ -234,8 +233,9 @@ class ReaderController(
         // "Back to page N" (and search stepping) survive reading on a little from where a jump landed; they
         // go when the reader turns pages to the other end of the jump, wanders more than a few pages away, or dismisses them.
         pendingJump?.let { if (it >= page.anchor && it < page.end) anchor = it }
-        if (pendingJump != null) jumpLanding = placeOn(index)
-        else if (jumpFrom != null || searchIndex != null) {
+        // Pages laid out anew are counted from where they open: turning the device isn't wandering.
+        if (pendingJump != null || lastPage < 0) jumpLanding = placeOn(index)
+        if (pendingJump == null && (jumpFrom != null || searchIndex != null)) {
             val landing = list.indexShowing(jumpLanding)
             if (index == jumpFrom?.let { list.indexShowing(it) } || landing != null && abs(index - landing) > JumpKeepPages) clearJump()
         }
@@ -267,11 +267,16 @@ class ReaderController(
         val from = pager?.currentPage ?: indexOf(anchor)
         val ready = hasPage(target)
         if (rememberOrigin && (!ready || indexOf(target) != from)) rememberOrigin(from)
-        if (!ready || awaitedJump != null) anchor = target
+        val waited = awaitedJump != null
+        if (!ready || waited) anchor = target
         awaitedJump = target.takeIf { !ready }
         if (!ready) { savePlace(); pane = ReaderPane.Page; return }
         // Already on that page: nothing to scroll, and no pending jump left to misread the next turn.
-        if (pane == ReaderPane.Page && indexOf(target) == from) { jumpLanding = target; return }
+        if (pane == ReaderPane.Page && indexOf(target) == from) {
+            jumpLanding = target
+            if (waited) savePlace()
+            return
+        }
         pendingJump = target
         if (pane != ReaderPane.Page) {
             // The page pager is rebuilt when the pane returns, opening at the reading position.
@@ -302,7 +307,7 @@ class ReaderController(
     fun jumpToPage(index: Int) {
         val pager = pager ?: return
         if (index != pager.currentPage) rememberOrigin(pager.currentPage)
-        dropAwaitedJump(index)
+        dropAwaitedJump(pages?.getOrNull(index)?.anchor)
         pendingJump = Anchor(0, 0, 0)
         scope.launch { pager.scrollToPage(index) }
     }
@@ -317,13 +322,13 @@ class ReaderController(
         clearJump()
         if (origin == null) {
             // The activity was recreated, and the book isn't laid out as far as that page again yet.
-            restoreJump(here, from, returned)
+            restoreJump(here, returned)
             anchor = from
             awaitedJump = from
             savePlace()
             return
         }
-        dropAwaitedJump(origin)
+        dropAwaitedJump(from)
         // Still on that page, because the jump was waiting for its own: it is called off.
         if (pager.currentPage != origin) {
             jumpFrom = here
