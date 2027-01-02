@@ -1,6 +1,7 @@
 package co.camilo.readerldx.shelf
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -66,6 +69,7 @@ import co.camilo.readerldx.ui.common.ScreenBars
 import co.camilo.readerldx.ui.common.ScrollEdgeBand
 import co.camilo.readerldx.ui.common.floatingBottomPadding
 import co.camilo.readerldx.ui.common.floatingHeaderPadding
+import co.camilo.readerldx.ui.common.listItemMotion
 import co.camilo.readerldx.ui.common.segmentedRowShape
 import co.camilo.readerldx.update.UpdateNotice
 import co.camilo.readerldx.update.Updates
@@ -128,8 +132,8 @@ fun ShelfScreen(
                 Text(stringResource(R.string.shelf_title), style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(bottom = 24.dp))
             }
             item { UpdateNotice(updates) }
-            if (books.isEmpty()) item {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
+            if (books.isEmpty()) item(key = "empty") {
+                Surface(listItemMotion(), color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
                     Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.shelf_empty_title), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.shelf_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -137,27 +141,32 @@ fun ShelfScreen(
                 }
             }
             itemsIndexed(books, key = { _, b -> b.id }) { index, book ->
-                BookRow(book, index, books.size, onOpen = { onOpen(book) }, onRemove = { onRemove(book) })
+                BookRow(book, index, books.size, listItemMotion(), onOpen = { onOpen(book) }, onRemove = { onRemove(book) })
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BookRow(book: StoredBook, index: Int, count: Int, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun BookRow(book: StoredBook, index: Int, count: Int, modifier: Modifier, onOpen: () -> Unit, onRemove: () -> Unit) {
     val cover by produceState<ImageBitmap?>(null, book.cover) {
         value = book.cover?.let { f -> withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(f.path)?.asImageBitmap() }.getOrNull() } }
     }
-    Surface(Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 2.dp), color = MaterialTheme.colorScheme.surfaceContainer, shape = segmentedRowShape(index, count)) {
+    Surface(modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 2.dp), color = MaterialTheme.colorScheme.surfaceContainer, shape = segmentedRowShape(index, count)) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 104.dp).padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Box(Modifier.width(52.dp).height(78.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-                val image = cover
-                if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-                else Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                // It is read from disk a moment after its row shows, and fades in over the placeholder.
+                Crossfade(cover, Modifier.matchParentSize(), animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "cover") { image ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        else Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             Column(Modifier.weight(1f)) {
                 Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = if (LocalDensity.current.fontScale >= LargeFontScale) 3 else 2, overflow = TextOverflow.Ellipsis)
