@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -224,6 +225,18 @@ class SelectAcrossPagesTest {
         touchAt(Offset(.5f, .2f)); settle()
         assertFalse("one tap closes the sheet", shown(sheet))
         assertFalse("and lets go of the word", shown(end))
+    }
+
+    /** Back leaves the note editor like a tap outside it: what was typed is saved. */
+    @Test fun backKeepsTheNoteBeingWritten() {
+        finger(Offset(.5f, .3f)) { pause(LongPress) }
+        press(app.getString(R.string.note))
+        val field = { instrumentation.uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } }
+        waitFor("the note editor") { field() != null }
+        assertTrue(field()!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "A long thought") }))
+        settle()
+        instrumentation.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("the note to be saved") { highlights().singleOrNull()?.note == "A long thought" }
     }
 
     /** Page keys work as before beside the sheet that came up by itself. */

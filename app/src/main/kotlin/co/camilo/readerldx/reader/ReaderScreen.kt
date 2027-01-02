@@ -145,7 +145,10 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened
     var savedNote by rememberSaveable { mutableStateOf<List<String>?>(null) }
     // The open footnote, as its call: where it is, its href, its label, whether it is a note call.
     var savedFootnote by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    // Where the last jump's way back leads, and whether the reader is back where it started.
+    var savedJump by rememberSaveable { mutableStateOf<List<Int>?>(null) }
     LaunchedEffect(controller) {
+        savedJump?.let { j -> controller.restoreJump(Anchor(j[0], j[1], j[2]), returned = j[3] == 1) }
         if (controller.pane == ReaderPane.Page) controller.pane = ReaderPane.valueOf(savedPane).takeIf { it != ReaderPane.Search } ?: ReaderPane.Page
         if (savedTypography) controller.sheet = ReaderSheet.Typography
         if (savedChrome) controller.chromeVisible = true
@@ -181,6 +184,11 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened
             savedFootnote = footnote
         }
     }
+    LaunchedEffect(controller) {
+        snapshotFlow {
+            controller.jumpFrom?.let { listOf(it.chapter, it.block, it.char, if (controller.jumpReturned) 1 else 0) }
+        }.collect { savedJump = it }
+    }
 
     val latestOnOpened by rememberUpdatedState(onOpened)
     LaunchedEffect(controller) {
@@ -195,6 +203,8 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened
 
     BackHandler {
         when {
+            // What was typed is kept, as when the sheet is tapped away; its ✕ discards.
+            controller.sheet == ReaderSheet.Note -> controller.dismissNote()
             // The Look up sheet goes with its selection: it may have come up by itself, so one Back leaves both.
             controller.sheet != ReaderSheet.None && controller.sheet != ReaderSheet.LookUp -> controller.sheet = ReaderSheet.None
             controller.selection != null -> controller.clearSelection()
@@ -203,7 +213,7 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, onOpened
             // otherwise to the page the reader came from.
             controller.searchIndex != null -> controller.pane = ReaderPane.Search
             // Once undone, the chip still leads forward again, but Back leaves the book.
-            controller.jumpOrigin != null && !controller.jumpReturned -> controller.returnToOrigin()
+            controller.jumpFrom != null && !controller.jumpReturned -> controller.returnToOrigin()
             else -> onClose()
         }
     }

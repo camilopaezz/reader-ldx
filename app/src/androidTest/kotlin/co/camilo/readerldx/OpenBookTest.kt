@@ -80,7 +80,15 @@ class OpenBookTest {
     }
 
     /** The chapter is long enough that its end is still being laid out when the link to it is followed. */
-    @Test fun aJumpAheadOfTheLayoutLandsAndCanBeUndone() {
+    @Test fun aJumpAheadOfTheLayoutLandsAndCanBeUndone() = jumpAheadOfTheLayout {}
+
+    /** Turning the device recreates the activity, here while the jump still waits for its page. */
+    @Test fun aJumpAheadOfTheLayoutSurvivesRecreation() = jumpAheadOfTheLayout { id ->
+        compose.waitUntil("the jump", Patience) { position(id)!! > Anchor(1, 2000, 0) }
+        scenario!!.recreate()
+    }
+
+    private fun jumpAheadOfTheLayout(meanwhile: (id: String) -> Unit) {
         val foreword = "<p>$Sentence</p>".repeat(60)
         val long = """<p>Reading here, <a href="#far">go far ahead</a>.</p>""" + "<p>$Sentence</p>".repeat(2500) + """<p id="far">The far place.</p>""" + "<p>$Sentence</p>".repeat(30)
         val epub = epub("$Prefix jump", foreword, long)
@@ -94,11 +102,12 @@ class OpenBookTest {
         compose.runOnUiThread { links.single().action() }
         assertFalse("the chapter was laid out before the jump, so nothing waited", layout.exists())
 
+        meanwhile(id)
         waitForPage("The far place")
         compose.waitUntil(Patience) { layout.exists() }
         compose.waitForIdle()
         assertTrue("still there once the whole book is laid out", showing("The far place"))
-        assertEquals("a page only jumped to isn't the reading position", Anchor(1, 0, 0), position(id))
+        assertTrue("the page jumped to is the reading position", position(id)!! > Anchor(1, 2000, 0))
 
         // The way back shows with the controls, which a tap in the middle of the page brings.
         val back = app.getString(R.string.reader_back_to_page, 0).removeSuffix("0")
