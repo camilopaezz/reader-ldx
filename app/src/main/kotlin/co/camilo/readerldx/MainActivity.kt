@@ -190,18 +190,19 @@ class MainActivity : ComponentActivity() {
                         updates = app.updates,
                         snackbar = snackbar,
                         onOpen = { if (opening == 0) openFile(it.file) },
-                        onRemove = { removed ->
+                        // Not while a book opens: it may be this one.
+                        onRemove = { removed -> if (opening == 0) {
                             // Gone now; deleted for real once Undo is no longer on offer, also because the activity went.
-                            store.hide(removed)
+                            val mark = store.hide(removed)
                             scope.launch {
                                 var undone = false
                                 try {
                                     // One at a time: what Undo brings back is the book removed last.
                                     snackbar.currentSnackbarData?.dismiss()
                                     undone = snackbar.showSnackbar(getString(R.string.book_removed, removed.title), getString(R.string.undo), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
-                                } finally { if (undone) store.restore(removed) else store.finishRemoval(removed) }
+                                } finally { if (undone) store.restore(removed) else store.finishRemoval(removed, mark) }
                             }
-                        },
+                        } },
                         onPick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
                         onDictionary = { screen = Screen.Dictionary },
                         onSettings = { screen = Screen.Settings },

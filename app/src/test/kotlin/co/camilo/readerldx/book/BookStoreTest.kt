@@ -32,24 +32,29 @@ class BookStoreTest {
     @Test fun `a removal is final once it is finished, and only then`() {
         val file = add("one")
         val book = store.recent().single()
-        store.hide(book)
+        val undone = store.hide(book)
         assertEquals(emptyList<StoredBook>(), store.recent())
         assertEquals(null, store.file(book.id))
         store.restore(book)
-        store.finishRemoval(book)
+        store.finishRemoval(book, undone)
         assertEquals(listOf(book.id), store.recent().map { it.id })
-        store.hide(book)
-        store.finishRemoval(book)
+        store.finishRemoval(book, store.hide(book))
         assertFalse(file.exists())
     }
 
     @Test fun `adding a book again while its removal can be undone keeps it`() {
         val file = add("one")
         val book = store.recent().single()
-        store.hide(book)
+        val first = store.hide(book)
         add("one")
-        store.finishRemoval(book)
+        store.finishRemoval(book, first)
         assertTrue(file.exists())
+        assertEquals(listOf(book.id), store.recent().map { it.id })
+        // Removed again, with the first removal's Undo only passing now.
+        store.hide(book)
+        store.finishRemoval(book, first)
+        assertTrue(file.exists())
+        store.restore(book)
         assertEquals(listOf(book.id), store.recent().map { it.id })
     }
 

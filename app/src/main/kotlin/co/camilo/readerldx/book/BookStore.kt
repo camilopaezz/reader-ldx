@@ -10,6 +10,7 @@ import co.camilo.readerldx.render.BookContent
 import co.camilo.readerldx.render.ReaderStyle
 import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,13 +110,11 @@ class BookStore(private val context: Context) {
         keep(tmp, digest, name, title, author)
     }
 
-    private fun keep(tmp: File, digest: MessageDigest, name: String?, title: String? = null, author: String? = null): File {
+    @Synchronized private fun keep(tmp: File, digest: MessageDigest, name: String?, title: String? = null, author: String? = null): File {
         val id = digest.digest().joinToString("") { "%02x".format(it) }.take(32)
         val target = File(dir, "$id.epub")
-        // First, so that a removal still waiting for its Undo to pass doesn't take the file away now.
-        prefs.edit().remove("$Removed$id").apply()
         if (target.exists()) tmp.delete() else check(tmp.renameTo(target) || (tmp.copyTo(target).exists() && tmp.delete())) { "Cannot store book" }
-        prefs.edit().putString("name.$id", name).apply {
+        prefs.edit().putString("name.$id", name).remove("$Removed$id").apply {
             if (title != null && !prefs.contains("title.$id")) putString("title.$id", title).putString("author.$id", author)
         }.apply()
         _changes.update { it + 1 }
@@ -206,19 +205,24 @@ class BookStore(private val context: Context) {
 
     fun remove(book: StoredBook) = delete(book.id)
 
-    /** Takes [book] off the shelf at once and for good, unless [restore] brings it back before [finishRemoval] deletes it. */
-    fun hide(book: StoredBook) {
-        prefs.edit().putBoolean("$Removed${book.id}", true).apply()
+    /**
+     * Takes [book] off the shelf at once and for good, unless [restore] brings it back before [finishRemoval]
+     * deletes it. Returns this removal's own mark: the book may be added and removed again before it is finished.
+     */
+    @Synchronized fun hide(book: StoredBook): String {
+        val mark = UUID.randomUUID().toString()
+        prefs.edit().putString("$Removed${book.id}", mark).apply()
         _changes.update { it + 1 }
+        return mark
     }
 
-    fun restore(book: StoredBook) {
+    @Synchronized fun restore(book: StoredBook) {
         prefs.edit().remove("$Removed${book.id}").apply()
         _changes.update { it + 1 }
     }
 
-    /** Deletes [book], unless it was restored or added again since [hide]. */
-    fun finishRemoval(book: StoredBook) { if (isRemoved(book.id)) delete(book.id) }
+    /** Deletes [book], unless it was restored or added again since [hide] gave [mark]. */
+    @Synchronized fun finishRemoval(book: StoredBook, mark: String) { if (prefs.getString("$Removed${book.id}", null) == mark) delete(book.id) }
 
     private fun isRemoved(id: String) = prefs.contains("$Removed$id")
 
