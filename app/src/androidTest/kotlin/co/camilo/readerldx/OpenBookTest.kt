@@ -98,7 +98,7 @@ class OpenBookTest {
         compose.waitUntil(Patience) { layout.exists() }
         compose.waitForIdle()
         assertTrue("still there once the whole book is laid out", showing("The far place"))
-        assertEquals("a page only jumped to isn't the reading position", Anchor(1, 0, 0), position(id))
+        assertTrue("the page jumped to is the reading position", position(id)!! > Anchor(1, 2000, 0))
 
         // The way back shows with the controls, which a tap in the middle of the page brings.
         val back = app.getString(R.string.reader_back_to_page, 0).removeSuffix("0")

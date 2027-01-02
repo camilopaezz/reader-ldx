@@ -87,15 +87,27 @@ class ReaderController(
     var selection by mutableStateOf<TextSpan?>(null)
     /** The highlight being edited when the selection came from tapping one. */
     var activeHighlight by mutableStateOf<Highlight?>(null)
-    /** The page at the other end of the last jump, which "back to page N" leads to. */
-    var jumpOrigin by mutableStateOf<Int?>(null)
-    /** The reader is back where the jump started, and [jumpOrigin] is where it had taken them. */
+    /** The other end of the last jump, which "back to page N" leads to. A place in the text, so it outlives any page count. */
+    var jumpFrom by mutableStateOf<Anchor?>(null)
+        private set
+    /** The page showing [jumpFrom]; null without a jump, or until that page is laid out. */
+    val jumpOrigin: Int? get() = jumpFrom?.let { pages?.indexShowing(it) }
+    /** The reader is back where the jump started, and [jumpFrom] is where it had taken them. */
     var jumpReturned by mutableStateOf(false)
         private set
-    private var jumpLanding = 0
+    /** Where the last jump, or the way back from it, came down. */
+    var jumpLanding by mutableStateOf(Anchor(0, 0, 0))
+        private set
+
+    /** Takes up a jump made before the activity was recreated. */
+    fun restoreJump(from: Anchor, landing: Anchor, returned: Boolean) {
+        jumpFrom = from
+        jumpLanding = landing
+        jumpReturned = returned
+    }
 
     fun clearJump() {
-        jumpOrigin = null
+        jumpFrom = null
         jumpReturned = false
         searchIndex = null
     }
@@ -118,8 +130,6 @@ class ReaderController(
         if (before != null && list !== pagerPages && list === layout?.flat) {
             // The whole book replaces one chapter: the same pages, now counted from the first chapter's.
             val shift = layout?.chapterStarts?.getOrNull(before.chapter) ?: 0
-            jumpOrigin = jumpOrigin?.plus(shift)
-            jumpLanding += shift
             if (lastPage >= 0) lastPage += shift
         }
         pager = state
@@ -189,6 +199,28 @@ class ReaderController(
         if (awaitedJump == null) return
         awaitedJump = null
         pages?.getOrNull(index)?.let { anchor = it.anchor }
+        savePlace()
+    }
+
+    /** Saves [anchor] as the place to reopen at, on page [index] of the whole book if that is laid out. */
+    private fun savePlace(index: Int? = null) {
+        val last = layout?.flat?.let { (it.size - 1).coerceAtLeast(1) }
+        val progression = if (index != null && last != null) index.toDouble() / last else book.position?.progression ?: 0.0
+        store.savePosition(book.book.id, ReadingPosition(anchor, progression))
+    }
+
+    /** The page of this list that shows [anchor]; null while it isn't laid out. */
+    private fun List<Page>.indexShowing(anchor: Anchor): Int? {
+        if (this === layout?.flat) return layout?.pageOf(anchor)
+        val last = lastOrNull() ?: return null
+        if (anchor.chapter != last.chapter || anchor >= last.end && layout?.partialComplete != true) return null
+        return indexOfLast { it.anchor <= anchor }.coerceAtLeast(0)
+    }
+
+    /** The reader's place on page [index]: the exact spot if it is on it, else where the page starts. */
+    private fun placeOn(index: Int): Anchor {
+        val page = pages?.getOrNull(index) ?: return anchor
+        return if (anchor >= page.anchor && anchor < page.end) anchor else page.anchor
     }
 
     fun onSettled(index: Int, list: List<Page>) {
@@ -201,13 +233,11 @@ class ReaderController(
         if (lastPage >= 0 && index == lastPage + 1) list.getOrNull(lastPage)?.let { settings.recordPage(it.chars, now - lastSettle) }
         // "Back to page N" (and search stepping) survive reading on a little from where a jump landed; they
         // go when the reader turns pages to the other end of the jump, wanders more than a few pages away, or dismisses them.
-        // A page reached by a jump isn't the reading position until the reader reads on from it; the pager
-        // reports it again whenever the page list changes.
-        // Back where the jump started is the reading position again.
-        val justJumped = jumpOrigin != null && !jumpReturned && (pendingJump != null || index == jumpLanding && index == lastPage)
-        if (pendingJump != null) jumpLanding = index
-        else if (jumpOrigin != null || searchIndex != null) {
-            if (index == jumpOrigin || abs(index - jumpLanding) > JumpKeepPages) clearJump()
+        pendingJump?.let { if (it >= page.anchor && it < page.end) anchor = it }
+        if (pendingJump != null) jumpLanding = placeOn(index)
+        else if (jumpFrom != null || searchIndex != null) {
+            val landing = list.indexShowing(jumpLanding)
+            if (index == jumpFrom?.let { list.indexShowing(it) } || landing != null && abs(index - landing) > JumpKeepPages) clearJump()
         }
         // A search or notebook flash lasts until the reader moves on.
         if (pendingJump == null && lastPage >= 0 && index != lastPage) flash = null
@@ -220,14 +250,14 @@ class ReaderController(
         // Before the whole book is paged only one chapter exists: a jump into another waits for the full list.
         if (flat == null && anchor.chapter != page.chapter) return
         if (anchor < page.anchor || anchor >= page.end) anchor = page.anchor
-        val progression = if (flat != null) index.toDouble() / (flat.size - 1).coerceAtLeast(1) else book.position?.progression ?: 0.0
-        if (!justJumped) store.savePosition(book.book.id, ReadingPosition(anchor, progression))
+        // A page reached by a jump is the reader's place like any other; the way back from it is [jumpFrom].
+        savePlace(index.takeIf { flat != null })
     }
 
-    /** Keeps [from] as the way back. Several jumps in a row lead back to where the first one started. */
+    /** Keeps page [from] as the way back. Several jumps in a row lead back to where the first one started. */
     private fun rememberOrigin(from: Int) {
-        if (jumpOrigin != null && !jumpReturned) return
-        jumpOrigin = from
+        if (jumpFrom != null && !jumpReturned) return
+        jumpFrom = placeOn(from)
         jumpReturned = false
     }
 
@@ -239,9 +269,9 @@ class ReaderController(
         if (rememberOrigin && (!ready || indexOf(target) != from)) rememberOrigin(from)
         if (!ready || awaitedJump != null) anchor = target
         awaitedJump = target.takeIf { !ready }
-        if (!ready) { pane = ReaderPane.Page; return }
+        if (!ready) { savePlace(); pane = ReaderPane.Page; return }
         // Already on that page: nothing to scroll, and no pending jump left to misread the next turn.
-        if (pane == ReaderPane.Page && indexOf(target) == from) { jumpLanding = from; return }
+        if (pane == ReaderPane.Page && indexOf(target) == from) { jumpLanding = target; return }
         pendingJump = target
         if (pane != ReaderPane.Page) {
             // The page pager is rebuilt when the pane returns, opening at the reading position.
@@ -279,18 +309,27 @@ class ReaderController(
 
     /** Goes to the other end of the jump, and leaves this end as the way back. */
     fun returnToOrigin() {
-        val origin = jumpOrigin ?: return
+        val from = jumpFrom ?: return
         val pager = pager ?: return
-        val here = pager.currentPage
+        val origin = jumpOrigin
+        val here = placeOn(pager.currentPage)
         val returned = !jumpReturned
         clearJump()
+        if (origin == null) {
+            // The activity was recreated, and the book isn't laid out as far as that page again yet.
+            restoreJump(here, from, returned)
+            anchor = from
+            awaitedJump = from
+            savePlace()
+            return
+        }
         dropAwaitedJump(origin)
         // Still on that page, because the jump was waiting for its own: it is called off.
-        if (here != origin) {
-            jumpOrigin = here
+        if (pager.currentPage != origin) {
+            jumpFrom = here
             jumpReturned = returned
         }
-        pendingJump = Anchor(0, 0, 0)
+        pendingJump = from
         scope.launch { pager.scrollToPage(origin) }
     }
 
@@ -669,7 +708,7 @@ class ReaderController(
         }
     }
 
-    /** What the note field holds right now; saved if the sheet is dismissed by tapping outside. */
+    /** What the note field holds right now; saved if the sheet is dismissed with Back or by tapping outside. */
     var noteDraft by mutableStateOf("")
 
     fun dismissNote() {
