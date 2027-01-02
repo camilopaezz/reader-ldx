@@ -2,6 +2,7 @@ package co.camilo.readerldx.book
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import co.camilo.readerldx.render.Anchor
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -56,6 +57,27 @@ class BookStoreTest {
         assertTrue(file.exists())
         store.restore(book)
         assertEquals(listOf(book.id), store.recent().map { it.id })
+    }
+
+    /** As a restored backup leaves it: what was remembered, without the file. */
+    @Test fun `a book read before waits for its file, and has its place again once that is added`() {
+        val file = add("one")
+        val id = file.nameWithoutExtension
+        val place = ReadingPosition(Anchor(3, 2, 1), .4)
+        app.getSharedPreferences("books", 0).edit().putLong("opened.$id", 1).putString("title.$id", "One").commit()
+        store.savePosition(id, place)
+        file.delete()
+        val waiting = store.recent().single()
+        assertEquals("One", waiting.title)
+        assertTrue(waiting.missing)
+        assertEquals(null, store.file(id))
+        add("one")
+        val back = store.recent().single()
+        assertFalse(back.missing)
+        assertEquals(place.progression, back.progression!!, .0)
+        file.delete()
+        store.finishRemoval(waiting, store.hide(waiting))
+        assertEquals(emptyList<StoredBook>(), store.recent())
     }
 
     @Test fun `a removal cut short by the process's death is finished by the next one`() {

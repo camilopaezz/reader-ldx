@@ -58,6 +58,18 @@ class ShelfTest {
         waitFor("the file to go") { !file.exists() }
     }
 
+    /** What a restored backup leaves: everything remembered about the book, but not its file. */
+    @Test fun aBookWithoutItsFileSaysWhatToDo() {
+        val file = download("$Prefix restored")
+        app.getSharedPreferences("books", 0).edit().putLong("opened.${file.nameWithoutExtension}", System.currentTimeMillis()).commit()
+        file.delete()
+        launch()
+        val missing = app.getString(R.string.shelf_missing)
+        waitFor("the book without its file") { showing("$Prefix restored") && showing(missing) }
+        download("$Prefix restored")
+        waitFor("the book with its file") { showing("$Prefix restored") && !showing(missing) }
+    }
+
     /** Turning the device recreates the activity while Undo is still on offer. */
     @Test fun aRemovedBookStaysRemovedOnceTheActivityIsRecreated() {
         val file = download("$Prefix turned")

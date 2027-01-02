@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
             } }
 
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::importUri) }
+            fun pick() = picker.launch(arrayOf("application/epub+zip", "application/octet-stream"))
             LaunchedEffect(Unit) {
                 // A book opened from another app meanwhile comes after, so it is the one that stays.
                 resuming?.let { opening -> show { opening.await().also { resuming = null } }.join() }
@@ -189,7 +190,8 @@ class MainActivity : ComponentActivity() {
                         books = books,
                         updates = app.updates,
                         snackbar = snackbar,
-                        onOpen = { if (opening == 0) openFile(it.file) },
+                        // Only the reader can say where a missing book's file is.
+                        onOpen = { if (it.missing) pick() else if (opening == 0) openFile(it.file) },
                         // Not while a book opens: it may be this one.
                         onRemove = { removed -> if (opening == 0) {
                             // Gone now; deleted for real once Undo is no longer on offer, also because the activity went.
@@ -203,7 +205,7 @@ class MainActivity : ComponentActivity() {
                                 } finally { if (undone) store.restore(removed) else store.finishRemoval(removed, mark) }
                             }
                         } },
-                        onPick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
+                        onPick = ::pick,
                         onDictionary = { screen = Screen.Dictionary },
                         onSettings = { screen = Screen.Settings },
                         onLibraries = { screen = Screen.Libraries },

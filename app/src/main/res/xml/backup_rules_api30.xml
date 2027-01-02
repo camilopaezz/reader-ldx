@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- backup_rules.xml for Android 11 and older, which use the same rules when moving to another phone. -->
+<full-backup-content>
+    <exclude domain="file" path="books/" />
+    <exclude domain="file" path="covers/" />
+</full-backup-content>
