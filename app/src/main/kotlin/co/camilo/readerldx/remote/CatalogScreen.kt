@@ -131,6 +131,7 @@ fun CatalogScreen(
     server: Server,
     remote: RemoteLibrary,
     snackbar: SnackbarHostState,
+    takesBack: Boolean,
     onOpenBook: (File) -> Unit,
     onEditServer: () -> Unit,
     onBack: () -> Unit,
@@ -177,7 +178,7 @@ fun CatalogScreen(
         stack.size > 1 -> stack = stack.dropLast(1)
         else -> onBack()
     }
-    BackHandler(onBack = ::back)
+    BackHandler(enabled = takesBack && (selectedId != null || searching || stack.size > 1), onBack = ::back)
 
     val list = rememberLazyListState()
     // A new address or results start at the top.

@@ -1,5 +1,6 @@
 package co.camilo.readerldx.ui.common
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
@@ -9,7 +10,10 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,10 +27,16 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -35,9 +45,19 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.pow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 /** How far a screen slides while it fades across: an eighth of the width, enough to show direction. */
 private const val ScreenShift = 8
+
+/**
+ * How far into a transition a whole back gesture leads, in ms. Springs move most at first: by then a screen's fade is
+ * nearly over and its slide half way, and letting go runs the rest. [DragEase] spreads that fade evenly over the finger's way.
+ */
+private const val DragMillis = 80
+private const val DragEase = 1.5f
 
 /** List rows fade in and out as they come and go, and slide to their new place when the list changes around them. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -61,6 +81,51 @@ fun <S> screenTransition(forward: AnimatedContentTransitionScope<S>.() -> Boolea
         (slideInHorizontally(spatial) { sign * it / ScreenShift } + fadeIn(effects)) togetherWith
             (slideOutHorizontally(spatial) { -sign * it / ScreenShift } + fadeOut(effects))
     }
+}
+
+/**
+ * The transition to [target], for [screenTransition] and what morphs with it. While [enabled], a back gesture drags it
+ * towards [back] under the finger: letting go finishes it from there and calls [onBack], which makes [back] the target;
+ * giving the gesture up returns to [target]. [onStart] is called before [back] first shows. Every other Back, and a
+ * gesture with the system's animations off, just calls [onBack].
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun <S> backTransition(target: S, back: S, enabled: Boolean, label: String, onStart: () -> Unit = {}, onBack: () -> Unit): Transition<S> {
+    val state = remember { SeekableTransitionState(target) }
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    PredictiveBackHandler(enabled) { gesture ->
+        try {
+            gesture.collect {
+                if (dragged == null) onStart()
+                dragged = it.progress
+            }
+            onBack()
+        } finally { dragged = null }
+    }
+    val transition = rememberTransition(state, label)
+    suspend fun seek(progress: Float) = state.seekTo((progress.pow(DragEase) * DragMillis * 1_000_000 / transition.totalDurationNanos.coerceAtLeast(1)).coerceIn(0f, 1f))
+    val settle = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val dragging = dragged != null
+    // Where the drag that is still to finish or return has come; null for a change nobody dragged.
+    var reached by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(target, dragging) {
+        when {
+            dragging -> if (coroutineContext[MotionDurationScale]?.scaleFactor != 0f) {
+                // How long it takes is known once what it shows is there.
+                state.seekTo(0f, back)
+                snapshotFlow { dragged }.filterNotNull().collect { reached = it; seek(it) }
+            }
+            // Given up: back the way it came.
+            reached != null && state.currentState == target -> {
+                animate(reached!!, 0f, animationSpec = settle) { progress, _ -> launch { seek(progress.coerceIn(0f, 1f)) } }
+                state.snapTo(target)
+                reached = null
+            }
+            state.currentState != target || state.targetState != target -> { reached = null; state.animateTo(target) }
+        }
+    }
+    return transition
 }
 
 /** Laid over a screen: once that one is on its way out it only shows, and touches are for the one coming in. */

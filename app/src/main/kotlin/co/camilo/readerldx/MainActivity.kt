@@ -56,6 +56,7 @@ import co.camilo.readerldx.ui.common.LocalBlurAllowed
 import co.camilo.readerldx.ui.common.LocalSharedTransitionScope
 import co.camilo.readerldx.ui.common.PreparingBook
 import co.camilo.readerldx.ui.common.SolidWhileRunning
+import co.camilo.readerldx.ui.common.backTransition
 import co.camilo.readerldx.ui.common.screenTransition
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import java.io.File
@@ -156,10 +157,16 @@ class MainActivity : ComponentActivity() {
 
             ReaderLdxTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) { CompositionLocalProvider(LocalBlurAllowed provides settings.glassBlur, LocalFloatingInsets provides WindowInsets.systemBars.union(WindowInsets.displayCutout)) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 val book = open
+                fun close() {
+                    open = null
+                    setOpenBook(null)
+                    books = store.recent()
+                }
                 // The shelf and the screens above it on one side, the reader on the other; nothing morphs between them.
                 // A book opened over another takes its place at once.
-                if (book != null || resumed) AnimatedContent(
-                    book, label = "book", contentKey = { it != null },
+                // The shelf is up to date before a gesture uncovers it. What the reader and its panes do with Back comes first.
+                if (book != null || resumed) backTransition(book, null, enabled = book != null, label = "book", onStart = { books = store.recent() }, onBack = ::close).AnimatedContent(
+                    contentKey = { it != null },
                     transitionSpec = screenTransition { targetState != null },
                 ) { shown -> transition.SolidWhileRunning {
                     if (shown != null) {
@@ -174,28 +181,28 @@ class MainActivity : ComponentActivity() {
                         } }
                         // Another book opened over this one starts its own screen: no pane, note or pager carries over.
                         key(shown.book.id) {
-                            ReaderScreen(shown, dark, pageKeys, closing = book == null, onOpened = { ready = shown }) {
-                                open = null
-                                setOpenBook(null)
-                                books = store.recent()
-                            }
+                            ReaderScreen(shown, dark, pageKeys, closing = book == null, onOpened = { ready = shown }, onClose = ::close)
                         }
                     // The top bar and dock morph into the next screen's while the screens slide (see Morph).
-                    } else SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransitionScope provides this) { AnimatedContent(
-                    screen, label = "screen",
+                    } else SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                    val behind = if (screen == Screen.Catalog) Screen.Libraries else Screen.Shelf
+                    backTransition(screen, behind, enabled = book == null && screen != Screen.Shelf, label = "screen") { screen = behind }.AnimatedContent(
                     // Screens are declared shallow to deep, so a deeper one slides in from the end and Back reverses it.
                     transitionSpec = screenTransition { targetState.ordinal > initialState.ordinal },
                 // Screens fade while they slide, so their glass draws solid until the change settles.
-                ) { shown -> CompositionLocalProvider(LocalScreenScope provides this) { transition.SolidWhileRunning { when {
+                ) { shown -> CompositionLocalProvider(LocalScreenScope provides this) { transition.SolidWhileRunning {
+                    // While one leaves, Back is for what comes in over it.
+                    val takesBack = book == null && shown == screen
+                    when {
                     shown == Screen.Dictionary -> DictionaryScreen(settings.dictionaries) { screen = Screen.Shelf }
                     shown == Screen.Settings -> SettingsScreen(settings, app.updates) { screen = Screen.Shelf }
                     shown == Screen.Libraries -> LibrariesScreen(
-                        app.servers, app.remote, snackbar,
+                        app.servers, app.remote, snackbar, takesBack,
                         onOpen = { catalogServer = it.id; screen = Screen.Catalog },
                         onBack = { screen = Screen.Shelf },
                     )
                     shown == Screen.Catalog && catalogServer?.let(app.servers::get) != null -> CatalogScreen(
-                        app.servers.get(catalogServer!!)!!, app.remote, snackbar,
+                        app.servers.get(catalogServer!!)!!, app.remote, snackbar, takesBack,
                         onOpenBook = { if (opening == 0) openFile(it) },
                         onEditServer = { screen = Screen.Libraries },
                         onBack = { screen = Screen.Libraries },

@@ -107,12 +107,12 @@ fun LibrariesScreen(
     servers: ServerStore,
     remote: RemoteLibrary,
     snackbar: SnackbarHostState,
+    takesBack: Boolean,
     onOpen: (Server) -> Unit,
     onBack: () -> Unit,
 ) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    BackHandler(enabled = editing == null, onBack = onBack)
-    BackHandler(enabled = editing != null) { editing = null }
+    BackHandler(enabled = takesBack && editing != null) { editing = null }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     val list = rememberLazyListState()

@@ -21,6 +21,7 @@ import co.camilo.readerldx.R
 import co.camilo.readerldx.book.AnnotationStore
 import co.camilo.readerldx.book.Highlight
 import co.camilo.readerldx.book.ReadingPosition
+import co.camilo.readerldx.dictionary.RecentLookup
 import co.camilo.readerldx.render.Anchor
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -250,19 +251,34 @@ class SelectAcrossPagesTest {
     }
 
     /** The second word is looked up while its finger is still down: the sheet is already open. */
-    @Test fun everyWordLookedUpIsARecentLookup() {
+    @Test fun everyWordLookedUpIsARecentLookup() = withDictionary { recent ->
+        finger(Offset(.5f, .3f)) { pause(LongPress) }
+        waitFor("the first word") { recent().size == 1 }
+        finger(Offset(.2f, .4f)) { pause(3 * LongPress) }
+        assertEquals(2, recent().size)
+    }
+
+    /** Back belongs to the dictionary, also over a menu that has a Back of its own. */
+    @Test fun backLeavesTheDictionaryOverTheHighlightColors() = withDictionary { recent ->
+        finger(Offset(.5f, .3f)) { pause(LongPress) }
+        waitFor("the word") { recent().size == 1 }
+        highlight()
+        val open = app.getString(R.string.open_dictionary)
+        press(open)
+        waitFor("the dictionary over the page") { !shown(open) }
+        settle()
+        instrumentation.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("the sheet it came from") { shown(open) }
+    }
+
+    private fun withDictionary(test: (recent: () -> List<RecentLookup>) -> Unit) {
         val store = app.settings.dictionaries
         waitFor("the dictionaries") { !store.busy.value }
         store.add(Uri.fromFile(File(app.cacheDir, "select-words.zip").also(::writeDictionary)))
         waitFor("the test dictionary") { store.installed.value.any { it.dictionary.name == Title } }
         val installed = store.installed.value.single { it.dictionary.name == Title }
         fun recent() = store.history.recent.value.filter { it.dictionaryId == installed.id }
-        try {
-            finger(Offset(.5f, .3f)) { pause(LongPress) }
-            waitFor("the first word") { recent().size == 1 }
-            finger(Offset(.2f, .4f)) { pause(3 * LongPress) }
-            assertEquals(2, recent().size)
-        } finally {
+        try { test(::recent) } finally {
             instrumentation.runOnMainSync { recent().forEach(store.history::remove) }
             store.remove(installed.dictionary)
             waitFor("the test dictionary to go") { !store.busy.value }

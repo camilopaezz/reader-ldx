@@ -1,7 +1,6 @@
 package co.camilo.readerldx.settings
 
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -61,7 +60,6 @@ private data class Toggle(val title: String, val supporting: String?, val value:
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(settings: Settings, updates: Updates, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
     val list = rememberLazyListState()
     val canScrollBack by remember { derivedStateOf { list.canScrollBackward } }
     val canScrollForward by remember { derivedStateOf { list.canScrollForward } }
