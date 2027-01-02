@@ -1,6 +1,7 @@
 package co.camilo.readerldx.reader
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.SystemClock
 import android.view.Choreographer
@@ -23,12 +24,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import co.camilo.readerldx.App
 import co.camilo.readerldx.MainActivity
 import co.camilo.readerldx.R
+import co.camilo.readerldx.book.Orientation
+import co.camilo.readerldx.book.ReadingPosition
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -42,9 +46,12 @@ class BackToPageTest {
     private lateinit var scenario: ActivityScenario<MainActivity>
     private lateinit var activity: MainActivity
     private var volumeKeys = false
+    private var orientation = Orientation.Auto
+    private val style = app.settings.style
 
     @Before fun openBook() {
         volumeKeys = app.settings.volumeKeys
+        orientation = app.settings.orientation
         instrumentation.runOnMainSync { app.settings.updateVolumeKeys(true) }
         // Otherwise the book that was open last would come back over the test's.
         app.getSharedPreferences("session", 0).edit().putBoolean("inReader", false).commit()
@@ -65,7 +72,11 @@ class BackToPageTest {
     @After fun removeBook() {
         scenario.close()
         book()?.let(app.store::remove)
-        instrumentation.runOnMainSync { app.settings.updateVolumeKeys(volumeKeys) }
+        instrumentation.runOnMainSync {
+            app.settings.updateVolumeKeys(volumeKeys)
+            app.settings.updateOrientation(orientation)
+            app.settings.updateStyle(style)
+        }
     }
 
     @Test fun theChipGoesBackAndForth() {
@@ -187,6 +198,61 @@ class BackToPageTest {
         systemBack()
         waitFor("the book to close") { find { it.config.getOrNull(SemanticsActions.SetProgress) != null } == null && !onPage(2) && !onPage(far) }
     }
+
+    /** A jump is a new reading position, without reading on from it. */
+    @Test fun theBookReopensWhereAJumpLed() {
+        val far = jumpToEnd()
+        click(described(R.string.close_book))
+        val row = { find { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && n.texts().any { it == Title } } }
+        waitFor("the shelf") { row() != null }
+        click(row())
+        waitFor("the page") { row() == null }
+        SystemClock.sleep(900)
+        tapMiddle()
+        waitFor("page $far") { onPage(far) }
+    }
+
+    /** Turned on its side the book has other pages, but both ends of the jump stay where they were in the text. */
+    @Test fun aJumpAndItsWayBackSurviveRotation() {
+        val origin = position()
+        val far = jumpToEnd()
+        waitFor("the jump to be saved") { position() != origin }
+        val landing = position()
+        rotate(Orientation.Landscape)
+        assertEquals("still where the jump led", landing, position())
+        val chip = { find { n -> n.config.getOrNull(SemanticsActions.OnClick) != null && n.texts().any { it.startsWith(app.getString(R.string.reader_back_to_page, 0).removeSuffix("0")) } } }
+        waitFor("the way back") { chip() != null }
+        click(chip())
+        waitFor("the place the jump started from") { position() == origin }
+        rotate(Orientation.Portrait)
+        waitFor("page 2, with a chip to page $far") { onPage(2) && chip(far) != null }
+    }
+
+    /** Larger text takes more pages; the few read on since the jump don't become too many. */
+    @Test fun largerTextAfterReadingOnKeepsTheWayBack() {
+        val far = jumpToEnd()
+        for (page in far - 1 downTo far - 4) {
+            press(KeyEvent.KEYCODE_VOLUME_UP)
+            waitFor("page $page") { onPage(page) }
+        }
+        SystemClock.sleep(500)
+        assertTrue("still the way back", chip(2) != null)
+        instrumentation.runOnMainSync { app.settings.updateStyle(style.copy(fontSize = style.fontSize * 1.6f)) }
+        waitFor("more pages") { pageLabel()?.let { it.second > far * 3 / 2 } == true }
+        SystemClock.sleep(900)
+        val back = app.getString(R.string.reader_back_to_page, 0).removeSuffix("0")
+        assertTrue("the way back from larger text", find { n -> n.texts().any { it.startsWith(back) } } != null)
+    }
+
+    private fun rotate(to: Orientation) {
+        instrumentation.runOnMainSync { app.settings.updateOrientation(to) }
+        val turned = if (to == Orientation.Landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+        waitFor("the turned activity") { scenario.onActivity { activity = it }; activity.resources.configuration.orientation == turned }
+        waitFor("its pages") { pageLabel() != null }
+        SystemClock.sleep(900)
+    }
+
+    private fun position() = app.getSharedPreferences("books", 0).getString("position.${book()!!.id}", null)?.let(ReadingPosition::fromJson)?.anchor
 
     private fun jumpToEnd(): Int {
         slide(1f)

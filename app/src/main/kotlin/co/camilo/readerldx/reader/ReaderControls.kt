@@ -283,7 +283,7 @@ fun BoxScope.ReaderControls(controller: ReaderController, theme: ReaderTheme, hi
     GlassSheet(controller.sheet == ReaderSheet.Typography, { controller.sheet = ReaderSheet.None }, stringResource(R.string.close), peekFraction = .57f, title = stringResource(R.string.reader_typography)) {
         TypographySettings(controller)
     }
-    // Tapping outside or dragging it away keeps what was typed: a changed draft is saved. The close button discards.
+    // Back, tapping outside or dragging it away keeps what was typed: a changed draft is saved. The close button discards.
     GlassSheet(
         controller.sheet == ReaderSheet.Note, { controller.dismissNote() }, stringResource(R.string.close),
         title = stringResource(if (controller.activeHighlight?.note.isNullOrEmpty()) R.string.add_note else R.string.edit_note),
