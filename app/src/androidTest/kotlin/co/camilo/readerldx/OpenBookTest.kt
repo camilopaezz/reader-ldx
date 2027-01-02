@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
@@ -117,15 +118,7 @@ class OpenBookTest {
         // The way back shows with the controls, which a tap in the middle of the page brings.
         val back = app.getString(R.string.reader_back_to_page, 0).removeSuffix("0")
         assertFalse("no chip over the page alone", showing(back))
-        scenario!!.onActivity { page ->
-            val down = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, page.window.decorView.width * .5f, page.window.decorView.height * .5f, 0)
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
-                page.dispatchTouchEvent(event)
-                event.recycle()
-            }
-        }
+        tapTheMiddle()
         compose.waitUntil("the way back", Patience) { showing(back) }
         compose.onNode(hasText(back, substring = true)).performClick()
         waitForPage("Reading here")
@@ -188,6 +181,61 @@ class OpenBookTest {
         waitForNoPreparing()
         scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntil("the shelf alone", Patience) { showing(title) && !showing("The only page") }
+    }
+
+    /** Frame by frame: the page and Contents cross both ways, and a place picked there is the page that comes in. */
+    @Test fun contentsSlidesOverThePageAndBack() {
+        val epub = epub("$Prefix panes", "<p>The first place.</p>", "<p>The second place.</p>")
+        val id = runBlocking { app.store.import(Uri.fromFile(epub)) }.nameWithoutExtension
+        app.store.savePosition(id, ReadingPosition(Anchor(1, 0, 0), .5))
+        view(epub)
+        waitForPage("The second place")
+        waitForNoPreparing()
+        // A bar of the page's controls is called Contents as well; only the pane lists the chapter.
+        val entry = hasText("One") and hasClickAction()
+        fun listed() = compose.onAllNodes(entry).fetchSemanticsNodes().isNotEmpty()
+        fun openContents() {
+            compose.mainClock.autoAdvance = true
+            tapTheMiddle()
+            compose.waitUntil("the controls", Patience) { showing(app.getString(R.string.reader_contents)) }
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.onNode(hasText(app.getString(R.string.reader_contents))).performClick()
+            compose.waitUntil("the list", Patience) { compose.mainClock.advanceTimeByFrame(); listed() }
+        }
+
+        openContents()
+        fun left() = compose.onNode(entry).fetchSemanticsNode().positionInRoot.x
+        val entering = left()
+        assertTrue("the page shows while Contents comes in", showing("The second place"))
+        compose.waitUntil("the page to go", Patience) { compose.mainClock.advanceTimeByFrame(); !showing("The second place") }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue("Contents slides in", entering > left())
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil("the page", Patience) { compose.mainClock.advanceTimeByFrame(); showing("The second place") }
+        assertTrue("Contents shows while it leaves", listed())
+        compose.waitUntil("Contents to go", Patience) { compose.mainClock.advanceTimeByFrame(); !listed() }
+
+        // Turning the device: Contents is there without the page, and knows the pages all the same.
+        openContents()
+        compose.mainClock.autoAdvance = true
+        val numbered = hasText("One") and hasText("1")
+        compose.waitUntil("the page number", Patience) { compose.onAllNodes(numbered).fetchSemanticsNodes().isNotEmpty() }
+        scenario!!.recreate()
+        compose.waitUntil("the page number again", Patience) { compose.onAllNodes(numbered).fetchSemanticsNodes().isNotEmpty() }
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil("Contents to go", Patience) { !listed() && showing("The second place") }
+
+        // Picked while the page it was opened from is still leaving.
+        openContents()
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue("still leaving", showing("The second place"))
+        compose.onNode(entry).performClick()
+        compose.mainClock.autoAdvance = true
+        waitForPage("The first place")
+        compose.waitUntil("Contents to go", Patience) { !listed() }
+        assertFalse(showing("The second place"))
+        assertEquals("the place picked is where reading goes on", 0, position(id)!!.chapter)
     }
 
     @Test fun aBookOpenedOverAnotherReplacesItAndClosesIt() {
@@ -406,6 +454,19 @@ class OpenBookTest {
     }
 
     private fun showing(text: String) = compose.onAllNodes(hasText(text, substring = true)).let { nodes -> nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() } }
+
+    /** What brings and hides the page's controls. */
+    private fun tapTheMiddle() {
+        scenario!!.onActivity { page ->
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, page.window.decorView.width * .5f, page.window.decorView.height * .5f, 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                page.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+    }
 
     /** Lets the app run on; the screen only advances while the rule waits. */
     private fun pause(millis: Long) { val until = SystemClock.uptimeMillis() + millis; compose.waitUntil(Patience) { SystemClock.uptimeMillis() > until } }

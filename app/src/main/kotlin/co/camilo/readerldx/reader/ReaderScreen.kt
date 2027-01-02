@@ -4,13 +4,16 @@ import android.content.pm.ActivityInfo
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -68,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -89,7 +93,9 @@ import co.camilo.readerldx.ui.common.AfterDelay
 import co.camilo.readerldx.ui.common.GlassScaffold
 import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.LocalCovered
+import co.camilo.readerldx.ui.common.LeavingScreen
 import co.camilo.readerldx.ui.common.LocalHidesBars
+import co.camilo.readerldx.ui.common.screenTransition
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -132,7 +138,11 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing:
     val app = context.applicationContext as App
     // The controller's work ends with its book, also when the same one is opened again over itself.
     val scope = key(book) { rememberCoroutineScope() }
-    val controller = remember(book) { ReaderController(context, book, app.settings, app.store, scope) }
+    var savedPane by rememberSaveable { mutableStateOf(ReaderPane.Page.name) }
+    val controller = remember(book) {
+        // A saved pane is there from the first frame, so it doesn't slide in over the page.
+        ReaderController(context, book, app.settings, app.store, scope).apply { pane = ReaderPane.valueOf(savedPane).takeIf { it != ReaderPane.Search } ?: ReaderPane.Page }
+    }
     // Read out here, where the scheme is still the app's own.
     val appColors = MaterialTheme.colorScheme
     val appPage = remember(appColors, appDark) { ReaderTheme.fromApp(appColors, appDark) }
@@ -140,7 +150,6 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing:
 
     // A font-scale or theme change recreates the activity: the Aa sheet and the open pane come back as they were.
     var dictionary by rememberSaveable { mutableStateOf<List<String>?>(null) }
-    var savedPane by rememberSaveable { mutableStateOf(ReaderPane.Page.name) }
     var savedTypography by rememberSaveable { mutableStateOf(false) }
     var savedChrome by rememberSaveable { mutableStateOf(false) }
     // The note being written or the word being looked up: the sheet, its passage and highlight. The note
@@ -152,7 +161,6 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing:
     var savedJump by rememberSaveable { mutableStateOf<List<Int>?>(null) }
     LaunchedEffect(controller) {
         savedJump?.let { j -> controller.restoreJump(Anchor(j[0], j[1], j[2]), returned = j[3] == 1) }
-        if (controller.pane == ReaderPane.Page) controller.pane = ReaderPane.valueOf(savedPane).takeIf { it != ReaderPane.Search } ?: ReaderPane.Page
         if (savedTypography) controller.sheet = ReaderSheet.Typography
         if (savedChrome) controller.chromeVisible = true
         savedNote?.let { note ->
@@ -233,15 +241,31 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing:
         val request = dictionary
         var shown by remember { mutableStateOf(request) }
         if (request != null) shown = request
-        CompositionLocalProvider(LocalHidesBars provides true) { Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalHidesBars provides true) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+            LayOutPages(controller)
             Box(if (request != null) Modifier.clearAndSetSemantics {} else Modifier) {
                 CompositionLocalProvider(LocalCovered provides (request != null), LocalAppPage provides appPage) {
-                    when (controller.pane) {
-                        ReaderPane.Page -> ReadingPage(controller, theme, onClose) { name, word -> dictionary = listOf(name, word) }
-                        ReaderPane.Contents -> ContentsPane(controller)
-                        ReaderPane.Notebook -> NotebookPane(controller, theme)
-                        ReaderPane.Search -> SearchPane(controller)
-                    }
+                    // A pane returned to starts anew, also one still on its way out: the page opens where a jump led.
+                    val pane = controller.pane
+                    val keyboard = LocalSoftwareKeyboardController.current
+                    val visit = remember(pane) { PaneVisit(pane) }
+                    AnimatedContent(
+                        visit, label = "pane", contentKey = { it.pane },
+                        transitionSpec = screenTransition { targetState.pane != ReaderPane.Page },
+                    ) { shown -> transition.SolidWhileRunning { CompositionLocalProvider(LocalHidesBars provides (shown.pane == ReaderPane.Page)) { key(shown) {
+                        // Full size from its first frame: Contents has nothing to show until its list is read.
+                        Box(Modifier.fillMaxSize()) {
+                            when (shown.pane) {
+                                ReaderPane.Page -> ReadingPage(controller, theme, onClose) { name, word -> dictionary = listOf(name, word) }
+                                ReaderPane.Contents -> ContentsPane(controller)
+                                ReaderPane.Notebook -> NotebookPane(controller, theme)
+                                ReaderPane.Search -> SearchPane(controller)
+                            }
+                            LeavingScreen(transition)
+                            // Otherwise it would stay up until the pane has gone.
+                            if (shown.pane == ReaderPane.Search && transition.targetState == EnterExitState.PostExit) LaunchedEffect(Unit) { keyboard?.hide() }
+                        }
+                    } } } }
                 }
             }
             val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
@@ -261,6 +285,11 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing:
             }
         } }
     }
+}
+
+/** One showing of a pane, equal to no other. What a pane saves over recreation is found by its hash, so that one is shared. */
+private class PaneVisit(val pane: ReaderPane) {
+    override fun hashCode() = pane.ordinal
 }
 
 @Composable
@@ -287,24 +316,51 @@ private fun WindowEffects(controller: ReaderController, keepScreenOn: Boolean, o
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+/** Lays the book out for this window, whichever pane is open: the others show page numbers too. */
 @Composable
-private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClose: () -> Unit, onDictionary: (String, String) -> Unit) {
+private fun LayOutPages(controller: ReaderController) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
-    val haptics = LocalHapticFeedback.current
-    val highlights by controller.book.annotations.highlights.collectAsState()
-    val bookmarks by controller.book.annotations.bookmarks.collectAsState()
-    // Geometry ignores bar visibility so showing the chrome never re-paginates.
-    val safe = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues()
     val style = controller.style
-    val margin = style.margins.dp.dp
-    val pagePadding = PaddingValues(
+    val pagePadding = pagePadding(controller)
+    val geometry = with(density) {
+        val left = pagePadding.calculateLeftPadding(direction).roundToPx()
+        val right = pagePadding.calculateRightPadding(direction).roundToPx()
+        val top = pagePadding.calculateTopPadding().roundToPx()
+        val bottom = pagePadding.calculateBottomPadding().roundToPx()
+        // Book text follows the reader's own size setting, not the system font scale (that one is for the chrome).
+        PageGeometry(IntSize(constraints.maxWidth - left - right, constraints.maxHeight - top - bottom), Density(density.density, 1f))
+    }
+    LaunchedEffect(controller, geometry, style) { controller.relayout(geometry) }
+}
+
+/** Ignores bar visibility so showing the chrome never re-paginates. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun pageSafeArea() = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues()
+
+@Composable
+private fun pagePadding(controller: ReaderController): PaddingValues {
+    val direction = LocalLayoutDirection.current
+    val safe = pageSafeArea()
+    val margin = controller.style.margins.dp.dp
+    return PaddingValues(
         start = safe.calculateStartPadding(direction) + margin,
         end = safe.calculateEndPadding(direction) + margin,
         top = safe.calculateTopPadding() + PageMarginTop,
         bottom = safe.calculateBottomPadding() + PageMarginBottom,
     )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClose: () -> Unit, onDictionary: (String, String) -> Unit) {
+    val direction = LocalLayoutDirection.current
+    val haptics = LocalHapticFeedback.current
+    val highlights by controller.book.annotations.highlights.collectAsState()
+    val bookmarks by controller.book.annotations.bookmarks.collectAsState()
+    val safe = pageSafeArea()
+    val pagePadding = pagePadding(controller)
     // How far the page is pushed up, in px, so the Look up sheet doesn't cover the selection.
     val lift = remember { Animatable(0f) }
     // The first page is ready a moment after the reader shows: it fades in on the paper instead of popping up.
@@ -314,23 +370,13 @@ private fun ReadingPage(controller: ReaderController, theme: ReaderTheme, onClos
         background = theme.background,
         controls = { ReaderControls(controller, theme, highlights, pagePadding, lift, onClose, onDictionary) },
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationY = -lift.value; alpha = ink }.selectsText(controller, pagePadding, direction, haptics)) {
-            val geometry = with(density) {
-                val left = pagePadding.calculateLeftPadding(direction).roundToPx()
-                val right = pagePadding.calculateRightPadding(direction).roundToPx()
-                val top = pagePadding.calculateTopPadding().roundToPx()
-                val bottom = pagePadding.calculateBottomPadding().roundToPx()
-                // Book text follows the reader's own size setting, not the system font scale (that one is for the chrome).
-                PageGeometry(IntSize(constraints.maxWidth - left - right, constraints.maxHeight - top - bottom), Density(density.density, 1f))
-            }
-            LaunchedEffect(controller, geometry, style) { controller.relayout(geometry) }
-
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = -lift.value; alpha = ink }.selectsText(controller, pagePadding, direction, haptics)) {
             val layout = controller.layout
             val pages = layout?.flat ?: layout?.partial
             if (layout == null || pages == null) {
                 // While the book opens, the app's own indicator is up (see PreparingBook).
                 if (controller.opened) AfterDelay { LoadingIndicator(Modifier.align(Alignment.Center)) }
-                return@BoxWithConstraints
+                return@Box
             }
             // The pager is rebuilt when the full book replaces the first chapter, at the same page. That chapter growing
             // to its end only adds pages after these.
