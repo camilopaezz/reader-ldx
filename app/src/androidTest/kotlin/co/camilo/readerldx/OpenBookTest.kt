@@ -7,6 +7,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.view.InputDevice
 import android.view.MotionEvent
+import androidx.activity.BackEventCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -17,6 +18,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
@@ -238,6 +240,125 @@ class OpenBookTest {
         assertEquals("the place picked is where reading goes on", 0, position(id)!!.chapter)
     }
 
+    /** Back dragged from the edge moves the page and the shelf with it; only letting go there closes the book. */
+    @Test fun aBookFollowsTheBackGesture() {
+        val title = "$Prefix dragged"
+        view(epub(title, "<p>The only page.</p>"))
+        waitForPage("The only page")
+        waitForNoPreparing()
+        val id = app.store.recent().first().id
+        val shelf = app.getString(R.string.shelf_title)
+        fun left() = compose.onNode(hasText("The only page", substring = true)).fetchSemanticsNode().positionInRoot.x
+        val settled = left()
+
+        drag(.5f)
+        compose.waitUntil("the shelf under the page", Patience) { showing(shelf) && left() > settled }
+        val near = left()
+        drag(.9f, starts = false)
+        compose.waitUntil("the page to follow", Patience) { left() > near }
+        assertTrue("its book is on the shelf under it", showing(title))
+        scenario!!.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        compose.waitUntil("the page to return", Patience) { !showing(shelf) && left() == settled }
+        assertTrue("still open", isOpen(id))
+
+        drag(.5f)
+        compose.waitUntil("the shelf again", Patience) { showing(shelf) }
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil("the shelf alone", Patience) { showing(title) && !showing("The only page") }
+        compose.waitUntil("the book to be closed", Patience) { !isOpen(id) }
+    }
+
+    /** Back over Contents and over Settings uncovers what is behind them, and giving it up leaves them in place. */
+    @Test fun panesAndScreensFollowTheBackGesture() {
+        val epub = epub("$Prefix uncovered", "<p>The first place.</p>", "<p>The second place.</p>")
+        val id = runBlocking { app.store.import(Uri.fromFile(epub)) }.nameWithoutExtension
+        app.store.savePosition(id, ReadingPosition(Anchor(1, 0, 0), .5))
+        view(epub)
+        waitForPage("The second place")
+        waitForNoPreparing()
+        tapTheMiddle()
+        compose.waitUntil("the controls", Patience) { showing(app.getString(R.string.reader_contents)) }
+        compose.onNode(hasText(app.getString(R.string.reader_contents))).performClick()
+        compose.waitUntil("Contents", Patience) { !showing("The second place") }
+        drag(.1f)
+        waitForPage("The second place")
+        scenario!!.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        compose.waitUntil("the page to go again", Patience) { !showing("The second place") }
+        // The page that was uncovered is not the one a place picked now leads to.
+        compose.onNode(hasText("One") and hasClickAction()).performClick()
+        waitForPage("The first place")
+        compose.waitForIdle()
+        assertFalse(showing("The second place"))
+
+        // Back from the jump first, then out of the book.
+        repeat(2) { scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle() }
+        // Settings has a section called like the shelf.
+        val shelf = "$Prefix uncovered"
+        waitForPage(shelf)
+        compose.onNode(hasContentDescription(app.getString(R.string.settings))).performClick()
+        val theme = app.getString(R.string.app_theme)
+        compose.waitUntil("the settings", Patience) { showing(theme) && !showing(shelf) }
+        drag(.1f)
+        waitForPage(shelf)
+        assertTrue("both show", showing(theme))
+        scenario!!.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        compose.waitUntil("the settings alone", Patience) { !showing(shelf) }
+        drag(.1f)
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil("the shelf alone", Patience) { showing(shelf) && !showing(theme) }
+    }
+
+    /** Also without a gesture, and with one behind it: what a cancelled drag leaves must not decide where this starts. */
+    @Test fun aScreenLeftWhileItComesInGoesBackFromThere() {
+        val title = "$Prefix turned back"
+        runBlocking { app.store.import(Uri.fromFile(epub(title, "<p>Never shown.</p>"))).also { app.store.open(it).getOrThrow().let(app.store::close) } }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForPage(title)
+        val theme = app.getString(R.string.app_theme)
+        val settings = compose.onNode(hasContentDescription(app.getString(R.string.settings)))
+        settings.performClick()
+        compose.waitUntil("the settings", Patience) { showing(theme) && !showing(title) }
+        drag(.5f)
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil("the shelf", Patience) { showing(title) && !showing(theme) }
+
+        compose.mainClock.autoAdvance = false
+        settings.performClick()
+        compose.waitUntil("the settings", Patience) { compose.mainClock.advanceTimeByFrame(); showing(theme) }
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        fun left() = compose.onNode(hasText(theme)).fetchSemanticsNode().positionInRoot.x
+        val reached = left()
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        // It slows down and turns, as any change under way does.
+        var last = reached
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("still leaving", showing(theme))
+            assertEquals("no jump", last, left(), 60f)
+            last = left()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil("the shelf alone", Patience) { showing(title) && !showing(theme) }
+    }
+
+    /** The server editor has a Back of its own, but not once a book comes in over it. */
+    @Test fun backIsForTheBookThatComesInOverTheServerEditor() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForPage(app.getString(R.string.shelf_title))
+        compose.onNode(hasContentDescription(app.getString(R.string.libraries))).performClick()
+        val add = app.getString(R.string.add_library)
+        waitForPage(add)
+        compose.onNode(hasText(add) and hasClickAction()).performClick()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        scenario!!.onActivity { it.startActivity(viewIntent(epub("$Prefix over it", "<p>The only page.</p>")).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+        compose.waitUntil("the book", Patience) { compose.mainClock.advanceTimeByFrame(); session.getBoolean("inReader", false) }
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil("the book to close", Patience) { !session.getBoolean("inReader", true) }
+    }
+
     @Test fun aBookOpenedOverAnotherReplacesItAndClosesIt() {
         val first = epub("$Prefix first", "<p>This is the first book.</p>")
         view(first)
@@ -454,6 +575,12 @@ class OpenBookTest {
     }
 
     private fun showing(text: String) = compose.onAllNodes(hasText(text, substring = true)).let { nodes -> nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() } }
+
+    /** A back gesture from the left edge, [progress] of the way. */
+    private fun drag(progress: Float, starts: Boolean = true) = scenario!!.onActivity {
+        val at = BackEventCompat(0f, 0f, progress, BackEventCompat.EDGE_LEFT)
+        it.onBackPressedDispatcher.run { if (starts) dispatchOnBackStarted(at); dispatchOnBackProgressed(at) }
+    }
 
     /** What brings and hides the page's controls. */
     private fun tapTheMiddle() {

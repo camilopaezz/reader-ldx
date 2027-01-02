@@ -1,6 +1,5 @@
 package co.camilo.readerldx.reader
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -73,7 +72,6 @@ private enum class Step { Back, None, Forward }
 
 @Composable
 internal fun DictionaryScreen(store: DictionaryStore, initialName: String = "", initialWord: String = "", onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
     val installed by store.installed.collectAsState()
     val enabled = installed.filter { it.enabled }
     val history = store.history

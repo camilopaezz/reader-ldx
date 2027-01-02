@@ -172,6 +172,7 @@ import co.camilo.readerldx.ui.common.GlassSurface
 import co.camilo.readerldx.ui.common.SolidWhileLeaving
 import co.camilo.readerldx.ui.common.GlassTokens
 import co.camilo.readerldx.ui.common.LargeFontScale
+import co.camilo.readerldx.ui.common.LocalCovered
 import co.camilo.readerldx.ui.common.LocalGlassSolid
 import co.camilo.readerldx.ui.common.SheetExitMillis
 import kotlin.math.ceil
@@ -661,7 +662,8 @@ private fun SelectionMenu(controller: ReaderController, theme: ReaderTheme, snac
     val active = controller.activeHighlight
     var level by remember { mutableStateOf(MenuLevel.Actions) }
     LaunchedEffect(controller.selecting) { if (controller.selecting) level = MenuLevel.Actions }
-    BackHandler(level != MenuLevel.Actions) { level = MenuLevel.Actions }
+    // Not under the dictionary, whose Back was there before this menu.
+    BackHandler(level != MenuLevel.Actions && !LocalCovered.current) { level = MenuLevel.Actions }
     val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
     val direction = LocalLayoutDirection.current
     val room = LocalConfiguration.current.screenWidthDp.dp - bars.calculateLeftPadding(direction) - bars.calculateRightPadding(direction) -

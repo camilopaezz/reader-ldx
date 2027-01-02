@@ -95,6 +95,7 @@ import co.camilo.readerldx.ui.common.SolidWhileRunning
 import co.camilo.readerldx.ui.common.LocalCovered
 import co.camilo.readerldx.ui.common.LeavingScreen
 import co.camilo.readerldx.ui.common.LocalHidesBars
+import co.camilo.readerldx.ui.common.backTransition
 import co.camilo.readerldx.ui.common.screenTransition
 import co.camilo.readerldx.ui.theme.ReaderLdxTheme
 import kotlin.math.abs
@@ -212,20 +213,26 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing:
     if (!closing) WindowEffects(controller, app.settings.keepScreenOn, app.settings.orientation)
     LaunchedEffect(controller) { pageKeys.collect { if (controller.pane == ReaderPane.Page && (controller.sheet == ReaderSheet.None || controller.sheet == ReaderSheet.LookUp) && dictionary == null) controller.turn(it) } }
 
-    BackHandler(!closing) {
+    // The page a pane uncovers as Back is dragged is the one that stays.
+    val visits = remember { PaneVisits() }
+    val pane = controller.pane
+    val visit = remember(pane) { visits.enter(pane) }
+    val panes = backTransition(visit, visits.page, enabled = !closing && pane != ReaderPane.Page, label = "pane") { controller.pane = ReaderPane.Page }
+    // Leaving the book is the screens' own Back.
+    val noteOrSheet = controller.sheet != ReaderSheet.None || controller.selection != null
+    val jumped = controller.searchIndex != null || controller.jumpFrom != null && !controller.jumpReturned
+    BackHandler(!closing && (noteOrSheet || pane == ReaderPane.Page && jumped)) {
         when {
             // What was typed is kept, as when the sheet is tapped away; its ✕ discards.
             controller.sheet == ReaderSheet.Note -> controller.dismissNote()
             // The Look up sheet goes with its selection: it may have come up by itself, so one Back leaves both.
             controller.sheet != ReaderSheet.None && controller.sheet != ReaderSheet.LookUp -> controller.sheet = ReaderSheet.None
             controller.selection != null -> controller.clearSelection()
-            controller.pane != ReaderPane.Page -> controller.pane = ReaderPane.Page
             // After a jump, Back undoes it before it leaves the book: to the results after a search jump,
             // otherwise to the page the reader came from.
             controller.searchIndex != null -> controller.pane = ReaderPane.Search
             // Once undone, the chip still leads forward again, but Back leaves the book.
-            controller.jumpFrom != null && !controller.jumpReturned -> controller.returnToOrigin()
-            else -> onClose()
+            else -> controller.returnToOrigin()
         }
     }
 
@@ -239,18 +246,16 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing:
         // The dictionary arrives over the book like a deeper screen. The book stays composed underneath, so Back
         // returns to it exactly as it was, Look up sheet and all, without laying it out or looking up again.
         val request = dictionary
+        val asked = backTransition(request != null, false, enabled = !closing && request != null, label = "dictionary") { dictionary = null }
         var shown by remember { mutableStateOf(request) }
         if (request != null) shown = request
         CompositionLocalProvider(LocalHidesBars provides true) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
             LayOutPages(controller)
             Box(if (request != null) Modifier.clearAndSetSemantics {} else Modifier) {
                 CompositionLocalProvider(LocalCovered provides (request != null), LocalAppPage provides appPage) {
-                    // A pane returned to starts anew, also one still on its way out: the page opens where a jump led.
-                    val pane = controller.pane
                     val keyboard = LocalSoftwareKeyboardController.current
-                    val visit = remember(pane) { PaneVisit(pane) }
-                    AnimatedContent(
-                        visit, label = "pane", contentKey = { it.pane },
+                    panes.AnimatedContent(
+                        contentKey = { it.pane },
                         transitionSpec = screenTransition { targetState.pane != ReaderPane.Page },
                     ) { shown -> transition.SolidWhileRunning { CompositionLocalProvider(LocalHidesBars provides (shown.pane == ReaderPane.Page)) { key(shown) {
                         // Full size from its first frame: Contents has nothing to show until its list is read.
@@ -270,8 +275,8 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing:
             }
             val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
             val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-            AnimatedVisibility(
-                request != null,
+            asked.AnimatedVisibility(
+                { it },
                 enter = slideInHorizontally(spatial) { it / 8 } + fadeIn(effects),
                 exit = slideOutHorizontally(spatial) { it / 8 } + fadeOut(effects),
             ) {
@@ -290,6 +295,15 @@ fun ReaderScreen(book: OpenBook, appDark: Boolean, pageKeys: Flow<Int>, closing:
 /** One showing of a pane, equal to no other. What a pane saves over recreation is found by its hash, so that one is shared. */
 private class PaneVisit(val pane: ReaderPane) {
     override fun hashCode() = pane.ordinal
+}
+
+/** A pane returned to starts anew, also one still on its way out: the page opens where a jump led. */
+private class PaneVisits {
+    /** The page to return to from the pane that is open. */
+    var page = PaneVisit(ReaderPane.Page)
+        private set
+
+    fun enter(pane: ReaderPane) = if (pane == ReaderPane.Page) page else PaneVisit(pane).also { page = PaneVisit(ReaderPane.Page) }
 }
 
 @Composable
