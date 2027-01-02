@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
         val asked = if (savedInstanceState == null) intent.bookUri() else null
         asked?.let(incoming::trySend)
         // Relaunching returns to the book that was open, like a reader should, unless it was to open another.
-        val resumeId = savedInstanceState?.getString(KeyOpenBook) ?: if (asked == null && session().getBoolean("inReader", false)) store.recent().firstOrNull()?.id else null
+        val resumeId = savedInstanceState?.getString(KeyOpenBook) ?: if (asked == null && session().getBoolean("inReader", false)) store.lastRead()?.id else null
         // Opening starts now, beside the first composition rather than after it, and nothing is drawn until it is
         // done: the launch screen gives way to the book, with no glimpse of the shelf in between.
         resuming = resumeId?.let(store::file)?.let { file -> lifecycleScope.async { store.open(file) } }
@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val snackbar = remember { SnackbarHostState() }
             var books by remember { mutableStateOf(store.recent()) }
+            LaunchedEffect(Unit) { store.changes.collect { books = store.recent() } }
             var open by remember { mutableStateOf<OpenBook?>(null) }
             // Screens under the reader: the shelf, dictionary, settings, the library servers and one server's catalog.
             var screen by rememberSaveable { mutableStateOf(Screen.Shelf) }
@@ -189,14 +190,19 @@ class MainActivity : ComponentActivity() {
                         updates = app.updates,
                         snackbar = snackbar,
                         onOpen = { if (opening == 0) openFile(it.file) },
-                        onRemove = { removed ->
-                            // Remove from view now; delete for real only if the reader doesn't undo.
-                            books = books - removed
+                        // Not while a book opens: it may be this one.
+                        onRemove = { removed -> if (opening == 0) {
+                            // Gone now; deleted for real once Undo is no longer on offer, also because the activity went.
+                            val mark = store.hide(removed)
                             scope.launch {
-                                val result = snackbar.showSnackbar(getString(R.string.book_removed, removed.title), getString(R.string.undo), duration = SnackbarDuration.Long)
-                                if (result == SnackbarResult.ActionPerformed) books = store.recent() else { store.remove(removed); books = store.recent() }
+                                var undone = false
+                                try {
+                                    // One at a time: what Undo brings back is the book removed last.
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    undone = snackbar.showSnackbar(getString(R.string.book_removed, removed.title), getString(R.string.undo), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
+                                } finally { if (undone) store.restore(removed) else store.finishRemoval(removed, mark) }
                             }
-                        },
+                        } },
                         onPick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
                         onDictionary = { screen = Screen.Dictionary },
                         onSettings = { screen = Screen.Settings },
