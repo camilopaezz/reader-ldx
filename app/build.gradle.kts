@@ -61,8 +61,8 @@ android {
         }
     }
 
-    // Who delivers updates: the GitHub build updates itself from the releases page; the store build (F-Droid,
-    // Google Play) has neither that code nor the permission to install packages.
+    // Who delivers updates: the GitHub build downloads them from the releases page for the reader to
+    // install; the store build (F-Droid, Google Play) has none of that code.
     flavorDimensions += "distribution"
     productFlavors {
         create("github") {

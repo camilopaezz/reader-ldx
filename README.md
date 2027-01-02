@@ -33,7 +33,7 @@ Requires JDK 21 and the Android SDK with platform 37.1.
 ./gradlew :app:testGithubDebugUnitTest
 ```
 
-There are two flavors. `github` is the one on the releases page and can update itself (**Settings → Updates**). `store` is for F-Droid and Google Play, which deliver updates themselves: it has no updater and doesn't ask for permission to install packages.
+There are two flavors. `github` is the one on the releases page and can download its own updates (**Settings → Updates**): it checks the APK and saves it in Downloads, where you open it to install. On Android 9 the browser downloads it. `store` is for F-Droid and Google Play, which deliver updates themselves: it has no updater. Neither asks for permission to install packages.
 
 Debug, preview and release builds install side by side, each with its own icon and name: Lumbre (brown) is the release, Lumbre preview is blue with a PREVIEW band, and Lumbre debug is green with a DEBUG band.
 
