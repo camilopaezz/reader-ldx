@@ -33,8 +33,11 @@ import org.readium.r2.shared.util.toUrl
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.DefaultPublicationParser
 
-/** A book on disk plus what we remember about it. [lastOpened] is when it was added, for one never opened. */
-data class StoredBook(val id: String, val file: File, val title: String, val author: String?, val progression: Double?, val lastOpened: Long, val cover: File?)
+/**
+ * A book on disk plus what we remember about it. [lastOpened] is when it was added, for one never opened. A [missing]
+ * book is only what we remember: a backup brought back its place and notes, and [file] is where its copy will go.
+ */
+data class StoredBook(val id: String, val file: File, val title: String, val author: String?, val progression: Double?, val lastOpened: Long, val cover: File?, val missing: Boolean = false)
 
 /** Where the reader is: the first block and character on screen, plus overall progress for the shelf. */
 data class ReadingPosition(val anchor: Anchor, val progression: Double) {
@@ -185,13 +188,20 @@ class BookStore(private val context: Context) {
         prefs.edit().putString("position.$id", position.toJson()).apply()
     }
 
-    /** Every book on the device, the last opened or added first; also one that wouldn't open, so that it can be removed. */
-    fun recent(): List<StoredBook> = dir.listFiles().orEmpty().filter { it.extension == "epub" && !isRemoved(it.nameWithoutExtension) }.map { file ->
-        val id = file.nameWithoutExtension
+    /**
+     * Every book on the device, the last opened or added first; also one that wouldn't open, so that it can be removed.
+     * And every book read before whose file a backup left out: adding the same file again gives it the same id.
+     */
+    fun recent(): List<StoredBook> = ids().filterNot(::isRemoved).map { id ->
+        val file = File(dir, "$id.epub")
         val opened = prefs.getLong("opened.$id", 0L).takeIf { it > 0 } ?: file.lastModified()
         val progression = prefs.getString("position.$id", null)?.let(ReadingPosition::fromJson)?.progression
-        StoredBook(id, file, prefs.getString("title.$id", null) ?: prefs.getString("name.$id", null)?.removeSuffix(".epub") ?: file.name, prefs.getString("author.$id", null), progression, opened, File(context.filesDir, "covers/$id.png").takeIf { it.exists() })
+        StoredBook(id, file, prefs.getString("title.$id", null) ?: prefs.getString("name.$id", null)?.removeSuffix(".epub") ?: file.name, prefs.getString("author.$id", null), progression, opened, File(context.filesDir, "covers/$id.png").takeIf { it.exists() }, missing = !file.exists())
     }.sortedByDescending { it.lastOpened }
+
+    private fun ids(): Set<String> =
+        dir.listFiles().orEmpty().filter { it.extension == "epub" }.map { it.nameWithoutExtension }.toSet() +
+            prefs.all.keys.filter { it.startsWith("opened.") }.map { it.removePrefix("opened.") }
 
     /** The book that was read last; one only added since doesn't count. */
     fun lastRead(): StoredBook? = recent().firstOrNull { prefs.contains("opened.${it.id}") }

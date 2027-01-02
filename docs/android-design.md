@@ -34,7 +34,7 @@ Header shape: **Joined** (one capsule holding back icon and title).
 | Element | Layer | Recipe |
 | --- | --- | --- |
 | Large title "Reading" | content | Collapsing large title |
-| Recent book rows | content | Segmented group (cover thumbnail as leading, progress as supporting line), remove button with undo snackbar (a second removal replaces the first's) |
+| Recent book rows | content | Segmented group (cover thumbnail as leading, progress as supporting line), remove button with undo snackbar (a second removal replaces the first's). A restored book without its file says to open it again in place of its progress |
 | Dictionary and Settings | control | Shared glass icon capsule, top end |
 | Open book button | control | Bottom dock, primary action "Open book" |
 | Empty state | content | Quiet card + callout explaining where to get DRM-free books |

@@ -21,6 +21,8 @@
     <application
         android:name=".App"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/backup_rules"
+        android:fullBackupContent="@xml/backup_rules_api30"
         android:icon="@drawable/ic_launcher"
         android:label="@string/launcher_name"
         android:supportsRtl="true"
