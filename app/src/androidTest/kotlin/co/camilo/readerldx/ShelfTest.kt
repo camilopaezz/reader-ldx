@@ -99,6 +99,37 @@ class ShelfTest {
         assertFalse(first.exists())
     }
 
+    /** Frame by frame: the row below slides into the place a removed book leaves, and back down on Undo. */
+    @Test fun rowsSlideAsABookGoesAndComesBack() {
+        download("$Prefix below")
+        // Listed newest first, by whole seconds on some devices.
+        Thread.sleep(1_100)
+        download("$Prefix above")
+        launch()
+        waitFor("both rows") { listed("$Prefix above") && listed("$Prefix below") }
+        compose.waitForIdle()
+        fun top() = compose.onNode(hasText("$Prefix below")).fetchSemanticsNode().positionInRoot.y
+        val low = top()
+        fun move(act: () -> Unit): List<Float> {
+            compose.mainClock.autoAdvance = false
+            act()
+            val tops = List(60) { compose.mainClock.advanceTimeByFrame(); top() }
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            return tops + top()
+        }
+        compose.onNode(hasContentDescription(menu("$Prefix above"))).performClick()
+        waitFor("the menu") { showing(app.getString(R.string.remove)) }
+        val up = move { compose.onNode(hasText(app.getString(R.string.remove))).performClick() }
+        val high = up.last()
+        assertTrue("the row moved up", high < low)
+        assertTrue("through places between: $up", up.count { it > high + 1 && it < low - 1 } > 2)
+        waitFor("undo") { showing(undo) }
+        val down = move { compose.onNode(hasText(undo)).performClick() }
+        assertEquals(low, down.last())
+        assertTrue("and back through them: $down", down.count { it > high + 1 && it < low - 1 } > 2)
+    }
+
     private fun launch() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitFor("the shelf") { showing(app.getString(R.string.shelf_title)) }
