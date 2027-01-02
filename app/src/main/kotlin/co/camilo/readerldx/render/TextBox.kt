@@ -99,18 +99,19 @@ class SetText(
     private val pos: FloatArray,
     private val hyphen: TextLayoutResult,
     private val lines: List<SetLine>,
-    private val lineHeight: Float,
+    /** Top of each line, then the last one's bottom. A line with enlarged type (a chapter's big initial) is taller than the rest. */
+    private val tops: FloatArray,
     /** Each line measured on its own, for drawing: slicing [run] at a line's ends would cut overhanging glyphs. */
     private val lineRuns: Array<TextLayoutResult>?,
 ) : TextBox {
 
     override val lineCount get() = lines.size
-    override val height get() = lines.size * lineHeight
+    override val height get() = tops.last()
     override fun lineStart(line: Int) = lines[line].start
     override fun lineNext(line: Int) = lines[line].next
     override fun visibleEnd(line: Int) = lines[line].end
-    override fun lineTop(line: Int) = line * lineHeight
-    override fun lineBottom(line: Int) = (line + 1) * lineHeight
+    override fun lineTop(line: Int) = tops[line]
+    override fun lineBottom(line: Int) = tops[line + 1]
     override fun lineForOffset(offset: Int): Int {
         var lo = 0
         var hi = lines.lastIndex
@@ -156,7 +157,7 @@ class SetText(
     }
 
     override fun offsetAt(point: Offset): Int {
-        val line = (point.y / lineHeight).toInt().coerceIn(0, lines.lastIndex)
+        val line = lines.indices.firstOrNull { point.y < lineBottom(it) } ?: lines.lastIndex
         val l = lines[line]
         for (o in l.start until l.end) {
             val b = box(o)
@@ -188,7 +189,7 @@ class SetText(
                     shift += l.word
                 }
             }
-            if (l.hyphen) translate(x(line, l.end), top + (lineHeight - hyphen.size.height) / 2) { drawText(hyphen, color = color) }
+            if (l.hyphen) translate(x(line, l.end), dy + lr.firstBaseline - hyphen.firstBaseline) { drawText(hyphen, color = color) }
         }
     }
 }
